@@ -50,7 +50,7 @@ test("'All months' lifts the month limit only while an account is chosen", () =>
 
 test("Recent transactions and Bank stream both use the filter, and the page has the controls", () => {
   assert.match(app, /allImported\.filter\(\(transaction\) => ledgerMonthMatches\(transaction\) && ledgerAccountFilterMatches\(transaction\)(?: && \(!ledgerNeedsCategoryOnly \|\| needsCategory\(transaction\)\))?\)/, "Bank stream is filtered");
-  assert.match(app, /\.filter\(\(\{ transaction \}\) => ledgerMonthMatches\(transaction\) && ledgerAccountFilterMatches\(transaction\)(?: && \(!ledgerNeedsCategoryOnly \|\| needsCategory\(transaction\)\))?\)/, "the Ledger is filtered");
+  assert.match(app, /\.filter\(\(\{ transaction \}\) => \(ledgerSearchWords\(\)\.length \? ledgerSearchMatches\(transaction\) : ledgerMonthMatches\(transaction\)\) && ledgerAccountFilterMatches\(transaction\)(?: && \(!ledgerNeedsCategoryOnly \|\| needsCategory\(transaction\)\))?\)/, "the Ledger is filtered (a search looks across every month)");
   assert.match(app, /id="ledgerAccountFilter"[\s\S]*?All accounts[\s\S]*?accountOptions\(ledgerAccountFilter\)[\s\S]*?Not linked to an account/);
   assert.match(app, /id="ledgerAllMonths"/);
   assert.match(app, /\$\("#ledgerAccountFilter"\)\?\.addEventListener\("change"[\s\S]*?ledgerSelectedIndices\.clear\(\)/, "changing the filter drops the selection");

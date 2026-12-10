@@ -63,6 +63,8 @@ let googleSignInInitialized = false;
 let googleMapsApiKey = "";
 let googleMapsLoadPromise = null;
 let calendarFilterOwner = "";
+let calendarLayout = ""; // "month" | "agenda"; empty means the default: a month grid on a wide screen, an agenda list on a phone
+const calendarIsAgenda = () => (calendarLayout || (window.matchMedia?.("(max-width: 640px)").matches ? "agenda" : "month")) === "agenda";
 // Recent transactions defaults to newest-first regardless of the order rows
 // were entered/edited in — an ephemeral view preference (like
 // calendarFilterOwner), not household data, so it isn't persisted to state
@@ -76,6 +78,7 @@ let selectedTransactionTag = "";
 // The Transactions page's account filter (session-local, like selectedTransactionTag): "" = every account, "none" = rows not linked to an account,
 // else an account id. With one chosen, "All months" drops the month limit so one account's whole history can be checked at once.
 let ledgerAccountFilter = "";
+let ledgerSearch = ""; // the Transactions page search box: payee, note, subcategory, account or amount, across every month
 // "Re-date from a CSV": { fileName, rows (the statement's rows with both dates), accountId, fixes, notFound, picked: Set of fix indexes } - the preview
 // of moving rows imported earlier (on their purchase day) to the post date; nothing changes until Apply. Session-local.
 let postDateFixPlan = null;
@@ -1544,6 +1547,15 @@ function ledgerAccountFilterMatches(row) {
 // The month limit of Recent transactions and Bank stream; it is lifted only when an account is chosen and "All months" is ticked.
 const ledgerMonthMatches = (row) => ledgerNeedsCategoryOnly || (ledgerAccountFilter && ledgerAllMonths) || row.date?.slice(0, 7) === state.budget.month;
 const needsCategory = (row) => !row.lineId && !(row.splits || []).length;
+// A search looks across every month; a row matches when every word is somewhere in its payee, note, subcategory, account name, date or amount.
+function ledgerSearchWords() { return String(ledgerSearch || "").toLowerCase().split(/\s+/).filter(Boolean); }
+function ledgerSearchMatches(row) {
+  const words = ledgerSearchWords();
+  if (!words.length) return true;
+  const amount = Math.abs(Number(row.amount) || 0);
+  const haystack = [row.payee, row.note, row.memo, row.lineId ? lineName(row.lineId) : "", row.accountId ? accountName(row.accountId) : "", row.date, amount.toFixed(2), String(amount)].join(" ").toLowerCase();
+  return words.every((word) => haystack.includes(word));
+}
 
 // The preview card of "Re-date from a CSV": the rows that would move to their post dates, each with a tick, and the account the file is for.
 function postDateFixPanelHtml() {
@@ -2983,7 +2995,6 @@ function renderHome() {
   return `
     <section class="work-grid">
       <div class="main-stack">
-        ${renderWhatsNewCard()}
         ${renderBankSyncOkLine()}
         ${renderHomeBriefingCard()}
         ${(() => {
@@ -2991,6 +3002,20 @@ function renderHome() {
           if (!next) return "";
           return `<section class="card home-next-up"><div class="home-next-up-row"><span class="card-label">Next up</span><strong>${next.task.startTime ? `${escapeHtml(next.task.startTime)} · ` : ""}${escapeHtml(next.task.title)}</strong>${next.more ? `<small class="muted">${next.more} more today</small>` : ""}<button id="homeNextUpOpenPlan" class="ghost" type="button">Open Plan</button></div></section>`;
         })()}
+        <section class="card">
+          <div class="section-head"><div><span class="card-label">Action needed</span><h3>Past due and due today</h3></div></div>
+          ${(() => {
+            const overdue = homeOverdueSummary(items);
+            return overdue.length ? `<p class="home-overdue-summary" role="status"><b>Overdue:</b> ${overdue.map((part) => `<button type="button" class="pill-button" data-goto-view="${part.view}">${escapeHtml(part.label)}</button>`).join(" ")}</p>` : "";
+          })()}
+          ${items.length ? items.map((item) => `
+            <div class="compact-row ${item.overdue ? "overdue" : ""}">
+              <span class="compact-row-icon ${item.overdue ? "overdue" : "due-today"}">${HOME_ACTION_KIND_ICON[item.kind] || "•"}</span>
+              <div><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.kind)} · ${item.overdue ? "Past due" : "Due today"} · ${escapeHtml(item.detail)}</small></div>
+              <div class="chore-complete-group">${item.completion}</div>
+              <button class="icon-button" data-home-edit-item="${item.reference}:${item.month}" type="button" aria-label="Edit ${escapeHtml(item.title)} in Calendar">✎</button>
+            </div>`).join("") : `<div class="empty-inline">Nothing past due or due today — you're all caught up.</div>`}
+        </section>
         ${renderHomeSchoolCard()}
         ${renderBankSyncHealthCard()}
         ${renderDataSizeCard()}
@@ -3024,20 +3049,6 @@ function renderHome() {
           </div>
         </section>
         <section class="card">
-          <div class="section-head"><div><span class="card-label">Action needed</span><h3>Past due and due today</h3></div></div>
-          ${(() => {
-            const overdue = homeOverdueSummary(items);
-            return overdue.length ? `<p class="home-overdue-summary" role="status"><b>Overdue:</b> ${overdue.map((part) => `<button type="button" class="pill-button" data-goto-view="${part.view}">${escapeHtml(part.label)}</button>`).join(" ")}</p>` : "";
-          })()}
-          ${items.length ? items.map((item) => `
-            <div class="compact-row ${item.overdue ? "overdue" : ""}">
-              <span class="compact-row-icon ${item.overdue ? "overdue" : "due-today"}">${HOME_ACTION_KIND_ICON[item.kind] || "•"}</span>
-              <div><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.kind)} · ${item.overdue ? "Past due" : "Due today"} · ${escapeHtml(item.detail)}</small></div>
-              <div class="chore-complete-group">${item.completion}</div>
-              <button class="icon-button" data-home-edit-item="${item.reference}:${item.month}" type="button" aria-label="Edit ${escapeHtml(item.title)} in Calendar">✎</button>
-            </div>`).join("") : `<div class="empty-inline">Nothing past due or due today — you're all caught up.</div>`}
-        </section>
-        <section class="card">
           <div class="section-head"><div><span class="card-label">Private to you</span><h3>Today's plan</h3></div><button id="homeOpenPlanButton" class="ghost" type="button">Open Plan</button></div>
           ${privateData && unfinishedEarlierTasks(privateData.plans?.tasks || [], dateKey(new Date())).length ? `<div class="plan-rollover" role="status"><span><b>${unfinishedEarlierTasks(privateData.plans.tasks, dateKey(new Date())).length} unfinished</b> from earlier days</span><button type="button" class="pill-button" data-plan-roll-over>Move to today</button></div>` : ""}
           ${planTasks.length ? planTasks.map((task) => `
@@ -3045,6 +3056,7 @@ function renderHome() {
               <div><input type="checkbox" data-home-plan-task-check="${task.id}" ${task.done ? "checked" : ""} aria-label="Complete ${escapeHtml(task.title)}"> <strong>${escapeHtml(task.title)}</strong><small>${task.startTime || "No set time"}</small></div>
             </div>`).join("") : `<div class="empty-inline">No plan tasks for today.</div>`}
         </section>
+        ${renderWhatsNewCard()}
       </div>
       <div class="side-stack">
         <section class="card home-side-panel">
@@ -3156,6 +3168,32 @@ function renderBills() {
 // totals, just framed as "where did this month's income get allocated"
 // instead of a spreadsheet-style list. Categories with nothing planned yet
 // are left out entirely rather than shown as empty envelopes.
+// "This month so far": what is planned, what is spent, what is left, how the month is going and which lines are over. Worked out from the same
+// spentByLine / plannedTotal the rest of Budget uses, so it always agrees with the lists below.
+function budgetSoFarHtml() {
+  const planned = plannedTotal();
+  if (!(planned > 0)) return "";
+  const spent = spentTotal();
+  const left = planned - spent;
+  const over = allLines().filter((line) => Number(line.planned || 0) > 0 && spentByLine(line.id) > Number(line.planned || 0) + 0.005)
+    .map((line) => ({ name: line.name, by: spentByLine(line.id) - Number(line.planned || 0) }))
+    .sort((a, b) => b.by - a.by);
+  const today = new Date();
+  const thisMonth = state.budget.month === dateKey(today).slice(0, 7);
+  const [year, month] = state.budget.month.split("-").map(Number);
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const daysLeft = thisMonth ? daysInMonth - today.getDate() + 1 : 0;
+  const spentPct = Math.min(100, Math.round((spent / planned) * 100));
+  const monthPct = thisMonth ? Math.round((today.getDate() / daysInMonth) * 100) : null;
+  const pace = thisMonth && monthPct !== null ? (spentPct > monthPct + 10 ? "ahead of the month" : "on pace") : "";
+  return `<section class="card budget-so-far" aria-label="This month so far">
+    <div class="section-head"><div><span class="card-label">This month so far</span><h3>${left >= 0 ? `${money.format(left)} left to spend` : `${money.format(Math.abs(left))} over what you planned`}</h3></div></div>
+    <div class="budget-so-far-bar" role="progressbar" aria-label="Share of the planned amount already spent" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${spentPct}"><i class="${left < 0 ? "over" : ""}" style="width:${spentPct}%"></i>${monthPct !== null ? `<b style="left:${monthPct}%" title="Today"></b>` : ""}</div>
+    <p class="muted">${money.format(spent)} spent of ${money.format(planned)} planned${thisMonth ? ` · ${daysLeft} day${daysLeft === 1 ? "" : "s"} left${pace ? ` · ${pace}` : ""}` : ""}</p>
+    ${over.length ? `<p class="budget-so-far-over" role="status"><b>Over:</b> ${over.slice(0, 3).map((line) => `${escapeHtml(line.name)} by ${money.format(line.by)}`).join(", ")}${over.length > 3 ? ` and ${over.length - 3} more` : ""}</p>` : `<p class="muted">No line is over its plan.</p>`}
+  </section>`;
+}
+
 function budgetEnvelopeFlowHtml() {
   const unallocated = state.budget.income - plannedTotal();
   const categories = state.budget.categories
@@ -3208,6 +3246,7 @@ function renderBudget() {
   return `
     <section class="work-grid transactions-grid">
       <div class="main-stack">
+        ${budgetSoFarHtml()}
         ${budgetEnvelopeFlowHtml()}
         <section class="budget-ledger-card card">
           <div class="budget-ledger-head ${state.accounts.length ? "has-accounts" : ""}">
@@ -4401,6 +4440,11 @@ function renderTransactions() {
             if (!waiting && !ledgerNeedsCategoryOnly) return "";
             return `<div class="ledger-needs-filter"><button type="button" class="pill-button ${ledgerNeedsCategoryOnly ? "active" : ""}" id="ledgerNeedsCategoryButton" aria-pressed="${ledgerNeedsCategoryOnly}" title="Show only the rows still waiting for a subcategory, from every month">${ledgerNeedsCategoryOnly ? "Showing only rows that need a category" : `Needs a category (${waiting})`}</button>${ledgerNeedsCategoryOnly ? `<button type="button" class="ghost" id="ledgerNeedsCategoryClear">Show all</button>` : ""}</div>`;
           })()}
+          <div class="ledger-search-row">
+            <span aria-hidden="true">⌕</span>
+            <input type="search" id="ledgerSearchInput" placeholder="Find a transaction: payee, note, category, amount" aria-label="Find a transaction in every month" value="${escapeHtml(ledgerSearch)}" autocomplete="off">
+            ${ledgerSearch.trim() ? `<small class="muted" role="status">Searching every month</small>` : ""}
+          </div>
           ${state.accounts.length ? `<div class="ledger-filter-row">
             <label>Account<select id="ledgerAccountFilter" aria-label="Show only one account's transactions">
               <option value="">All accounts</option>
@@ -4413,8 +4457,9 @@ function renderTransactions() {
           ${(() => {
             const monthTransactions = state.transactions
               .map((transaction, index) => ({ transaction, index }))
-              .filter(({ transaction }) => ledgerMonthMatches(transaction) && ledgerAccountFilterMatches(transaction) && (!ledgerNeedsCategoryOnly || needsCategory(transaction)));
+              .filter(({ transaction }) => (ledgerSearchWords().length ? ledgerSearchMatches(transaction) : ledgerMonthMatches(transaction)) && ledgerAccountFilterMatches(transaction) && (!ledgerNeedsCategoryOnly || needsCategory(transaction)));
             if (!monthTransactions.length) {
+              if (ledgerSearchWords().length) return `<div class="empty-inline">Nothing matches "${escapeHtml(ledgerSearch.trim())}"${ledgerAccountFilter ? " on this account" : ""}. <button type="button" class="ghost" id="ledgerSearchClear">Clear search</button></div>`;
               if (ledgerNeedsCategoryOnly) return `<div class="empty-inline">Every ledger row has a category now.</div>`;
               if (ledgerAccountFilter) return `<div class="empty-inline">No transactions for this account${ledgerAllMonths ? "" : " in this month"}.${ledgerAllMonths ? "" : " Tick All months to look across every month."}</div>`;
               // Rows the bank has sent for this month can be waiting in Bank stream (held for a look), so say so instead of looking like nothing synced.
@@ -4427,7 +4472,7 @@ function renderTransactions() {
             const allSorted = sortByTransactionField(monthTransactions, transactionSort.field, transactionSort.direction);
             // A whole year of one account is a thousand rows, each with two menus: several MB of markup that froze phones. Show a page at a time; the page
             // size starts over whenever the month, account or sort changes.
-            const limitKey = [state.budget.month, ledgerAccountFilter, ledgerAllMonths, ledgerNeedsCategoryOnly, transactionSort.field, transactionSort.direction].join("|");
+            const limitKey = [state.budget.month, ledgerAccountFilter, ledgerAllMonths, ledgerNeedsCategoryOnly, ledgerSearch, transactionSort.field, transactionSort.direction].join("|");
             if (limitKey !== ledgerRowLimitKey) { ledgerRowLimitKey = limitKey; ledgerRowLimit = ledgerPageSize(); }
             const sorted = allSorted.slice(0, ledgerRowLimit);
             const hiddenRows = allSorted.length - sorted.length;
@@ -4828,6 +4873,34 @@ function renderCalendar() {
     .filter((row) => row.occurrence && row.occurrence.date <= sevenDaysAhead)
     .sort((a, b) => a.occurrence.date.localeCompare(b.occurrence.date))
     .slice(0, UPCOMING_LIST_LIMIT);
+  const calendarItemChip = (item) => {
+    // Escalation only makes sense for chores/reminders, which
+    // track an ongoing "still not done" state - an annual
+    // birthday/anniversary chip has its own separate "wished"
+    // tracking and isn't meant to look alarming once its date
+    // has simply passed within the visible month grid.
+    const itemDateKey = `${state.budget.month}-${item.date.slice(3)}`;
+    // A jointly-assigned chore/reminder can stay visible here for
+    // the rest of the household until every assignee has
+    // confirmed their own part (see choreCompletionButtons /
+    // reminderCompletionControl) - but the "past due" alarm is
+    // personal: once the viewer has marked their own part done,
+    // it shouldn't keep flagging as overdue to them just because
+    // someone else hasn't finished theirs (same personalization
+    // already used for the Daily planner side panel).
+    let viewerPending = true;
+    if (item.sourceKind === "chore") {
+      const chore = state.calendar.chores.find((candidate) => candidate.id === item.sourceId);
+      viewerPending = Boolean(chore) && isChoreOccurrencePendingFor(chore, itemDateKey, viewerKey);
+    } else if (item.type === "reminder") {
+      const event = state.calendar.events.find((candidate) => candidate.id === item.sourceId);
+      viewerPending = Boolean(event) && isReminderPendingFor(event, viewerKey);
+    }
+    const escalates = (item.sourceKind === "chore" || item.type === "reminder") && viewerPending;
+    const daysOverdue = escalates && itemDateKey < today ? Math.round((new Date(`${today}T00:00:00`) - new Date(`${itemDateKey}T00:00:00`)) / 86400000) : 0;
+    const overdueClass = daysOverdue > 7 ? "overdue-severe" : daysOverdue > 2 ? "overdue-moderate" : daysOverdue > 0 ? "overdue-mild" : "";
+    return `<button class="event ${item.eventType || item.type} ${overdueClass}" style="border-left:3px solid ${memberColor(item.assignees?.[0]?.key)}" data-edit-calendar-item="${item.sourceKind}:${item.sourceId}" type="button" title="Edit ${escapeHtml(item.title)}${assigneeNames(item.assignees) ? ` · ${escapeHtml(assigneeNames(item.assignees))}` : ""}${daysOverdue ? ` · ${daysOverdue}d overdue` : ""}">${item.recurring ? `<span class="event-recurring-badge" aria-hidden="true">🔁</span> ` : ""}${daysOverdue ? `<span class="event-overdue-badge" aria-hidden="true">⚠${daysOverdue}d</span> ` : ""}${escapeHtml(item.title)}</button>`;
+  };
   return `
     <section class="work-grid calendar-layout">
       <div class="main-stack">
@@ -4876,42 +4949,26 @@ function renderCalendar() {
           </form>
           <div class="button-row"><button type="button" class="ghost" data-calendar-hide-form>Hide the form</button></div>
           </details>
-          <div class="calendar-grid">
+          <div class="calendar-layout-tabs" role="group" aria-label="Calendar layout">
+            <button type="button" class="${calendarIsAgenda() ? "" : "active"}" data-calendar-layout="month" aria-pressed="${!calendarIsAgenda()}">Month</button>
+            <button type="button" class="${calendarIsAgenda() ? "active" : ""}" data-calendar-layout="agenda" aria-pressed="${calendarIsAgenda()}">Agenda</button>
+          </div>
+          ${calendarIsAgenda() ? `<div class="calendar-agenda">${(() => {
+            const days = calendarCells().filter((cell) => cell.currentMonth && cell.items.length);
+            if (!days.length) return `<div class="empty-inline">Nothing on the calendar in ${escapeHtml(monthLabel())}.</div>`;
+            return days.map((cell) => {
+              const date = new Date(`${cell.dateKey}T00:00:00`);
+              return `<section class="calendar-agenda-day ${cell.dateKey === today ? "today-cell" : ""}" data-calendar-day="${cell.dateKey}"><h4><span>${date.toLocaleDateString(undefined, { weekday: "short" })}</span> ${date.getDate()}${cell.dateKey === today ? ` <em>Today</em>` : ""}</h4><div>${cell.items.map(calendarItemChip).join("")}</div></section>`;
+            }).join("");
+          })()}</div>` : `<div class="calendar-grid">
             ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => `<div class="calendar-weekday">${day}</div>`).join("")}
             ${calendarCells().map((cell) => `
             <div class="day-cell ${cell.muted ? "muted-cell" : ""} ${cell.currentMonth ? "" : "outside-month"} ${cell.dateKey === dateKey(new Date()) ? "today-cell" : ""}" data-calendar-day="${cell.dateKey}">
               <button type="button" class="day-add-button" aria-label="Add an item on ${cell.dateKey}">+</button>
               <b>${cell.day}</b>
-              ${cell.items.map((item) => {
-                // Escalation only makes sense for chores/reminders, which
-                // track an ongoing "still not done" state - an annual
-                // birthday/anniversary chip has its own separate "wished"
-                // tracking and isn't meant to look alarming once its date
-                // has simply passed within the visible month grid.
-                const itemDateKey = `${state.budget.month}-${item.date.slice(3)}`;
-                // A jointly-assigned chore/reminder can stay visible here for
-                // the rest of the household until every assignee has
-                // confirmed their own part (see choreCompletionButtons /
-                // reminderCompletionControl) - but the "past due" alarm is
-                // personal: once the viewer has marked their own part done,
-                // it shouldn't keep flagging as overdue to them just because
-                // someone else hasn't finished theirs (same personalization
-                // already used for the Daily planner side panel).
-                let viewerPending = true;
-                if (item.sourceKind === "chore") {
-                  const chore = state.calendar.chores.find((candidate) => candidate.id === item.sourceId);
-                  viewerPending = Boolean(chore) && isChoreOccurrencePendingFor(chore, itemDateKey, viewerKey);
-                } else if (item.type === "reminder") {
-                  const event = state.calendar.events.find((candidate) => candidate.id === item.sourceId);
-                  viewerPending = Boolean(event) && isReminderPendingFor(event, viewerKey);
-                }
-                const escalates = (item.sourceKind === "chore" || item.type === "reminder") && viewerPending;
-                const daysOverdue = escalates && itemDateKey < today ? Math.round((new Date(`${today}T00:00:00`) - new Date(`${itemDateKey}T00:00:00`)) / 86400000) : 0;
-                const overdueClass = daysOverdue > 7 ? "overdue-severe" : daysOverdue > 2 ? "overdue-moderate" : daysOverdue > 0 ? "overdue-mild" : "";
-                return `<button class="event ${item.eventType || item.type} ${overdueClass}" style="border-left:3px solid ${memberColor(item.assignees?.[0]?.key)}" data-edit-calendar-item="${item.sourceKind}:${item.sourceId}" type="button" title="Edit ${escapeHtml(item.title)}${assigneeNames(item.assignees) ? ` · ${escapeHtml(assigneeNames(item.assignees))}` : ""}${daysOverdue ? ` · ${daysOverdue}d overdue` : ""}">${item.recurring ? `<span class="event-recurring-badge" aria-hidden="true">🔁</span> ` : ""}${daysOverdue ? `<span class="event-overdue-badge" aria-hidden="true">⚠${daysOverdue}d</span> ` : ""}${escapeHtml(item.title)}</button>`;
-              }).join("")}
+              ${cell.items.map(calendarItemChip).join("")}
             </div>
-          `).join("")}</div>
+          `).join("")}</div>`}
         </section>
       </div>
       <div class="side-stack">
@@ -5145,9 +5202,14 @@ function renderNotes() {
         <button class="${state.notes.activeView === "reminders" ? "active" : ""}" data-notes-view="reminders" type="button">Reminders</button>
         <div class="notes-filter-label">Labels</div>
         ${state.notes.labels.map((label) => `<button class="${state.notes.activeView === "label" && state.notes.activeLabel === label ? "active" : ""}" data-notes-label="${escapeHtml(label)}" type="button">${escapeHtml(label)}</button>`).join("")}
-        <button id="editNoteLabelsButton" class="notes-edit-labels" type="button">Edit labels</button>
-        <button class="${state.notes.activeView === "archive" ? "active" : ""}" data-notes-view="archive" type="button">Archive</button>
-        <button class="${state.notes.activeView === "trash" ? "active" : ""}" data-notes-view="trash" type="button">Trash</button>
+        <details class="notes-more-views ${["archive", "trash"].includes(state.notes.activeView) ? "active" : ""}">
+          <summary>${state.notes.activeView === "archive" ? "Archive" : state.notes.activeView === "trash" ? "Trash" : "More"} ▾</summary>
+          <div class="notes-more-views-panel">
+            <button class="${state.notes.activeView === "archive" ? "active" : ""}" data-notes-view="archive" type="button">Archive</button>
+            <button class="${state.notes.activeView === "trash" ? "active" : ""}" data-notes-view="trash" type="button">Trash</button>
+            <button id="editNoteLabelsButton" class="notes-edit-labels" type="button">Edit labels</button>
+          </div>
+        </details>
       </div>
       <div class="notes-workspace">
         <div class="notes-search">
@@ -5174,10 +5236,10 @@ function renderNotes() {
           </div>
           <div class="note-composer-row">
             <div class="note-label-picker-field"><span>Labels</span>${renderNoteLabelPicker()}</div>
-            <label>Color<select name="color"><option value="#ffffff">White</option><option value="#fff7d6">Yellow</option><option value="#eef7ff">Blue</option><option value="#eaf8ef">Green</option><option value="#fff0ee">Coral</option></select></label>
+            <fieldset class="note-swatches"><legend>Colour</legend>${[["#ffffff", "White"], ["#fff7d6", "Yellow"], ["#eef7ff", "Blue"], ["#eaf8ef", "Green"], ["#fff0ee", "Coral"]].map(([value, label], index) => `<label class="note-swatch" title="${label}" style="--swatch:${value}"><input type="radio" name="color" value="${value}" ${index === 0 ? "checked" : ""} aria-label="${label}"><span></span></label>`).join("")}</fieldset>
             ${state.notes.activeView === "reminders" ? `<label>Reminder date<input name="reminderDate" type="date" required></label><label>at<input name="reminderTime" type="text" inputmode="numeric" class="time24-input" placeholder="HH:MM" maxlength="5" value="09:00" required></label>` : ""}
             <input name="pinned" type="checkbox" hidden>
-            <button class="note-pin-toggle" data-composer-pin type="button" aria-label="Pin note" aria-pressed="false" title="Pin note">⌖</button>
+            <button class="note-pin-toggle" data-composer-pin type="button" aria-label="Pin note" aria-pressed="false" title="Pin note">📌</button>
             <button id="closeNoteComposerButton" class="ghost" type="button">Close</button>
             <button type="submit">${state.notes.activeView === "reminders" ? "Add reminder" : "Add note"}</button>
           </div>
@@ -5344,6 +5406,7 @@ function renderNoteCard(note) {
       <button type="button" class="note-image-open" data-documents-open-file="${item.id}" aria-label="Open photo">${documentThumbnailHtml(item)}</button>
       <button type="button" class="note-image-remove danger-button" data-note-image-remove="${item.id}" aria-label="Remove photo">×</button>
     </div>`).join("")}</div>` : ""}
+    ${note.showChecklist && completed.length ? `<div class="note-progress" role="progressbar" aria-label="Checklist progress" aria-valuemin="0" aria-valuemax="${open.length + completed.length}" aria-valuenow="${completed.length}"><span><i style="width:${Math.round(completed.length / (open.length + completed.length) * 100)}%"></i></span><small>${completed.length} of ${open.length + completed.length} done</small></div>` : ""}
     ${note.showChecklist ? open.map(checklistRow).join("") : ""}
     ${note.showChecklist ? `<form class="note-add-item-form" data-add-note-item="${note.id}">
       <div class="note-item-combobox">
@@ -5363,6 +5426,7 @@ function renderNoteCard(note) {
       <details class="note-more-menu"><summary title="More actions" aria-label="More actions">⋮</summary><div class="note-more-menu-panel">
         <button data-move-note="${note.id}:-1" type="button">Move earlier</button>
         <button data-move-note="${note.id}:1" type="button">Move later</button>
+        ${(note.checklist || []).some((item) => !item.done && String(item.text || "").trim()) && privateData ? `<button data-note-all-to-plan="${note.id}" type="button">Send open items to today's Plan</button>` : ""}
         ${!note.body && note.showChecklist ? `<button data-note-add-text="${note.id}" type="button">Add text above the list</button>` : ""}
         <button data-duplicate-note="${note.id}" type="button">Make a copy</button>
         <button data-toggle-note-checklist="${note.id}" type="button">${note.showChecklist ? "Hide checkboxes" : "Show checkboxes"}</button>
@@ -12789,19 +12853,9 @@ function bindViewEvents() {
       if (!checklistItem || !privateData) return;
       privateData.plans ||= { tasks: [] };
       privateData.plans.tasks ||= [];
-      privateData.plans.tasks.push({
-        id: uniqueId("plan"),
-        title: checklistItem.text,
-        notes: "",
-        bucket: "daily",
-        anchorDate: dateKey(new Date()),
-        createdAt: new Date().toISOString(),
-        subtasks: [],
-        startTime: "",
-        durationMinutes: 30,
-        recurrence: "none",
-        completedDates: []
-      });
+      // Kept as a copy of the note item (so Plan does not offer it twice, and ticking it can tick the note).
+      const alreadyIn = privateData.plans.tasks.some((task) => task.source?.kind === "note" && task.source.noteId === noteId && task.source.itemId === itemId);
+      if (!alreadyIn) privateData.plans.tasks.push(planTaskFromNoteItem({ noteId, noteTitle: note.title || "Untitled note", itemId, text: checklistItem.text }, uniqueId("plan"), dateKey(new Date()), new Date().toISOString(), { syncDone: true }));
       autosavePlans();
       const originalLabel = button.textContent;
       button.textContent = "✓";
@@ -12988,6 +13042,18 @@ function bindViewEvents() {
   // Reordering: drag a card by its handle onto another card (it lands just before that one), or use Move earlier / later (keyboard and touch).
   const NOTE_DRAG_TYPE = "application/x-familyloop-note";
   const saveNoteOrder = () => { autosaveState(); render(); };
+  document.querySelectorAll("[data-note-all-to-plan]").forEach((button) => button.addEventListener("click", () => {
+    const noteId = button.dataset.noteAllToPlan;
+    const wanted = planNoteItems(state.notes.entries, privateData.plans.tasks).filter((item) => item.noteId === noteId);
+    if (!wanted.length) { showToast("Everything open in this note is already in Plan.", { type: "info" }); return; }
+    const nowIso = new Date().toISOString();
+    const added = wanted.map((item) => planTaskFromNoteItem(item, uniqueId("plan"), dateKey(new Date()), nowIso, { syncDone: true }));
+    privateData.plans.tasks.push(...added);
+    autosavePlans();
+    render();
+    const ids = new Set(added.map((task) => task.id));
+    offerUndo(`Sent ${added.length} item${added.length === 1 ? "" : "s"} to today's Plan.`, () => { privateData.plans.tasks = privateData.plans.tasks.filter((task) => !ids.has(task.id)); }, autosavePlans);
+  }));
   document.querySelectorAll("[data-note-add-text]").forEach((button) => button.addEventListener("click", () => {
     noteBodyOpen.add(button.dataset.noteAddText);
     render();
@@ -14571,6 +14637,21 @@ function bindViewEvents() {
     });
   });
 
+  // Typing re-draws the page, so wait for a pause and then put the cursor back where it was.
+  let ledgerSearchTimer = null;
+  $("#ledgerSearchInput")?.addEventListener("input", (event) => {
+    const input = event.currentTarget;
+    ledgerSearch = input.value;
+    clearTimeout(ledgerSearchTimer);
+    ledgerSearchTimer = setTimeout(() => {
+      const caret = input.selectionStart;
+      ledgerSelectedIndices.clear();
+      render();
+      const next = $("#ledgerSearchInput");
+      if (next) { next.focus(); try { next.setSelectionRange(caret, caret); } catch (_error) { /* a search field may not allow it */ } }
+    }, 250);
+  });
+  $("#ledgerSearchClear")?.addEventListener("click", () => { ledgerSearch = ""; render(); });
   $("#ledgerAccountFilter")?.addEventListener("change", (event) => {
     ledgerAccountFilter = event.currentTarget.value;
     if (!ledgerAccountFilter) ledgerAllMonths = false;
@@ -17516,6 +17597,7 @@ function bindViewEvents() {
     render();
   });
 
+  document.querySelectorAll("[data-calendar-layout]").forEach((button) => button.addEventListener("click", () => { calendarLayout = button.dataset.calendarLayout; render(); }));
   document.querySelectorAll("[data-calendar-filter-owner]").forEach((button) => {
     button.addEventListener("click", () => {
       const key = button.dataset.calendarFilterOwner;

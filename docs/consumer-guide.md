@@ -103,6 +103,8 @@ button on every screen. People with view-only access don't see it.
 
 ## Budget
 
+**"This month so far"** sits at the top: how much is left to spend (or how far over you are), a bar of what's spent against what you planned with a tick for today, the days left, and the lines that are over their plan.
+
 ![A Housing category with planned/spent totals and two subcategory rows with progress bars](../assets/mockup-budget.svg)
 
 *Owner* pills (Everyone, plus each member) show above the budget only once a
@@ -168,6 +170,8 @@ they filter the budget by owner.
    that's still where bills are created and edited.
 
 ## Transactions
+
+**Find a transaction:** the search box above the list looks across every month at once, in the payee, note, subcategory, account name, date and amount ("costco 120" finds a $120 Costco row). Clear it to go back to the month you were viewing.
 
 ![A Bank Stream refund row with a Refund match pill and Subcategory pre-filled to the matched purchase's budget line](../assets/mockup-bank-stream.svg)
 
@@ -503,6 +507,8 @@ Each entry shows its name, amount and the budget lines it feeds. Its date, repea
 
 ## Calendar
 
+**Month or Agenda:** the **Month / Agenda** switch above the calendar changes the layout. Agenda lists only the days that have something, each with its chips in full, and is the default on a phone; the Month grid is the default on a wide screen.
+
 ![A week grid with a past-due chore card and a chore rotation panel showing who's up next](../assets/mockup-calendar.svg)
 
 0. The add/edit form stays folded away until you need it: **+ Add chore**,
@@ -541,6 +547,8 @@ Each entry shows its name, amount and the budget lines it feeds. Its date, repea
   chore stands out more than one from yesterday.
 
 ## Notes
+
+**New note:** the box that opens when you tap *Take a note...* uses the same look as the cards: pick a colour from the round swatches, tap the pin to pin it, then **Add note**. In the top row, **More** holds Archive, Trash and Edit labels. A checklist card shows a "3 of 5 done" bar, and its ⋮ menu has **Send open items to today's Plan** (items already in Plan are skipped, and you get an Undo).
 Drag a card by its ⠿ handle onto another card to put it just before that one (pinned and unpinned notes keep to their own group); on a phone, or from the keyboard, use **Move earlier** / **Move later** in the card's ⋮ menu. A note you have not placed by hand, such as a new one or a copy, shows at the top. While you search, each matching card says where the match is (title, note text, a label or a checklist item).
 
 The search box shows how many notes match, and starts empty each time you open Notes.

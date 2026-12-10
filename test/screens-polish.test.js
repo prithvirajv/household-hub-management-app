@@ -446,3 +446,32 @@ test("Home: the missing-bank-history card is worked out from the records now (on
   assert.ok(app.includes('data-statement-gap-import="${escapeHtml(row.accountId)}"'), "Import a statement opens Transactions on that account");
   assert.ok(app.includes('split(",")'), "one 'I've imported it' clears all of an account's notices");
 });
+
+test("Notes: the composer uses colour swatches and a pin, the top bar tucks Archive/Trash/Edit labels under More, checklist cards show progress and can send open items to Plan", () => {
+  assert.ok(app.includes('class="note-swatches"') && app.includes('type="radio" name="color"'));
+  assert.ok(app.includes('class="notes-more-views') && app.includes('id="editNoteLabelsButton"'));
+  assert.ok(app.includes('class="note-progress"'));
+  assert.ok(app.includes('data-note-all-to-plan="${note.id}"') && app.includes('Send open items to today\'s Plan'));
+});
+
+test("Home: Action needed comes right after Next up and What's new moves to the end of the main column", () => {
+  const home = app.slice(app.indexOf("function renderHome() {"), app.indexOf('<div class="side-stack">', app.indexOf("function renderHome() {")));
+  assert.ok(home.indexOf("Past due and due today") < home.indexOf("renderHomeSchoolCard()"));
+  assert.ok(home.lastIndexOf("renderWhatsNewCard()") > home.indexOf("renderPlanSuggestionsCard()"));
+  assert.ok(!home.slice(0, home.indexOf("renderHomeBriefingCard()")).includes("renderWhatsNewCard()"));
+});
+
+test("Transactions: a search box finds rows by payee, note, category, account or amount across every month", () => {
+  assert.ok(app.includes('id="ledgerSearchInput"') && app.includes("function ledgerSearchMatches"));
+  assert.ok(app.includes("ledgerSearchWords().length ? ledgerSearchMatches(transaction) : ledgerMonthMatches(transaction)"), "a search lifts the month limit");
+});
+
+test("Budget: a 'This month so far' strip shows left to spend, a progress bar and the lines over plan", () => {
+  assert.ok(app.includes("function budgetSoFarHtml") && app.includes("${budgetSoFarHtml()}"));
+  assert.ok(app.includes("left to spend") && app.includes("budget-so-far-bar"));
+});
+
+test("Calendar: Month / Agenda switch, agenda by default on a phone, one chip renderer for both", () => {
+  assert.ok(app.includes("const calendarItemChip = (item) =>") && app.includes("cell.items.map(calendarItemChip)"));
+  assert.ok(app.includes('data-calendar-layout="agenda"') && app.includes('max-width: 640px'));
+});
