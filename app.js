@@ -344,6 +344,8 @@ let planDoneOpen = false;
 const planSubtasksOpen = new Set(); // tasks whose subtasks are shown
 let planCalendarOpen = false;
 let planSyncDoneChecked = false;
+let planNotesOpen = false; // the "From your to-do lists" fold
+let planNoteSyncChecked = true; // ticking a note-sourced task here also ticks it in Notes
 // School (Canvas): assignments and announcements read by the server from the links the person connected (the links themselves never reach the browser).
 let canvasData = { assignments: [], announcements: [], errors: [], status: [], configured: true, loadedAt: 0 };
 let canvasLoading = false;
@@ -6078,6 +6080,28 @@ function renderPlanFromCalendar() {
   </details>`;
 }
 
+// "From your to-do lists": the open items of the household's Notes checklists, for the day Plan is showing.
+function renderPlanFromNotes() {
+  const items = planNoteItems(state.notes?.entries || [], privateData.plans.tasks);
+  if (!items.length && !planNotesOpen) return "";
+  const byNote = new Map();
+  items.forEach((item) => byNote.set(item.noteId, { title: item.noteTitle, list: [...(byNote.get(item.noteId)?.list || []), item] }));
+  const dayWord = planSelectedDate === dateKey(new Date()) ? "today" : "this day";
+  return `<details class="plan-from-calendar plan-from-notes" id="planFromNotes" data-keep-open ${planNotesOpen ? "open" : ""}>
+    <summary>+ From your to-do lists <span class="muted">${items.length ? `${items.length} open item${items.length === 1 ? "" : "s"} in Notes` : "nothing open in Notes"}</span></summary>
+    ${items.length ? `<label class="plan-sync-done"><input type="checkbox" id="planNoteSync" ${planNoteSyncChecked ? "checked" : ""}> <span>Also tick the item in Notes when I tick it here</span></label>` : ""}
+    ${[...byNote.entries()].map(([noteId, group]) => `<div class="plan-from-calendar-day">
+      <div class="plan-from-calendar-head"><b>${escapeHtml(group.title)}</b><button type="button" class="pill-button" data-plan-add-note-all="${escapeHtml(noteId)}">Add all ${group.list.length} to ${dayWord}</button></div>
+      ${group.list.map((item) => `<div class="plan-from-calendar-row">
+        <span class="pill">Note</span>
+        <span class="plan-from-calendar-title">${escapeHtml(item.text)}</span>
+        <button type="button" class="ghost" data-plan-add-note="${escapeHtml(item.key)}" aria-label="Add ${escapeHtml(item.text)} to Plan for ${dayWord}">Add</button>
+      </div>`).join("")}
+    </div>`).join("")}
+    ${items.length ? "" : `<p class="muted">Items on your Notes checklists that are not done yet show up here, so you can pick the ones you want to do on this day.</p>`}
+  </details>`;
+}
+
 // The add-a-task bar: shown on both tabs (List and Timeline), so a task can be added wherever you are.
 function renderPlanQuickAdd({ editingTask, dayLabel, formDuration, formEndTime }) {
   return `
@@ -6186,6 +6210,7 @@ function renderDailyPlan() {
           ${planTab === "list" ? `<section class="card plan-todo-card" role="tabpanel" aria-labelledby="planTabList">
             ${renderPlanQuickAdd({ editingTask, dayLabel, formDuration, formEndTime })}
             ${renderPlanFromCalendar()}
+            ${renderPlanFromNotes()}
             ${planUnfinished.length ? `<div class="plan-rollover" role="status"><span><b>${planUnfinished.length} unfinished</b> from earlier days: ${escapeHtml(planUnfinished.slice(0, 3).map((task) => task.title).join(", "))}${planUnfinished.length > 3 ? "…" : ""}</span><button type="button" class="pill-button" data-plan-roll-over>Move to today</button></div>` : ""}
             ${planTodoRows.length ? renderPlanTaskGroups(planTodoRows) : `<div class="plan-first-use"><p class="muted">Nothing planned for this day yet. Add a task above${planSuggest && (planSuggest.yesterday.length || planSuggest.note) ? ", or start from:" : "."}</p>${planSuggest && planSuggest.yesterday.length ? `<button type="button" class="ghost" data-plan-copy-yesterday>Repeat yesterday's ${planSuggest.yesterday.length} task${planSuggest.yesterday.length === 1 ? "" : "s"}</button>` : ""}${planSuggest && planSuggest.note ? `<button type="button" class="ghost" data-plan-from-note="${escapeHtml(planSuggest.note.id)}">Add the ${planSuggest.note.items.length} open item${planSuggest.note.items.length === 1 ? "" : "s"} from "${escapeHtml(planSuggest.note.title)}"</button>` : ""}</div>`}
           </section>
@@ -6536,6 +6561,7 @@ function renderPlanTaskDaily(task) {
   if (isDaily && task.recurrence && task.recurrence !== "none") metaChips.push(planRecurrenceLabels[task.recurrence]);
   if (isDaily && Number.isFinite(task.remindMinutes) && task.startTime) metaChips.push(`🔔 ${task.remindMinutes === 0 ? "at start" : task.remindMinutes === 1440 ? "day before" : task.remindMinutes === 60 ? "1 hour before" : `${task.remindMinutes} min before`}`);
   if (task.source?.kind === "calendar") metaChips.push(`from ${task.source.sourceKind === "bill" ? "Bills" : task.source.sourceKind === "meal" ? "Meals" : String(task.source.sourceKind).startsWith("canvas") ? "Canvas" : "Calendar"}${task.source.label ? ` · ${String(task.source.label).replace(/^Canvas · /, "")}` : ""}${task.source.syncDone ? " · synced" : ""}`);
+  if (task.source?.kind === "note") metaChips.push(`from Notes${task.source.label ? ` · ${task.source.label}` : ""}${task.source.syncDone ? " · synced" : ""}`);
   if (!isDaily) metaChips.push(`${planBucketLabels[task.bucket]} · ${formatPlanAnchorDate(task)}`);
   if (actualLabel) metaChips.push(actualLabel);
   const sourceKind = String(task.source?.sourceKind || "");
@@ -13405,6 +13431,24 @@ function bindViewEvents() {
   document.querySelectorAll("[data-plan-add-calendar-day]").forEach((button) => {
     button.addEventListener("click", () => addCalendarItemsToPlan(planCalendarItemsNotAdded(planCalendarItems(planSelectedDate, 7), privateData.plans.tasks).filter((item) => item.date === button.dataset.planAddCalendarDay)));
   });
+  $("#planFromNotes")?.addEventListener("toggle", (event) => { planNotesOpen = event.currentTarget.open; });
+  $("#planNoteSync")?.addEventListener("change", (event) => { planNoteSyncChecked = event.currentTarget.checked; });
+  const addNoteItemsToPlan = (wanted) => {
+    if (!wanted.length) return;
+    const nowIso = new Date().toISOString();
+    const added = wanted.map((item) => planTaskFromNoteItem(item, uniqueId("plan"), planSelectedDate, nowIso, { syncDone: planNoteSyncChecked }));
+    privateData.plans.tasks.push(...added);
+    autosavePlans();
+    render();
+    const ids = new Set(added.map((task) => task.id));
+    offerUndo(`Added ${added.length} item${added.length === 1 ? "" : "s"} from Notes to Plan.`, () => { privateData.plans.tasks = privateData.plans.tasks.filter((task) => !ids.has(task.id)); }, autosavePlans);
+  };
+  document.querySelectorAll("[data-plan-add-note]").forEach((button) => {
+    button.addEventListener("click", () => addNoteItemsToPlan(planNoteItems(state.notes?.entries || [], privateData.plans.tasks).filter((item) => item.key === button.dataset.planAddNote)));
+  });
+  document.querySelectorAll("[data-plan-add-note-all]").forEach((button) => {
+    button.addEventListener("click", () => addNoteItemsToPlan(planNoteItems(state.notes?.entries || [], privateData.plans.tasks).filter((item) => item.noteId === button.dataset.planAddNoteAll)));
+  });
   document.querySelectorAll("[data-plan-open-source]").forEach((button) => {
     button.addEventListener("click", () => {
       const [kind, ...rest] = button.dataset.planOpenSource.split(":");
@@ -13559,6 +13603,8 @@ function bindViewEvents() {
         Object.assign(task, updated);
         // A copy that follows the Calendar (chosen when it was added) sets the Calendar side to match.
         if (applyPlanDoneToCalendar(state.calendar, task.source, isDailyTaskDoneOnDate(task, task.anchorDate), sessionUser?.email || "")) autosaveState();
+        // A copy of a note's checklist item ticks the item in Notes too.
+        if (applyPlanDoneToNote(state.notes?.entries, task.source, isDailyTaskDoneOnDate(task, task.anchorDate))) autosaveState();
       } else {
         task.done = checkbox.checked;
       }

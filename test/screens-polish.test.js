@@ -425,3 +425,10 @@ test("Meals: the week wraps onto a second row when narrow instead of cutting Sun
   assert.match(rule, /repeat\(auto-fit, minmax\(min\(100%, \d+px\), 1fr\)\)/);
   assert.ok(!/overflow-x:\s*auto/.test(rule), "no hidden sideways scrolling");
 });
+
+test("Plan: open items of Notes to-do lists can be added to the day (one, or a whole list), and ticking them can tick the note", () => {
+  assert.ok(app.includes("function renderPlanFromNotes()") && app.includes("${renderPlanFromNotes()}"));
+  assert.ok(app.includes("data-plan-add-note=") && app.includes("data-plan-add-note-all="));
+  assert.ok(app.includes("planTaskFromNoteItem(item, uniqueId(\"plan\"), planSelectedDate"));
+  assert.ok(app.includes("applyPlanDoneToNote(state.notes?.entries, task.source"));
+});
