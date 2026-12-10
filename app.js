@@ -9489,8 +9489,20 @@ function netWorthItemRow(item, type, index) {
   const isStock = !isLiability && item.assetClass === "stock";
   const wealthKey = `${type}:${item.id}`;
   const linkedDocuments = documentsLinkedToWealthItem(type, item.id);
-  return `<div class="net-worth-item ${isLiability ? "liability" : ""} ${isStock ? "stock" : ""}" draggable="true" ${isLiability ? `data-drag-networth-liability="${item.id}"` : `data-drag-networth-asset="${item.id}"`}>
+  const editKey = `nw:${wealthKey}`;
+  const editing = wealthEditingAccounts.has(editKey);
+  const kindLabel = isLiability ? "Liability" : ({ cash: "Cash", stock: "Stock", retirement: "Retirement", property: "Property", other: "Other asset" }[item.assetClass] || "Asset");
+  return `<div class="net-worth-item net-worth-item-folded ${isLiability ? "liability" : ""} ${isStock ? "stock" : ""}" draggable="true" ${isLiability ? `data-drag-networth-liability="${item.id}"` : `data-drag-networth-asset="${item.id}"`}>
     <span class="net-worth-drag-handle" aria-hidden="true" title="Drag to reorder">⠿</span>
+    <div class="account-summary-head nw-summary-head">
+      <strong class="account-summary-name">${escapeHtml(item.name || "Untitled")}</strong>
+      <small class="muted">${kindLabel}</small>
+      <strong class="nw-summary-amount">${money.format(Number(item.value || 0))}</strong>
+      <button type="button" class="wealth-doc-chip" data-wealth-doc-toggle="${wealthKey}" title="Documents tagged to ${escapeHtml(item.name)}">📄 ${linkedDocuments.length}</button>
+      <button type="button" class="ghost account-edit-toggle" data-toggle-account-edit="${editKey}" aria-expanded="${editing ? "true" : "false"}">${editing ? "Hide details" : "Edit"}</button>
+      <button class="icon-button danger-button account-remove-button" data-delete-${type}="${index}" type="button" aria-label="Remove ${escapeHtml(item.name)}">×</button>
+    </div>
+    ${editing ? `<div class="nw-edit-fields">
     <label class="net-worth-name">Name<input data-net-worth-name="${type}:${index}" value="${escapeHtml(item.name)}" aria-label="${isLiability ? "Liability" : "Asset"} name"></label>
     <label>Type<select data-net-worth-type="${type}:${index}" aria-label="Item type"><option value="asset" ${isLiability ? "" : "selected"}>Asset</option><option value="liability" ${isLiability ? "selected" : ""}>Liability</option></select></label>
     ${isLiability ? "" : `<label>Asset class<select data-asset-class="${index}" aria-label="Asset class for ${escapeHtml(item.name)}"><option value="other" ${item.assetClass === "other" ? "selected" : ""}>Other asset</option><option value="cash" ${item.assetClass === "cash" ? "selected" : ""}>Cash</option><option value="property" ${item.assetClass === "property" ? "selected" : ""}>Property</option><option value="retirement" ${item.assetClass === "retirement" ? "selected" : ""}>Retirement</option><option value="stock" ${isStock ? "selected" : ""}>Stock</option></select></label>`}
@@ -9499,8 +9511,7 @@ function netWorthItemRow(item, type, index) {
       : isAccountLinked(type, item.id)
         ? `<div class="net-worth-linked-value"><span>Amount (from account)</span><strong>${money.format(Number(item.value || 0))}</strong></div>`
         : `<label>Amount<input data-net-worth-value="${type}:${index}" type="number" min="0" step="0.01" inputmode="decimal" value="${Number(item.value || 0)}" aria-label="${isLiability ? "Liability" : "Asset"} amount"></label>`}
-    <button class="icon-button danger-button card-close-button" data-delete-${type}="${index}" type="button" aria-label="Remove ${escapeHtml(item.name)}">×</button>
-    <button type="button" class="wealth-doc-chip" data-wealth-doc-toggle="${wealthKey}" title="Documents tagged to ${escapeHtml(item.name)}">📄 ${linkedDocuments.length}</button>
+    </div>` : ""}
     ${wealthDocsExpandedKey === wealthKey ? `<div class="wealth-doc-list">
       ${linkedDocuments.length ? linkedDocuments.map((document) => `<div class="wealth-doc-list-row">
         <span>${escapeHtml(document.name)}</span>
@@ -15629,7 +15640,9 @@ function bindViewEvents() {
 
   $("#addNetWorthItemButton")?.addEventListener("click", () => {
     const name = `New asset ${state.goals.netWorth.assets.length + 1}`;
-    state.goals.netWorth.assets.push({ id: uniqueId(name), name, value: 0, assetClass: "other" });
+    const newAssetId = uniqueId(name);
+    state.goals.netWorth.assets.push({ id: newAssetId, name, value: 0, assetClass: "other" });
+    wealthEditingAccounts.add(`nw:asset:${newAssetId}`); // a new asset opens ready to edit
     autosaveState();
     render();
   });

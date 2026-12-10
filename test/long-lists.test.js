@@ -56,5 +56,5 @@ test("phones get 36px touch boxes and readable captions, and the brand green and
   assert.match(css, /small, \.muted small \{ font-size: max\(0\.78rem, 12px\); \}/);
   assert.match(css, /--green: #0c7a5a;/);
   assert.match(css, /--coral: #b53232;/);
-  assert.match(css, /html\[data-theme="dark"\] \{\s*--coral: #ee6b6b;[^}]*--blue: #7ea6f5;/);
+  assert.match(css, /html\[data-theme="dark"\] \{\s*--coral: #f47f7f;[^}]*--blue: #7ea6f5;/);
 });

@@ -40,7 +40,7 @@
    NOT covered by this pass and may not fully adapt - a disclosed, smaller
    scope than a pixel-perfect dark mode across every decorative color. */
 html[data-theme="dark"] {
-  --coral: #ee6b6b; /* the darker light-mode coral would sink into the dark panels */
+  --coral: #f47f7f; /* the darker light-mode coral would sink into the dark panels */
   --blue: #7ea6f5; /* likewise the darker blue: links and tags on dark panels */
   --navy: oklch(16% 0.014 65);
   --navy-2: oklch(22% 0.014 65);
@@ -10623,3 +10623,20 @@ html[data-theme="dark"] :is(.bills-due-good, .bills-paid-check, .budget-ledger-c
 .account-edit-actions { display: flex; align-items: center; gap: 0.5rem; }
 .account-edit-actions .account-edit-toggle { justify-self: auto; }
 .stock-group-card.account-item { padding-top: 0.9rem; }
+
+/* Net worth rows (other assets, loans): one summary line - name, kind, amount, documents, Edit, remove - with the fields behind Edit, like accounts, debts and goals. */
+.net-worth-item.net-worth-item-folded { display: block; padding: 0.7rem 0.8rem 0.7rem 1.8rem; }
+.nw-summary-head { padding-right: 0; }
+.nw-summary-head .nw-summary-amount { margin-left: auto; }
+.nw-summary-head .account-edit-toggle { margin-left: 0.4rem; }
+.nw-summary-head .wealth-doc-chip { position: static; }
+.nw-edit-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.55rem; align-items: end; margin-top: 0.6rem; }
+.net-worth-item-folded .wealth-doc-list { margin-top: 0.5rem; }
+
+/* Contrast groups from the layout check: green text on dark panels (ghost-accent buttons, "N more" summaries, Help tips, today in the Plan week), the small
+   "$N left" notes on the Budget's tinted rows in light mode, and a tap-sized "Add income" link. */
+html[data-theme="dark"] :is(.ghost-accent, .home-more > summary, .help-tips strong, .plan-week-day.today .plan-week-day-number, .plan-week-day-dot, .help-toc-link:hover) { --green: #6ee5be; }
+.category-name small { color: var(--green-ink); }
+.link-button { min-height: 24px; }
+/* The ink for green text on a green tint, in dark mode: the light-mode mix sinks into dark panels (tag chips, quick-add buttons, "$N left"). */
+html[data-theme="dark"] { --green-ink: #86ecc8; }

@@ -13,6 +13,25 @@ for required_command in gcloud; do
 done
 
 PROJECT_ID="${PROJECT_ID:?Set PROJECT_ID}"
+
+# Layout gate: every page at phone/tablet/laptop widths, light and dark (about two minutes). A page that scrolls sideways, a script error or a
+# slow Notes draw stops the deploy (exit 1). If the checker itself cannot run (no browser installed: exit 2) the deploy goes on with a warning.
+# SKIP_LAYOUT_CHECK=true skips it; LAYOUT_CHECK_ONLY=true runs just the gate.
+if [[ "${SKIP_LAYOUT_CHECK:-false}" != "true" && "${SETUP_ONLY:-false}" != "true" && -f "$(dirname "$0")/check-layout.js" ]] && command -v node >/dev/null 2>&1; then
+  echo "Running the layout check (set SKIP_LAYOUT_CHECK=true to skip)..."
+  layout_status=0
+  node "$(dirname "$0")/check-layout.js" || layout_status=$?
+  if [[ "${layout_status}" -eq 1 ]]; then
+    echo "Layout check failed: fix the FAIL lines above, or rerun with SKIP_LAYOUT_CHECK=true to deploy anyway." >&2
+    exit 1
+  elif [[ "${layout_status}" -ne 0 ]]; then
+    echo "WARNING: the layout check could not run (exit ${layout_status}); deploying without it." >&2
+  fi
+fi
+if [[ "${LAYOUT_CHECK_ONLY:-false}" == "true" ]]; then
+  exit 0
+fi
+
 REGION="${REGION:-us-central1}"
 SERVICE_NAME="${SERVICE_NAME:-familyloop}"
 REPOSITORY="${REPOSITORY:-household-hub}"

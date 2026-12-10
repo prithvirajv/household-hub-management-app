@@ -6,7 +6,7 @@
 //   - tall cards with almost nothing in them                           -> warning
 //   - text below WCAG AA contrast (4.5:1, 3:1 for large/bold text)     -> warning (failure with --strict)
 //   - buttons smaller than 24px in either direction                    -> warning
-// Usage: npm run check:layout [-- --strict] [-- --views=notes,plan] [-- --widths=375,1440] [-- --themes=dark]
+// Usage: npm run check:layout [-- --strict] [-- --all] [-- --views=notes,plan] [-- --widths=375,1440] [-- --themes=dark]
 // Needs the Playwright browser that `npm run test:ui` already uses (npx playwright install chromium).
 
 const { spawn } = require("node:child_process");
@@ -74,8 +74,9 @@ function inspectView({ strictContrast }) {
   document.querySelectorAll("#view *").forEach((el) => {
     if (!el.offsetParent) return;
     const text = [...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join("").trim();
-    // Decorative glyphs (x, arrows, drag dots), disabled controls, completed (struck) items and placeholders-only boxes are muted on purpose.
-    if (!/[A-Za-z0-9]/.test(text) || el.closest("[aria-hidden='true'], .done, .note-completed, [disabled]")) return;
+    // Decorative glyphs (x, arrows, drag dots), disabled controls, completed (struck) items, the dimmed days of the neighbouring month and the Help hero
+    // (text over a picture, which a flat background colour cannot judge) are muted on purpose.
+    if (!/[A-Za-z0-9]/.test(text) || el.closest("[aria-hidden='true'], .done, .note-completed, [disabled], .muted-cell, .help-visual-hero")) return;
     const style = getComputedStyle(el);
     const fg = rgba(style.color);
     const bg = background(el);
@@ -157,8 +158,9 @@ async function main() {
     if (browser) await browser.close().catch(() => {});
     server.kill("SIGTERM");
   }
-  warnings.slice(0, 40).forEach((line) => console.log(`warn  ${line}`));
-  if (warnings.length > 40) console.log(`warn  ... and ${warnings.length - 40} more`);
+  const shown = args.includes("--all") ? warnings.length : 40;
+  warnings.slice(0, shown).forEach((line) => console.log(`warn  ${line}`));
+  if (warnings.length > shown) console.log(`warn  ... and ${warnings.length - shown} more (--all lists every one)`);
   failures.forEach((line) => console.log(`FAIL  ${line}`));
   console.log(`\nLayout check: ${failures.length} failure${failures.length === 1 ? "" : "s"}, ${warnings.length} warning${warnings.length === 1 ? "" : "s"} (${VIEWPORTS.length} widths x ${THEMES.length} themes).`);
   process.exit(failures.length ? 1 : 0);

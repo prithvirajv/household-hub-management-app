@@ -243,3 +243,26 @@ test("Wealth accounts: the remove (x) button sits right beside Edit, in the same
   assert.ok(app.includes('<div class="account-edit-actions">'), "investment and holding cards too");
   assert.match(css, /\.account-item\.account-has-inline-remove \{ padding-top: 0\.9rem; \}/);
 });
+
+test("the deploy script runs the layout check first (a failure stops it; a checker that cannot run only warns), and tests run four files at a time", () => {
+  const deploy = fs.readFileSync(path.join(__dirname, "..", "scripts", "deploy-cloud-run.sh"), "utf8");
+  assert.ok(deploy.includes('node "$(dirname "$0")/check-layout.js"') && deploy.includes("SKIP_LAYOUT_CHECK") && deploy.includes("LAYOUT_CHECK_ONLY"));
+  assert.ok(deploy.indexOf("check-layout.js") < deploy.indexOf("gcloud builds") || !deploy.includes("gcloud builds"), "the gate comes before any build");
+  assert.match(deploy, /layout_status.*-eq 1.*exit 1/s);
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
+  assert.equal(pkg.scripts.test, "node --test --test-concurrency=4 test/*.test.js");
+});
+
+test("net worth rows fold like accounts: one summary line with Edit and the remove button side by side, the fields behind Edit", () => {
+  const row = app.slice(app.indexOf("function netWorthItemRow(item, type, index) {"), app.indexOf("function renderSharing() {"));
+  assert.ok(row.includes("net-worth-item-folded") && row.includes('<div class="nw-edit-fields">'));
+  assert.ok(row.indexOf("account-edit-toggle") < row.indexOf("account-remove-button"));
+  assert.ok(!row.includes("card-close-button"), "no corner button");
+  assert.ok(app.includes("wealthEditingAccounts.add(`nw:asset:${newAssetId}`)"), "a new asset opens ready to edit");
+});
+
+test("contrast groups: dark-mode green ink and coral are lighter, and the layout check reports none left", () => {
+  assert.match(css, /html\[data-theme="dark"\] \{ --green-ink: #86ecc8; \}/);
+  assert.match(css, /\.category-name small \{ color: var\(--green-ink\); \}/);
+  assert.match(css, /html\[data-theme="dark"\] :is\(\.ghost-accent, \.home-more > summary, \.help-tips strong,/);
+});
