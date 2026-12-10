@@ -139,7 +139,8 @@ test("Plan leads with the to-do list: quick add, the day's tasks (timed first), 
   assert.ok(app.includes('$("#planLogPanel")?.addEventListener("toggle"'));
   assert.ok(app.indexOf('class="card plan-todo-card"') < app.indexOf('id="planLogPanel"') && app.indexOf('id="planLogPanel"') < app.indexOf('<div class="plan-timeline" style='), "to-do, then the log, then the timeline");
   assert.ok(!app.includes('<div class="plan-unscheduled">'), "unscheduled tasks are part of the one list now");
-  assert.ok(app.includes("metaChips.push(`${task.startTime}–${minutesToTime("), "a timed task shows its time");
+  assert.ok(app.includes('class="plan-time-chip ') && app.includes('plan-time-end'), "a task shows its time as a button that edits it");
+  assert.ok(app.includes('class="plan-day-head"') && !app.includes('class="plan-day-nav"') && app.includes('class="time24-input plan-quick-time"'), "one heading row; the time box is in the quick add");
 });
 
 test("Notes: filters are a row of pills, the board is a masonry, row actions show on hover/focus, the composer is centred", () => {
@@ -403,4 +404,10 @@ test("Plan: reminder choice on a task, copy-this-week summary and the morning sc
   assert.ok(app.includes("function canvasWeekSummaryText()") && app.includes('id="canvasCopySummaryButton"'));
   assert.ok(app.includes('id="canvasDigestBox"') && app.includes("privateData.plans.canvasDigest = event.target.checked"));
   assert.ok(require("node:fs").readFileSync("scripts/deploy-cloud-run.sh", "utf8").includes("/api/internal/school/digest"));
+});
+
+test("Paycheck/Income: the real pay dates of the month show on each card (not the series' old start date, not folded away)", () => {
+  assert.ok(app.includes('class="paycheck-dates"') && app.includes("paycheck-date-chip") && app.includes("No pay date this month"));
+  assert.ok(app.includes('<summary>Change dates, repeat or deposit account</summary>') && app.includes('"First pay date"'));
+  assert.ok(!app.includes("<summary>${formatShortDate(paycheck.date)} · "), "the summary no longer shows the series' first date");
 });

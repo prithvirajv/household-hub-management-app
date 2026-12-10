@@ -10752,3 +10752,44 @@ html[data-theme="dark"] .positive { --green: #6ee5be; }
   .plan-task-row-daily { gap: 0.5rem; padding: 0.5rem 0.6rem; }
   .plan-task-row-daily .plan-edit-button, .plan-task-row-daily .plan-delete-button { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
 }
+
+/* Paycheck cards: the real pay dates of the month are visible on the card, not folded away. */
+.paycheck-dates { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.5rem 0; }
+.paycheck-dates-label { flex: 1 0 100%; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.03em; text-transform: uppercase; color: var(--muted); }
+.paycheck-date-chip { font-weight: 700; }
+
+/* Plan, simpler: one heading row, a visible time box in the quick add, quiet one-line rows where the time is the edit button. */
+.plan-day-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; }
+.plan-day-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; min-width: 0; }
+.plan-day-title h2 { margin: 0; font-size: 1.5rem; }
+.plan-week-wrap > .icon-button { background: transparent; color: var(--text); border: 1px solid var(--line); }
+.plan-quick-add > .plan-quick-time { flex: 0 0 5.2rem; width: 5.2rem; text-align: center; }
+.plan-from-calendar { border: 0; background: transparent; padding: 0.2rem 0; }
+.plan-from-calendar > summary { cursor: pointer; color: var(--blue); font-weight: 700; }
+.plan-task-row-daily { padding: 0.45rem 0.8rem; min-height: 52px; }
+.plan-task-row-daily .plan-task-actions { gap: 0.5rem; }
+.plan-time-chip { min-height: 32px; padding: 0 0.7rem; border: 1px solid var(--line); border-radius: 999px; background: var(--soft-blue); color: var(--text); font-size: 0.82rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.plan-time-chip.empty { background: transparent; color: var(--muted); border-style: dashed; font-weight: 600; }
+.plan-time-chip:hover { border-color: var(--green); }
+.plan-task-row-daily .plan-delete-button { background: transparent; border-color: transparent; }
+@media (hover: hover) {
+  .plan-task-row-daily .plan-reveal { opacity: 0; transition: opacity 0.12s; }
+  .plan-task-row-daily:hover .plan-reveal, .plan-task-row-daily:focus-within .plan-reveal { opacity: 1; }
+}
+@media (max-width: 560px) {
+  .plan-task-row-daily { grid-template-columns: 30px minmax(0, 1fr) auto; }
+  .plan-task-row-daily .plan-task-actions { grid-column: auto; }
+  .plan-quick-add > .plan-quick-time { flex-basis: 4.6rem; width: 4.6rem; }
+}
+@media (max-width: 560px) {
+  .plan-time-end { display: none; }
+  .plan-quick-add > input[name="title"] { flex: 1 1 100px; }
+  .plan-quick-add > button[type="submit"] { flex: 0 0 auto; }
+}
+.plan-task-row-daily .plan-task-copy { align-content: center; align-self: center; }
+.plan-task-row-daily { min-height: 48px; }
+.plan-task-row-daily .plan-steps-meta { display: none; }
+@media (max-width: 560px) {
+  .plan-task-row-daily .plan-steps-action { display: none; }
+  .plan-task-row-daily .plan-steps-meta { display: inline; }
+}

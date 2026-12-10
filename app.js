@@ -4646,9 +4646,17 @@ function renderPaychecks() {
                   </div>
                 </div>
                 <div class="mini-tags">${paycheck.assignedLineIds.map((id) => `<span>${escapeHtml(lineName(id))}<button type="button" class="mini-tag-remove" data-remove-paycheck-line="${index}:${id}" aria-label="Remove ${escapeHtml(lineName(id))} from ${escapeHtml(paycheck.name)}">×</button></span>`).join("")}</div>
+                <div class="paycheck-dates" aria-label="Pay dates in ${formatMonth(state.budget.month)}">
+                  <span class="paycheck-dates-label">${escapeHtml(paycheckRecurrenceLabels[paycheck.recurrence || "once"] || "")} · ${isRecurring ? `pay dates in ${formatMonth(state.budget.month)}` : "pay date"}</span>
+                  ${isRecurring
+                    ? (occurrencesThisMonth.length
+                      ? occurrencesThisMonth.map((occurrence) => `<span class="pill paycheck-date-chip">${formatShortDate(occurrence.date)} · ${money.format(Number(occurrence.amount) || 0)}</span>`).join("")
+                      : `<span class="muted">No pay date this month</span>`)
+                    : `<span class="pill paycheck-date-chip">${formatShortDate(paycheck.date)} · ${money.format(Number(paycheck.amount) || 0)}</span>`}
+                </div>
                 <details class="paycheck-more" data-keep-open data-paycheck-more="${paycheck.id || index}" ${paycheckMoreOpen.has(paycheck.id || String(index)) ? "open" : ""}>
-                  <summary>${formatShortDate(paycheck.date)} · ${escapeHtml(paycheckRecurrenceLabels[paycheck.recurrence || "once"] || "")}${occurrencesThisMonth.length > 1 ? ` · ${occurrencesThisMonth.length} pay dates this month` : ""} <span class="muted">change date, repeat, deposit account</span></summary>
-                <label class="paycheck-recurrence-field">Date<input type="date" data-paycheck-date="${index}" value="${paycheck.date}" aria-label="Date for ${escapeHtml(paycheck.name)}"></label>
+                  <summary>Change dates, repeat or deposit account</summary>
+                <label class="paycheck-recurrence-field">${isRecurring ? "First pay date" : "Date"}<input type="date" data-paycheck-date="${index}" value="${paycheck.date}" aria-label="Date for ${escapeHtml(paycheck.name)}"></label>
                 <label class="paycheck-recurrence-field">Repeat<select data-paycheck-recurrence="${index}" aria-label="How often ${escapeHtml(paycheck.name)} repeats">${Object.entries(paycheckRecurrenceLabels).map(([value, label]) => `<option value="${value}" ${paycheck.recurrence === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
                 ${isRecurring ? `<label class="paycheck-recurrence-field">End date (optional)<input type="date" data-paycheck-end-date="${index}" value="${paycheck.endDate || ""}" aria-label="Stop ${escapeHtml(paycheck.name)} from repeating after this date"></label>` : ""}
                 ${state.accounts.length ? `<label class="paycheck-recurrence-field">Deposit to<select data-paycheck-deposit-account="${index}" aria-label="Deposit account for ${escapeHtml(paycheck.name)}"><option value="">Not linked</option>${accountOptions(paycheck.depositAccountId || "", { excludeType: "credit_card" })}</select></label>` : ""}
@@ -6120,26 +6128,26 @@ function renderDailyPlan() {
       ${renderPlanHead()}
       <div class="work-grid">
         <div class="main-stack">
-          <div class="plan-day-nav">
-            <button class="icon-button" data-plan-day="prev" type="button" aria-label="Previous day">‹</button>
-            <strong>${dayLabel}</strong>
-            <button class="icon-button" data-plan-day="next" type="button" aria-label="Next day">›</button>
-            ${planSelectedDate === planToday ? "" : `<button class="ghost" data-plan-day="today" type="button">Back to today</button>`}
+          <div class="plan-day-head">
+            <div class="plan-day-title">
+              <h2>${dayLabel}</h2>
+              ${planSelectedDate === planToday ? `<span class="pill">Today</span>` : `<button class="ghost" data-plan-day="today" type="button">Back to today</button>`}
+              <span class="muted">${planTodoRows.length ? `${planTodoDone} of ${planTodoRows.length} done` : ""}</span>
+            </div>
+            <div class="plan-tabs" role="tablist" aria-label="Plan views">
+              <button type="button" role="tab" id="planTabList" class="plan-tab ${planTab === "list" ? "active" : ""}" aria-selected="${planTab === "list"}" data-plan-tab="list">List</button>
+              <button type="button" role="tab" id="planTabTimeline" class="plan-tab ${planTab === "timeline" ? "active" : ""}" aria-selected="${planTab === "timeline"}" data-plan-tab="timeline">Timeline</button>
+            </div>
           </div>
           ${renderPlanWeekStrip()}
-          <div class="plan-tabs" role="tablist" aria-label="Plan views">
-            <button type="button" role="tab" id="planTabList" class="plan-tab ${planTab === "list" ? "active" : ""}" aria-selected="${planTab === "list"}" data-plan-tab="list">List</button>
-            <button type="button" role="tab" id="planTabTimeline" class="plan-tab ${planTab === "timeline" ? "active" : ""}" aria-selected="${planTab === "timeline"}" data-plan-tab="timeline">Day timeline</button>
-          </div>
           ${renderPlanNextTaskBanner(scheduled)}
           ${planTab === "list" ? `<section class="card plan-todo-card" role="tabpanel" aria-labelledby="planTabList">
-            <div class="plan-todo-head"><div><span class="card-label">To do</span><h3>${dayLabel}</h3></div><span class="pill">${planTodoDone}/${planTodoRows.length} done</span></div>
             <form id="planTaskForm" class="plan-task-form plan-task-form-daily plan-quick-add">
               <input name="title" aria-label="Add a task for ${dayLabel}" placeholder="Add a task for ${dayLabel}…" value="${escapeHtml(editingTask?.title || "")}" required>
+              <input name="startTime" type="text" inputmode="numeric" class="time24-input plan-quick-time" aria-label="Start time (optional, 24-hour, like 16:30)" placeholder="Time" maxlength="5" value="${escapeHtml(editingTask?.startTime || "")}">
               <button type="submit">${editingTask ? "Save changes" : "Add"}</button>
               <details class="plan-more-options" ${editingTask ? "open" : ""}>
-                <summary>Add a time, repeat or reminder</summary>
-              <label>Start time (optional)<input name="startTime" type="text" inputmode="numeric" class="time24-input" placeholder="HH:MM" maxlength="5" value="${escapeHtml(editingTask?.startTime || "")}"></label>
+                <summary>Repeat, length or reminder</summary>
               <label>Duration (min)<input name="durationMinutes" type="number" min="5" step="5" value="${formDuration}"></label>
               <label>End time<input name="endTimeDisplay" type="text" class="time24-input" value="${escapeHtml(formEndTime)}" readonly tabindex="-1"></label>
               <label>Repeat<select name="recurrence">${Object.entries(planRecurrenceLabels).map(([value, label]) => `<option value="${value}" ${editingTask && editingTask.recurrence === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
@@ -6509,7 +6517,6 @@ function renderPlanTaskDaily(task) {
   const subtaskDone = subtasks.filter((item) => item.done).length;
   const showSubtasks = subtasks.length > 0 || planSubtasksOpen.has(task.id);
   const metaChips = [];
-  if (isDaily && task.startTime) metaChips.push(`${task.startTime}–${minutesToTime(timeToMinutes(task.startTime) + Number(task.durationMinutes || 30))}`);
   if (isDaily && task.recurrence && task.recurrence !== "none") metaChips.push(planRecurrenceLabels[task.recurrence]);
   if (isDaily && Number.isFinite(task.remindMinutes) && task.startTime) metaChips.push(`🔔 ${task.remindMinutes === 0 ? "at start" : task.remindMinutes === 1440 ? "day before" : task.remindMinutes === 60 ? "1 hour before" : `${task.remindMinutes} min before`}`);
   if (task.source?.kind === "calendar") metaChips.push(`from ${task.source.sourceKind === "bill" ? "Bills" : task.source.sourceKind === "meal" ? "Meals" : String(task.source.sourceKind).startsWith("canvas") ? "Canvas" : "Calendar"}${task.source.label ? ` · ${String(task.source.label).replace(/^Canvas · /, "")}` : ""}${task.source.syncDone ? " · synced" : ""}`);
@@ -6520,12 +6527,12 @@ function renderPlanTaskDaily(task) {
     <input type="checkbox" class="plan-task-circle" data-plan-task-check="${task.id}" ${done ? "checked" : ""} aria-label="Complete ${escapeHtml(task.title)}">
     <div class="plan-task-copy">
       <input class="plan-task-title" data-plan-task-title="${task.id}" value="${escapeHtml(task.title)}" aria-label="Task title">
-      <div class="plan-task-meta">
+      ${metaChips.length || subtasks.length || task.goalName || (isDaily && !showSubtasks) ? `<div class="plan-task-meta">
         ${metaChips.length ? `<small>${escapeHtml(metaChips.join(" · "))}</small>` : ""}
         ${subtasks.length ? `<span class="pill">${subtaskDone}/${subtasks.length} steps</span>` : ""}
         ${task.goalName ? `<span class="pill">🎯 ${escapeHtml(task.goalName)}</span>` : ""}
-        ${isDaily && !showSubtasks ? `<button type="button" class="plan-link-button" data-plan-subtasks-toggle="${task.id}">+ Steps</button>` : ""}
-      </div>
+        ${isDaily && !showSubtasks ? `<button type="button" class="plan-link-button plan-steps-meta" data-plan-subtasks-toggle="${task.id}">+ Steps</button>` : ""}
+      </div>` : ""}
     </div>
     <div class="plan-task-actions">
       ${!isDaily ? `<select class="plan-task-goal-select" data-plan-task-goal="${task.id}" aria-label="Link ${escapeHtml(task.title)} to a goal">
@@ -6534,8 +6541,9 @@ function renderPlanTaskDaily(task) {
       </select>` : ""}
       ${sourceKind.startsWith("canvas") ? (task.source.url ? `<a class="icon-button" href="${escapeHtml(task.source.url)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${escapeHtml(task.title)} in Canvas" title="Open in Canvas">🎓</a>` : "") : ""}
       ${task.source?.kind === "calendar" && !sourceKind.startsWith("canvas") ? `<button class="icon-button" data-plan-open-source="${escapeHtml(task.source.sourceKind)}:${escapeHtml(task.source.sourceId)}" type="button" aria-label="Open ${escapeHtml(task.title)} in ${sourceKind === "bill" ? "Bills" : sourceKind === "meal" ? "Meals" : "Calendar"}" title="Open the original">📅</button>` : ""}
-      ${isDaily ? `<button class="icon-button plan-edit-button" data-schedule-plan-task="${task.id}" type="button" aria-label="${task.startTime ? "Change the time of" : "Give a time to"} ${escapeHtml(task.title)}" title="${task.startTime ? "Change time, repeat or reminder" : "Give this a time"}">${task.startTime ? "✎" : "🕐"}</button>` : ""}
-      <button class="icon-button plan-delete-button" data-delete-plan-task="${task.id}" type="button" aria-label="Delete ${escapeHtml(task.title)}" title="Delete">×</button>
+      ${isDaily && !showSubtasks ? `<button type="button" class="plan-link-button plan-reveal plan-steps-action" data-plan-subtasks-toggle="${task.id}">+ Steps</button>` : ""}
+      ${isDaily ? `<button class="plan-time-chip ${task.startTime ? "" : "empty"}" data-schedule-plan-task="${task.id}" type="button" aria-label="${task.startTime ? "Change the time, repeat or reminder of" : "Give a time to"} ${escapeHtml(task.title)}" title="${task.startTime ? "Change time, repeat or reminder" : "Give this a time"}">${task.startTime ? `${task.startTime}<span class="plan-time-end">–${minutesToTime(timeToMinutes(task.startTime) + Number(task.durationMinutes || 30))}</span>` : "+ time"}</button>` : ""}
+      <button class="icon-button plan-delete-button plan-reveal" data-delete-plan-task="${task.id}" type="button" aria-label="Delete ${escapeHtml(task.title)}" title="Delete">×</button>
     </div>
   </div>${showSubtasks ? renderSubtasks(task) : ""}`;
 }
