@@ -6078,6 +6078,29 @@ function renderPlanFromCalendar() {
   </details>`;
 }
 
+// "Log what actually happened": on both tabs (folded away until needed), so it is never a trip to another screen.
+function renderPlanLogPanel({ editingLog, logsToday, dailyTasks, dayLabel }) {
+  return `
+          <details class="card plan-log-panel" id="planLogPanel" data-keep-open ${editingLog || planLogOpen ? "open" : ""}>
+            <summary><b>${editingLog ? "Edit what actually happened" : "Log what actually happened"}</b> <span class="muted">${logsToday.length ? `${logsToday.length} logged · ` : ""}${dayLabel}</span></summary>
+            <form id="actualLogForm" class="plan-task-form plan-task-form-daily plan-actual-log-form">
+              <label>Start time<input name="logStartTime" type="text" inputmode="numeric" class="time24-input" placeholder="HH:MM" maxlength="5" value="${escapeHtml(editingLog?.startTime || "")}" required></label>
+              <label>End time<input name="logEndTime" type="text" inputmode="numeric" class="time24-input" placeholder="HH:MM" maxlength="5" value="${escapeHtml(editingLog?.endTime || "")}" required></label>
+              <input name="logNote" placeholder="What did you actually do?" value="${escapeHtml(editingLog?.note || "")}" required>
+              ${dailyTasks.length ? `
+                <details class="plan-log-link-tasks" ${editingLog?.linkedTaskIds?.length ? "open" : ""}>
+                  <summary>Link to planned task(s) — optional${editingLog?.linkedTaskIds?.length ? ` (${editingLog.linkedTaskIds.length} selected)` : ""}</summary>
+                  ${dailyTasks.map((task) => `<label class="plan-log-link-option"><input type="checkbox" name="linkedTaskIds" value="${task.id}" ${editingLog?.linkedTaskIds?.includes(task.id) ? "checked" : ""}> ${escapeHtml(task.title)}</label>`).join("")}
+                </details>` : ""}
+              <div class="plan-form-actions">
+                <button type="submit">${editingLog ? "Save changes" : "Log it"}</button>
+                ${editingLog ? `<button class="ghost" id="cancelActualLogEditButton" type="button">Cancel</button><button class="danger-button" id="deleteActualLogButton" type="button">Delete</button>` : ""}
+              </div>
+            </form>
+          </details>
+`;
+}
+
 function renderDailyPlan() {
   const dailyTasks = privateData.plans.tasks
     .filter((task) => task.bucket === "daily" && dailyTaskOccursOnDate(task, planSelectedDate))
@@ -6158,25 +6181,10 @@ function renderDailyPlan() {
             ${renderPlanFromCalendar()}
             ${planUnfinished.length ? `<div class="plan-rollover" role="status"><span><b>${planUnfinished.length} unfinished</b> from earlier days: ${escapeHtml(planUnfinished.slice(0, 3).map((task) => task.title).join(", "))}${planUnfinished.length > 3 ? "…" : ""}</span><button type="button" class="pill-button" data-plan-roll-over>Move to today</button></div>` : ""}
             ${planTodoRows.length ? renderPlanTaskGroups(planTodoRows) : `<div class="plan-first-use"><p class="muted">Nothing planned for this day yet. Add a task above${planSuggest && (planSuggest.yesterday.length || planSuggest.note) ? ", or start from:" : "."}</p>${planSuggest && planSuggest.yesterday.length ? `<button type="button" class="ghost" data-plan-copy-yesterday>Repeat yesterday's ${planSuggest.yesterday.length} task${planSuggest.yesterday.length === 1 ? "" : "s"}</button>` : ""}${planSuggest && planSuggest.note ? `<button type="button" class="ghost" data-plan-from-note="${escapeHtml(planSuggest.note.id)}">Add the ${planSuggest.note.items.length} open item${planSuggest.note.items.length === 1 ? "" : "s"} from "${escapeHtml(planSuggest.note.title)}"</button>` : ""}</div>`}
-          </section>` : ""}
+          </section>
+          ${renderPlanLogPanel({ editingLog, logsToday, dailyTasks, dayLabel })}` : ""}
           ${planTab === "timeline" ? `<div role="tabpanel" aria-labelledby="planTabTimeline" class="plan-timeline-tab">
-          <details class="card plan-log-panel" id="planLogPanel" data-keep-open ${editingLog || planLogOpen ? "open" : ""}>
-            <summary><b>${editingLog ? "Edit what actually happened" : "Log what actually happened"}</b> <span class="muted">${logsToday.length ? `${logsToday.length} logged · ` : ""}${dayLabel}</span></summary>
-            <form id="actualLogForm" class="plan-task-form plan-task-form-daily plan-actual-log-form">
-              <label>Start time<input name="logStartTime" type="text" inputmode="numeric" class="time24-input" placeholder="HH:MM" maxlength="5" value="${escapeHtml(editingLog?.startTime || "")}" required></label>
-              <label>End time<input name="logEndTime" type="text" inputmode="numeric" class="time24-input" placeholder="HH:MM" maxlength="5" value="${escapeHtml(editingLog?.endTime || "")}" required></label>
-              <input name="logNote" placeholder="What did you actually do?" value="${escapeHtml(editingLog?.note || "")}" required>
-              ${dailyTasks.length ? `
-                <details class="plan-log-link-tasks" ${editingLog?.linkedTaskIds?.length ? "open" : ""}>
-                  <summary>Link to planned task(s) — optional${editingLog?.linkedTaskIds?.length ? ` (${editingLog.linkedTaskIds.length} selected)` : ""}</summary>
-                  ${dailyTasks.map((task) => `<label class="plan-log-link-option"><input type="checkbox" name="linkedTaskIds" value="${task.id}" ${editingLog?.linkedTaskIds?.includes(task.id) ? "checked" : ""}> ${escapeHtml(task.title)}</label>`).join("")}
-                </details>` : ""}
-              <div class="plan-form-actions">
-                <button type="submit">${editingLog ? "Save changes" : "Log it"}</button>
-                ${editingLog ? `<button class="ghost" id="cancelActualLogEditButton" type="button">Cancel</button><button class="danger-button" id="deleteActualLogButton" type="button">Delete</button>` : ""}
-              </div>
-            </form>
-          </details>
+          ${renderPlanLogPanel({ editingLog, logsToday, dailyTasks, dayLabel })}
           <div class="plan-timeline" style="height:${timelineHeight + 28}px">
             <div class="plan-timeline-hours-label"></div>
             <div class="plan-timeline-col-label plan-timeline-col-label-planned">Planned</div>

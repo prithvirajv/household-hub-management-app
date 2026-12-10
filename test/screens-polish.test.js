@@ -137,7 +137,9 @@ test("Plan leads with the to-do list: quick add, the day's tasks (timed first), 
   assert.ok(app.includes('<details class="plan-more-options" ${editingTask ? "open" : ""}>'));
   assert.ok(app.includes('<details class="card plan-log-panel" id="planLogPanel" data-keep-open ${editingLog || planLogOpen ? "open" : ""}>'));
   assert.ok(app.includes('$("#planLogPanel")?.addEventListener("toggle"'));
-  assert.ok(app.indexOf('class="card plan-todo-card"') < app.indexOf('id="planLogPanel"') && app.indexOf('id="planLogPanel"') < app.indexOf('<div class="plan-timeline" style='), "to-do, then the log, then the timeline");
+  const renderDaily = app.slice(app.indexOf("function renderDailyPlan()"));
+  assert.ok(renderDaily.indexOf('class="card plan-todo-card"') < renderDaily.indexOf("renderPlanLogPanel(") && renderDaily.lastIndexOf("renderPlanLogPanel(") < renderDaily.indexOf('<div class="plan-timeline" style='), "to-do, then the log (on the List tab too), then the timeline");
+  assert.equal((renderDaily.match(/renderPlanLogPanel\(/g) || []).length, 2, "the log is on both tabs");
   assert.ok(!app.includes('<div class="plan-unscheduled">'), "unscheduled tasks are part of the one list now");
   assert.ok(app.includes('class="plan-time-chip ') && app.includes('plan-time-end'), "a task shows its time as a button that edits it");
   assert.ok(app.includes('class="plan-day-head"') && !app.includes('class="plan-day-nav"') && app.includes('class="time24-input plan-quick-time"'), "one heading row; the time box is in the quick add");
