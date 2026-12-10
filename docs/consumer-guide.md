@@ -46,6 +46,7 @@ more convenient.
    budget, calendar and chores, once per day per device; select **✨ Refresh
    summary** to write it again. The numbers stay live even if the AI is not
    available. The mobile app has the same card.
+   **Next up**, just under the Today card, shows the first thing still to do in today's Plan (the next timed task that has not started, otherwise the first untimed one) with how many more there are and a button to open Plan. Above Home's *Past due and due today* list, **Overdue** adds up what is overdue across Calendar, Plan (one-time tasks left unfinished on earlier days) and Bills, each count a button to its page; the *Today's plan* card offers **Move to today** (with Undo) for those unfinished tasks.
 8. Select the 🔍 icon in the top bar to search transactions, notes,
    documents, and decisions at once — type at least 2 characters, then
    select a result to jump straight to it.

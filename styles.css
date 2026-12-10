@@ -10664,3 +10664,9 @@ html[data-theme="dark"] { --green-ink: #86ecc8; }
 .recipe-version-sources { margin: 0; padding-left: 1.1rem; }
 .recipe-difference strong { font-size: 0.85rem; }
 .recipe-difference ul { margin: 0.15rem 0 0.4rem; padding-left: 1.1rem; font-size: 0.88rem; }
+
+/* Home: "Next up" (the first thing still to do in today's Plan) and the overdue summary above the action list. */
+.home-next-up { padding: 0.6rem 0.9rem; }
+.home-next-up-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.home-next-up-row .ghost { margin-left: auto; }
+.home-overdue-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0 0 0.6rem; font-size: 0.88rem; }

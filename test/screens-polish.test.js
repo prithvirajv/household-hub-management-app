@@ -329,3 +329,12 @@ test("Recipes: another video of the same recipe is read and merged into the one 
   assert.ok(app.includes('recipe.sources.length} videos'), "the recipe card says how many videos it was made from");
   assert.match(css, /\.recipe-versions \{ display: grid;/);
 });
+
+test("Home: a Next up line from today's Plan, an overdue summary across Calendar, Plan and Bills, and Move-to-today on the Today's plan card", () => {
+  assert.ok(app.includes("function homeNextUp()") && app.includes('<section class="card home-next-up">') && app.includes('id="homeNextUpOpenPlan"'));
+  assert.ok(app.includes("function homeOverdueSummary(calendarItems)") && app.includes('<p class="home-overdue-summary" role="status"><b>Overdue:</b>'));
+  assert.ok(app.includes("billsRows().filter((bill) => !bill.paid && bill.dueDay < dayOfMonth)"));
+  assert.ok(app.includes("function moveUnfinishedPlanTasksToToday()"));
+  assert.ok(app.includes('document.querySelectorAll("[data-plan-roll-over]").forEach((button) => button.addEventListener("click", moveUnfinishedPlanTasksToToday));'), "Plan's banner and Home's share one handler");
+  assert.equal((app.match(/data-plan-roll-over/g) || []).length >= 3, true, "Plan and Home both have the button");
+});

@@ -2965,6 +2965,11 @@ function renderHome() {
         ${renderWhatsNewCard()}
         ${renderBankSyncOkLine()}
         ${renderHomeBriefingCard()}
+        ${(() => {
+          const next = homeNextUp();
+          if (!next) return "";
+          return `<section class="card home-next-up"><div class="home-next-up-row"><span class="card-label">Next up</span><strong>${next.task.startTime ? `${escapeHtml(next.task.startTime)} · ` : ""}${escapeHtml(next.task.title)}</strong>${next.more ? `<small class="muted">${next.more} more today</small>` : ""}<button id="homeNextUpOpenPlan" class="ghost" type="button">Open Plan</button></div></section>`;
+        })()}
         ${renderBankSyncHealthCard()}
         ${renderDataSizeCard()}
         ${renderTemplateReminderCard()}
@@ -2998,6 +3003,10 @@ function renderHome() {
         </section>
         <section class="card">
           <div class="section-head"><div><span class="card-label">Action needed</span><h3>Past due and due today</h3></div></div>
+          ${(() => {
+            const overdue = homeOverdueSummary(items);
+            return overdue.length ? `<p class="home-overdue-summary" role="status"><b>Overdue:</b> ${overdue.map((part) => `<button type="button" class="pill-button" data-goto-view="${part.view}">${escapeHtml(part.label)}</button>`).join(" ")}</p>` : "";
+          })()}
           ${items.length ? items.map((item) => `
             <div class="compact-row ${item.overdue ? "overdue" : ""}">
               <span class="compact-row-icon ${item.overdue ? "overdue" : "due-today"}">${HOME_ACTION_KIND_ICON[item.kind] || "•"}</span>
@@ -3008,6 +3017,7 @@ function renderHome() {
         </section>
         <section class="card">
           <div class="section-head"><div><span class="card-label">Private to you</span><h3>Today's plan</h3></div><button id="homeOpenPlanButton" class="ghost" type="button">Open Plan</button></div>
+          ${privateData && unfinishedEarlierTasks(privateData.plans?.tasks || [], dateKey(new Date())).length ? `<div class="plan-rollover" role="status"><span><b>${unfinishedEarlierTasks(privateData.plans.tasks, dateKey(new Date())).length} unfinished</b> from earlier days</span><button type="button" class="pill-button" data-plan-roll-over>Move to today</button></div>` : ""}
           ${planTasks.length ? planTasks.map((task) => `
             <div class="compact-row ${task.done ? "" : ""}">
               <div><input type="checkbox" data-home-plan-task-check="${task.id}" ${task.done ? "checked" : ""} aria-label="Complete ${escapeHtml(task.title)}"> <strong>${escapeHtml(task.title)}</strong><small>${task.startTime || "No set time"}</small></div>
@@ -11142,6 +11152,47 @@ function homeNoteReminders() {
 // itself) — always computed against the real current date rather than
 // planSelectedDate, which only tracks whatever day the user last browsed to
 // on the Plan tab and would otherwise drift from "today" here.
+// Moves the one-time Plan tasks left undone on earlier days (last two weeks) to today, with an Undo. Used by Plan's banner and by Home.
+function moveUnfinishedPlanTasksToToday() {
+  if (!privateData) return;
+  const today = dateKey(new Date());
+  const ids = unfinishedEarlierTasks(privateData.plans.tasks, today).map((task) => task.id);
+  if (!ids.length) return;
+  const moved = rollTasksToDate(privateData.plans.tasks, ids, today);
+  autosavePlans();
+  render();
+  showToast(`Moved ${moved.length} unfinished task${moved.length === 1 ? "" : "s"} to today.`, {
+    type: "success", actionLabel: "Undo", duration: 10000,
+    onAction: () => { undoRollTasks(privateData.plans.tasks, moved); autosavePlans(); render(); }
+  });
+}
+
+// Home's "Next up": the first thing in today's Plan still to do - a timed task that has not finished yet (earliest first), else the first untimed one.
+function homeNextUp() {
+  const tasks = homeTodayPlanTasks().filter((task) => !task.done);
+  if (!tasks.length) return null;
+  const now = new Date();
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const timed = tasks.filter((task) => task.startTime);
+  const upcoming = timed.find((task) => timeToMinutes(task.startTime) >= nowMinutes) || timed[timed.length - 1];
+  const next = upcoming || tasks[0];
+  return { task: next, more: tasks.length - 1 };
+}
+
+// What is overdue, across the places that can have something overdue, with the page each belongs to.
+function homeOverdueSummary(calendarItems) {
+  const today = dateKey(new Date());
+  const parts = [];
+  const calendarOverdue = calendarItems.filter((item) => item.overdue).length;
+  if (calendarOverdue) parts.push({ view: "calendar", label: `${calendarOverdue} in Calendar` });
+  const planOverdue = privateData ? unfinishedEarlierTasks(privateData.plans?.tasks || [], today).length : 0;
+  if (planOverdue) parts.push({ view: "plan", label: `${planOverdue} unfinished in Plan` });
+  const dayOfMonth = new Date().getDate();
+  const billsOverdue = billsRows().filter((bill) => !bill.paid && bill.dueDay < dayOfMonth).length;
+  if (billsOverdue) parts.push({ view: "bills", label: `${billsOverdue} bill${billsOverdue === 1 ? "" : "s"}` });
+  return parts;
+}
+
 function homeTodayPlanTasks() {
   if (!privateData) return [];
   ensurePlanData();
@@ -11991,6 +12042,10 @@ function bindViewEvents() {
     $("#addIncomeButton")?.scrollIntoView({ behavior: "smooth", block: "center" });
   }));
 
+  $("#homeNextUpOpenPlan")?.addEventListener("click", () => {
+    planSelectedDate = dateKey(new Date());
+    goToViewAndRun("plan");
+  });
   $("#homeOpenPlanButton")?.addEventListener("click", () => {
     planSelectedDate = dateKey(new Date());
     goToViewAndRun("plan");
@@ -12962,18 +13017,7 @@ function bindViewEvents() {
     }
   });
 
-  $("[data-plan-roll-over]")?.addEventListener("click", () => {
-    const today = dateKey(new Date());
-    const ids = unfinishedEarlierTasks(privateData.plans.tasks, today).map((task) => task.id);
-    if (!ids.length) return;
-    const moved = rollTasksToDate(privateData.plans.tasks, ids, today);
-    autosavePlans();
-    render();
-    showToast(`Moved ${moved.length} unfinished task${moved.length === 1 ? "" : "s"} to today.`, {
-      type: "success", actionLabel: "Undo", duration: 10000,
-      onAction: () => { undoRollTasks(privateData.plans.tasks, moved); autosavePlans(); render(); }
-    });
-  });
+  document.querySelectorAll("[data-plan-roll-over]").forEach((button) => button.addEventListener("click", moveUnfinishedPlanTasksToToday));
   const addPlanTasksForToday = (items) => {
     const today = dateKey(new Date());
     items.forEach((item) => privateData.plans.tasks.push({
