@@ -341,6 +341,14 @@ let manageSubcategoriesOpen = false;
 let planLogOpen = false;
 let planCalendarOpen = false;
 let planSyncDoneChecked = false;
+// School (Canvas): assignments and announcements read by the server from the links the person connected (the links themselves never reach the browser).
+let canvasData = { assignments: [], announcements: [], errors: [], configured: true, loadedAt: 0 };
+let canvasLoading = false;
+let canvasMessage = "";
+let canvasMessageIsError = false;
+let canvasFormKind = "calendar";
+let planSchoolOpen = false;
+let canvasConnectOpen = false;
 const paycheckMoreOpen = new Set();
 const iousOpenPanels = new Set();
 let wealthDocsExpandedKey = null;
@@ -5793,7 +5801,7 @@ function planCalendarItems(fromDate, days = 7) {
   } finally {
     scheduleMonthOverride = "";
   }
-  return [...found, ...planBillItems(wanted), ...planMealItems(wanted)].sort((a, b) => a.date.localeCompare(b.date) || (a.startTime || "99").localeCompare(b.startTime || "99") || a.label.localeCompare(b.label));
+  return [...found, ...planBillItems(wanted), ...planMealItems(wanted), ...planCanvasItems(wanted)].sort((a, b) => a.date.localeCompare(b.date) || (a.startTime || "99").localeCompare(b.startTime || "99") || a.label.localeCompare(b.label));
 }
 
 // Monthly bills (budget lines with a due day) falling on the wanted days. Whether one is paid is only known for the Budget's own month, so a bill
@@ -5832,6 +5840,81 @@ function planMealItems(wanted) {
   return items;
 }
 
+// ---- School (Canvas) -----------------------------------------------------------------------------------------------------------------------
+function canvasFeedList() { return privateData?.plans?.canvasFeeds || []; }
+
+// Reads the connected feeds through the server (it keeps them 20 minutes), then redraws Plan. At most once every 15 minutes unless `force`.
+async function loadCanvasItems(force = false) {
+  if (!privateData || !canvasFeedList().length || canvasLoading) return;
+  if (!force && canvasData.loadedAt && Date.now() - canvasData.loadedAt < 15 * 60 * 1000) return;
+  canvasLoading = true;
+  try {
+    const data = await api(`/api/canvas/items${force ? "?refresh=1" : ""}`);
+    canvasData = { assignments: data.assignments || [], announcements: data.announcements || [], errors: data.errors || [], configured: data.configured !== false, loadedAt: Date.now() };
+  } catch (error) {
+    canvasData = { ...canvasData, errors: [{ message: error.message || "Could not read Canvas." }], loadedAt: Date.now() };
+  }
+  canvasLoading = false;
+  if (currentView === "plan") render();
+}
+
+// An assignment's due time as local date + time: Canvas gives a UTC instant (or a plain date for an all-day item).
+function canvasLocalWhen(start) {
+  if (!start) return { date: "", time: "" };
+  if (start.allDay) return { date: start.date, time: "" };
+  const moment = start.iso ? new Date(start.iso) : new Date(`${start.local}:00`);
+  if (Number.isNaN(moment.getTime())) return { date: "", time: "" };
+  return { date: dateKey(moment), time: moment.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) };
+}
+
+// Canvas assignments falling on the wanted days, as Plan items (copied into Plan like Calendar items; the due time goes in the title).
+function planCanvasItems(wanted) {
+  return (canvasData.assignments || []).flatMap((assignment) => {
+    const { date, time } = canvasLocalWhen(assignment.start);
+    if (!date || !wanted.has(date)) return [];
+    return [{
+      sourceKind: "canvas", sourceId: assignment.uid, date,
+      title: `${assignment.title}${assignment.course ? ` (${assignment.course})` : ""}${time ? ` — due ${time}` : ""}`,
+      label: `Canvas · ${assignment.child}`, startTime: "", syncable: false, url: assignment.url || ""
+    }];
+  });
+}
+
+function renderPlanSchool() {
+  const feeds = canvasFeedList();
+  const announcements = canvasData.announcements || [];
+  const shown = announcements.slice(0, 8);
+  const summary = feeds.length
+    ? `${new Set(feeds.map((feed) => feed.child)).size} child${new Set(feeds.map((feed) => feed.child)).size === 1 ? "" : "ren"} · ${announcements.length} announcement${announcements.length === 1 ? "" : "s"}${canvasLoading ? " · reading…" : ""}`
+    : "connect a child's Canvas";
+  const when = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
+  return `<details class="card plan-school" id="planSchool" data-keep-open ${planSchoolOpen || !feeds.length ? "open" : ""}>
+    <summary><span class="card-label">School</span><b>Canvas</b> <span class="muted">${escapeHtml(summary)}</span></summary>
+    ${canvasData.configured === false ? `<p class="muted" role="status">Canvas links are not set up on this server yet.</p>` : ""}
+    ${feeds.length ? `<ul class="canvas-feed-list">${feeds.map((feed) => `<li><span>${escapeHtml(feed.child)} · ${feed.kind === "calendar" ? "assignments" : `${escapeHtml(feed.label)} announcements`}</span><button type="button" class="ghost" data-canvas-remove="${escapeHtml(feed.id)}" aria-label="Remove ${escapeHtml(feed.child)} ${escapeHtml(feed.label)} from Canvas">Remove</button></li>`).join("")}</ul>
+    <div class="button-row"><button type="button" class="ghost" id="canvasRefreshButton" ${canvasLoading ? "disabled" : ""}>↻ Refresh</button></div>` : ""}
+    ${(canvasData.errors || []).map((error) => `<p class="canvas-error" role="alert">${error.child ? `${escapeHtml(error.child)}${error.label && error.label !== error.child ? ` · ${escapeHtml(error.label)}` : ""}: ` : ""}${escapeHtml(error.message)}</p>`).join("")}
+    ${shown.length ? `<h4>Latest announcements</h4><div class="canvas-announcements">${shown.map((item, index) => `<article class="canvas-announcement">
+      <div class="canvas-announcement-head"><span class="pill">${escapeHtml(item.child)} · ${escapeHtml(item.course)}</span><small class="muted">${escapeHtml(when(item.at))}${item.author ? ` · ${escapeHtml(item.author)}` : ""}</small></div>
+      <strong>${item.link ? `<a href="${escapeHtml(item.link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a>` : escapeHtml(item.title)}</strong>
+      ${item.body ? `<details><summary>Read it</summary><p class="canvas-announcement-body">${escapeHtml(item.body).replace(/\n/g, "<br>")}</p></details>` : ""}
+      <button type="button" class="ghost" data-canvas-announcement-to-plan="${index}">Add to Plan</button>
+    </article>`).join("")}</div>` : (feeds.length && !canvasLoading ? `<p class="muted">No announcements yet from the courses you connected.</p>` : "")}
+    <details class="canvas-connect" id="canvasConnect" data-keep-open ${!feeds.length || canvasConnectOpen ? "open" : ""}>
+      <summary>${feeds.length ? "+ Connect another Canvas link" : "Connect Canvas"}</summary>
+      <form id="canvasFeedForm" class="canvas-form" autocomplete="off">
+        <label>What is it<select name="kind" id="canvasFormKind"><option value="calendar" ${canvasFormKind === "calendar" ? "selected" : ""}>Assignments: the child's Calendar Feed link</option><option value="announcements" ${canvasFormKind === "announcements" ? "selected" : ""}>Announcements: one course's RSS feed link</option></select></label>
+        <label>Child's name<input name="child" placeholder="Ana" required maxlength="40"></label>
+        <label data-canvas-course-field ${canvasFormKind === "announcements" ? "" : "hidden"}>Course<input name="label" placeholder="ELA 7" maxlength="60"></label>
+        <label>Link from Canvas<input name="url" type="password" placeholder="Paste the link here" required autocomplete="off" spellcheck="false"></label>
+        <p class="muted">${canvasFormKind === "announcements" ? "In the course, open Announcements, then the RSS feed link, and copy the web address." : "In Canvas open Calendar, then the Calendar Feed link at the bottom right, and copy the web address (it ends in .ics)."} The link works like a password: it is checked, stored encrypted on the server and never shown again here.</p>
+        ${canvasMessage ? `<p class="${canvasMessageIsError ? "canvas-error" : "muted"}" role="${canvasMessageIsError ? "alert" : "status"}">${escapeHtml(canvasMessage)}</p>` : ""}
+        <div class="recipe-form-actions"><button type="submit" id="canvasConnectButton">Connect</button></div>
+      </form>
+    </details>
+  </details>`;
+}
+
 function renderPlanFromCalendar() {
   const open = planCalendarOpen;
   const items = planCalendarItemsNotAdded(planCalendarItems(planSelectedDate, 7), privateData.plans.tasks);
@@ -5839,7 +5922,7 @@ function renderPlanFromCalendar() {
   items.forEach((item) => byDay.set(item.date, [...(byDay.get(item.date) || []), item]));
   const dayName = (key) => new Date(`${key}T00:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
   return `<details class="plan-from-calendar" id="planFromCalendar" data-keep-open ${open ? "open" : ""}>
-    <summary>+ From Calendar, Bills and Meals <span class="muted">${items.length ? `${items.length} item${items.length === 1 ? "" : "s"} in the next 7 days` : "nothing new in the next 7 days"}</span></summary>
+    <summary>+ From Calendar, Bills, Meals and Canvas <span class="muted">${items.length ? `${items.length} item${items.length === 1 ? "" : "s"} in the next 7 days` : "nothing new in the next 7 days"}</span></summary>
     ${items.some((item) => item.syncable) ? `<label class="plan-sync-done"><input type="checkbox" id="planSyncDone" ${planSyncDoneChecked ? "checked" : ""}> <span>Also mark chores and one-time reminders done in Calendar when I tick them here</span></label>` : ""}
     ${items.length ? [...byDay.entries()].map(([day, list]) => `<div class="plan-from-calendar-day">
       <div class="plan-from-calendar-head"><b>${escapeHtml(dayName(day))}</b><button type="button" class="pill-button" data-plan-add-calendar-day="${day}">Add all ${list.length}</button></div>
@@ -5848,7 +5931,7 @@ function renderPlanFromCalendar() {
         <span class="plan-from-calendar-title">${escapeHtml(item.title)}${item.startTime ? ` <small class="muted">${item.startTime}</small>` : ""}</span>
         <button type="button" class="ghost" data-plan-add-calendar="${escapeHtml(planCalendarTaskKey(item))}" aria-label="Add ${escapeHtml(item.title)} to Plan">Add</button>
       </div>`).join("")}
-    </div>`).join("") : `<p class="muted">Chores, birthdays, anniversaries and reminders from the household Calendar, bills falling due, and meals you planned appear here for the selected day and the six after it. Items you have finished or that belong to someone else are left out.</p>`}
+    </div>`).join("") : `<p class="muted">Chores, birthdays, anniversaries and reminders from the household Calendar, bills falling due, meals you planned and, if you connected Canvas, your children\'s assignments appear here for the selected day and the six after it. Items you have finished or that belong to someone else are left out.</p>`}
   </details>`;
 }
 
@@ -5887,6 +5970,8 @@ function renderDailyPlan() {
 
   const daySummaryStats = planDaySummaryStats(dailyTasks, scheduled, logsToday);
   // The to-do list leads the page: timed tasks in time order, then the unscheduled ones.
+  // Connected Canvas links are read once in a while (the server keeps them 20 minutes); Plan redraws when they arrive.
+  if (canvasFeedList().length && !canvasLoading && (!canvasData.loadedAt || Date.now() - canvasData.loadedAt > 15 * 60 * 1000)) setTimeout(() => { void loadCanvasItems(); }, 0);
   const planTodoRows = [...scheduled, ...unscheduled];
   const planToday = dateKey(new Date());
   const planUnfinished = planSelectedDate === planToday ? unfinishedEarlierTasks(privateData.plans.tasks, planToday) : [];
@@ -5980,6 +6065,7 @@ function renderDailyPlan() {
         </div>
         <aside class="side-stack">
           ${renderPlanDaySummary(daySummaryStats)}
+          ${renderPlanSchool()}
           ${renderPlanRightRail(editingTask)}
           ${renderPlanDaypartCard(scheduled)}
         </aside>
@@ -6271,7 +6357,7 @@ function renderPlanTaskDaily(task) {
   const subtasks = task.subtasks || [];
   const subtaskDone = subtasks.filter((item) => item.done).length;
   const metaChips = [];
-  if (task.source?.kind === "calendar") metaChips.push(`from ${task.source.sourceKind === "bill" ? "Bills" : task.source.sourceKind === "meal" ? "Meals" : "Calendar"}${task.source.label ? ` · ${task.source.label}` : ""}${task.source.syncDone ? " · synced" : ""}`);
+  if (task.source?.kind === "calendar") metaChips.push(`from ${task.source.sourceKind === "bill" ? "Bills" : task.source.sourceKind === "meal" ? "Meals" : String(task.source.sourceKind).startsWith("canvas") ? "Canvas" : "Calendar"}${task.source.label ? ` · ${String(task.source.label).replace(/^Canvas · /, "")}` : ""}${task.source.syncDone ? " · synced" : ""}`);
   if (isDaily && task.startTime) metaChips.push(`${task.startTime}–${minutesToTime(timeToMinutes(task.startTime) + Number(task.durationMinutes || 30))}`);
   if (isDaily && task.recurrence && task.recurrence !== "none") metaChips.push(planRecurrenceLabels[task.recurrence]);
   if (!isDaily) metaChips.push(`${planBucketLabels[task.bucket]} · ${formatPlanAnchorDate(task)}`);
@@ -6290,7 +6376,8 @@ function renderPlanTaskDaily(task) {
       <option value="">No goal</option>
       ${state.goals.sinkingFunds.map((fund) => `<option value="${escapeHtml(fund.name)}" ${task.goalName === fund.name ? "selected" : ""}>${escapeHtml(fund.name)}</option>`).join("")}
     </select>` : ""}
-    ${task.source?.kind === "calendar" ? `<button class="icon-button" data-plan-open-source="${escapeHtml(task.source.sourceKind)}:${escapeHtml(task.source.sourceId)}" type="button" aria-label="Open ${escapeHtml(task.title)} in ${task.source.sourceKind === "bill" ? "Bills" : task.source.sourceKind === "meal" ? "Meals" : "Calendar"}" title="Open the original">📅</button>` : ""}
+    ${String(task.source?.sourceKind || "").startsWith("canvas") ? (task.source.url ? `<a class="icon-button" href="${escapeHtml(task.source.url)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${escapeHtml(task.title)} in Canvas" title="Open in Canvas">🎓</a>` : "") : ""}
+    ${task.source?.kind === "calendar" && !String(task.source.sourceKind || "").startsWith("canvas") ? `<button class="icon-button" data-plan-open-source="${escapeHtml(task.source.sourceKind)}:${escapeHtml(task.source.sourceId)}" type="button" aria-label="Open ${escapeHtml(task.title)} in ${task.source.sourceKind === "bill" ? "Bills" : task.source.sourceKind === "meal" ? "Meals" : "Calendar"}" title="Open the original">📅</button>` : ""}
     ${isDaily ? `<button class="icon-button" data-schedule-plan-task="${task.id}" type="button" aria-label="Schedule ${escapeHtml(task.title)}" title="Give this a start time">🕐</button>` : ""}
     <input type="checkbox" class="plan-task-circle" data-plan-task-check="${task.id}" ${done ? "checked" : ""} aria-label="Complete ${escapeHtml(task.title)}">
     <button class="icon-button danger-button" data-delete-plan-task="${task.id}" type="button" aria-label="Delete task">×</button>
@@ -10176,9 +10263,11 @@ function renderHelp() {
         "Add a task with a start time and duration on the daily timeline.",
         "Drag or resize a task block to adjust when it happens.",
         "Log what actually happened afterward so Plan can compare planned versus actual.",
-        "Break a task into subtasks for anything with multiple steps."
+        "Break a task into subtasks for anything with multiple steps.",
+        "Press <strong>+ From Calendar, Bills, Meals and Canvas</strong> to copy chores, birthdays, reminders, bills falling due, planned meals and a child's school assignments into the day.",
+        "In the <strong>School · Canvas</strong> panel, connect a child's Canvas: paste the <strong>Calendar Feed</strong> link (Canvas, Calendar, bottom right) for assignments, and a course's <strong>RSS feed</strong> link (the course's Announcements page) for its announcements."
       ],
-      tips: ["Like Journal, Plan is private to you alone — a personal planner, not a shared household calendar."] },
+      tips: ["Like Journal, Plan is private to you alone — a personal planner, not a shared household calendar.", "A Canvas link works like a password: it is checked, stored encrypted on the server and never shown again. If Canvas resets it (for example after a password change), remove it and paste the new one."] },
     { icon: "📁", title: "Documents", id: "documents",
       image: { src: "assets/mockup-documents.svg", alt: "A folder card and two file cards in a grid, with a file information panel below" },
       steps: [
@@ -13036,6 +13125,49 @@ function bindViewEvents() {
     const open = (note?.checklist || []).filter((entry) => !entry.done && String(entry.text || "").trim());
     addPlanTasksForToday(open.map((entry) => ({ title: entry.text.trim() })));
   });
+  $("#planSchool")?.addEventListener("toggle", (event) => { planSchoolOpen = event.currentTarget.open; });
+  $("#canvasConnect")?.addEventListener("toggle", (event) => { canvasConnectOpen = event.currentTarget.open; });
+  $("#canvasFormKind")?.addEventListener("change", (event) => { canvasFormKind = event.target.value; canvasMessage = ""; planSchoolOpen = true; canvasConnectOpen = true; render(); document.querySelector("#canvasFeedForm [name=child]")?.focus(); });
+  $("#canvasFeedForm")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = Object.fromEntries(new FormData(form));
+    const button = $("#canvasConnectButton");
+    if (button) { button.disabled = true; button.textContent = "Checking the link…"; }
+    canvasMessage = ""; canvasMessageIsError = false;
+    try {
+      // The link goes straight to the server and is not kept here.
+      const result = await api("/api/canvas/feeds", { method: "POST", body: JSON.stringify({ kind: data.kind, child: data.child, label: data.label || "", url: data.url }) });
+      privateData.plans.canvasFeeds = result.feeds;
+      canvasMessage = ""; planSchoolOpen = true; canvasConnectOpen = false;
+      canvasData.loadedAt = 0;
+      showToast(data.kind === "announcements" ? `Connected ${data.child}'s ${data.label} announcements.` : `Connected ${data.child}'s assignments (${result.found} item${result.found === 1 ? "" : "s"} found).`, { type: "success" });
+      render();
+      void loadCanvasItems(true);
+    } catch (error) {
+      canvasMessage = error.message || "Could not connect that link."; canvasMessageIsError = true; planSchoolOpen = true; canvasConnectOpen = true;
+      render();
+    }
+  });
+  document.querySelectorAll("[data-canvas-remove]").forEach((button) => button.addEventListener("click", async () => {
+    const feed = canvasFeedList().find((item) => item.id === button.dataset.canvasRemove);
+    if (!feed) return;
+    const ok = await showConfirm(`Remove ${feed.child}'s ${feed.kind === "calendar" ? "assignments" : `${feed.label} announcements`} from Canvas? To connect it again you will need to paste the link from Canvas again.`, { title: "Remove Canvas link", confirmLabel: "Remove" });
+    if (!ok) return;
+    try {
+      const result = await api(`/api/canvas/feeds/${encodeURIComponent(feed.id)}`, { method: "DELETE" });
+      privateData.plans.canvasFeeds = result.feeds;
+      canvasData = { ...canvasData, assignments: canvasData.assignments.filter((item) => item.feedId !== feed.id), announcements: canvasData.announcements.filter((item) => item.feedId !== feed.id), errors: canvasData.errors.filter((item) => item.feedId !== feed.id) };
+      render();
+    } catch (error) { showToast(error.message || "Could not remove that link."); }
+  }));
+  $("#canvasRefreshButton")?.addEventListener("click", () => { canvasData.loadedAt = 0; void loadCanvasItems(true); render(); });
+  document.querySelectorAll("[data-canvas-announcement-to-plan]").forEach((button) => button.addEventListener("click", () => {
+    const item = (canvasData.announcements || [])[Number(button.dataset.canvasAnnouncementToPlan)];
+    if (!item) return;
+    const today = dateKey(new Date());
+    addCalendarItemsToPlan([{ sourceKind: "canvas-announcement", sourceId: item.id || item.title, date: today, title: `Read: ${item.title} (${item.course})`, label: `Canvas · ${item.child}`, startTime: "", syncable: false, url: item.link || "" }]);
+  }));
   $("#planSyncDone")?.addEventListener("change", (event) => { planSyncDoneChecked = event.currentTarget.checked; });
   $("#planFromCalendar")?.addEventListener("toggle", (event) => { planCalendarOpen = event.currentTarget.open; });
   const addCalendarItemsToPlan = (wanted) => {

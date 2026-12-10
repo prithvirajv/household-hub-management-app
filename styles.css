@@ -10670,3 +10670,22 @@ html[data-theme="dark"] { --green-ink: #86ecc8; }
 .home-next-up-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
 .home-next-up-row .ghost { margin-left: auto; }
 .home-overdue-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0 0 0.6rem; font-size: 0.88rem; }
+
+/* School (Canvas) panel in Plan. */
+.plan-school > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.plan-school > summary .muted { font-weight: 400; font-size: 0.85rem; }
+.plan-school[open] > summary { margin-bottom: 0.6rem; }
+.plan-school h4 { margin: 0.8rem 0 0.4rem; font-size: 0.9rem; }
+.canvas-feed-list { list-style: none; margin: 0 0 0.5rem; padding: 0; display: grid; gap: 0.3rem; }
+.canvas-feed-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.3rem 0; border-top: 1px solid var(--line); }
+.canvas-announcements { display: grid; gap: 0.7rem; }
+.canvas-announcement { display: grid; gap: 0.3rem; padding: 0.6rem 0.7rem; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+.canvas-announcement-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem; }
+.canvas-announcement > .ghost { justify-self: start; }
+.canvas-announcement-body { margin: 0.3rem 0 0; font-size: 0.88rem; overflow-wrap: anywhere; }
+.canvas-connect { margin-top: 0.7rem; }
+.canvas-connect > summary { cursor: pointer; font-weight: 700; font-size: 0.9rem; }
+.canvas-form { display: grid; gap: 0.5rem; margin-top: 0.6rem; }
+.canvas-form label { display: grid; gap: 0.2rem; font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+.canvas-form p { margin: 0; font-size: 0.8rem; }
+.canvas-error { margin: 0.4rem 0; color: var(--coral); font-size: 0.85rem; }

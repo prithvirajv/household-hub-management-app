@@ -273,7 +273,7 @@ test("Plan: '+ From Calendar' lists the next 7 days of chores, birthdays, annive
   assert.ok(app.includes("data-plan-add-calendar-day") && app.includes("data-plan-add-calendar=") && app.includes("data-plan-open-source"));
   assert.ok(app.includes("planCalendarItemsNotAdded(planCalendarItems(planSelectedDate, 7), privateData.plans.tasks)"));
   assert.ok(app.includes("Added ${added.length} item${added.length === 1 ? \"\" : \"s\"} from Calendar to Plan."), "with an Undo");
-  assert.ok(app.includes('metaChips.push(`from ${task.source.sourceKind === "bill" ? "Bills" : task.source.sourceKind === "meal" ? "Meals" : "Calendar"}'), "a copy says where it came from");
+  assert.ok(app.includes('metaChips.push(`from ${task.source.sourceKind === "bill" ? "Bills" : task.source.sourceKind === "meal" ? "Meals" : String(task.source.sourceKind).startsWith("canvas") ? "Canvas" : "Calendar"}'), "a copy says where it came from");
 });
 
 test("the schedule can be computed for another month without touching the Budget's month (a Plan week can cross a month end), and is always restored", () => {
@@ -297,10 +297,10 @@ test("CI runs the syntax check, the tests and the layout check on every push to 
 
 test("Plan's picker also lists bills falling due and planned meals, each opening its own page; goals are not a source (they have no due date)", () => {
   assert.ok(app.includes("function planBillItems(wanted)") && app.includes("function planMealItems(wanted)"));
-  assert.ok(app.includes("return [...found, ...planBillItems(wanted), ...planMealItems(wanted)]"));
+  assert.ok(app.includes("return [...found, ...planBillItems(wanted), ...planMealItems(wanted), ...planCanvasItems(wanted)]"));
   assert.ok(app.includes('if (kind === "bill") void goToViewAndRun("bills"') && app.includes('else if (kind === "meal") void goToViewAndRun("meals"'));
   assert.ok(app.includes("line.recurringBill.frequency !== \"monthly\""), "bills that repeat less often than monthly are left out");
-  assert.ok(app.includes("+ From Calendar, Bills and Meals"));
+  assert.ok(app.includes("+ From Calendar, Bills, Meals and Canvas"));
 });
 
 test("a copy can follow the Calendar: the opt-in checkbox shows only when an item can sync, and ticking a copy in Plan sets the Calendar side", () => {
@@ -337,4 +337,25 @@ test("Home: a Next up line from today's Plan, an overdue summary across Calendar
   assert.ok(app.includes("function moveUnfinishedPlanTasksToToday()"));
   assert.ok(app.includes('document.querySelectorAll("[data-plan-roll-over]").forEach((button) => button.addEventListener("click", moveUnfinishedPlanTasksToToday));'), "Plan's banner and Home's share one handler");
   assert.equal((app.match(/data-plan-roll-over/g) || []).length >= 3, true, "Plan and Home both have the button");
+});
+
+test("Plan's School (Canvas) panel: connect a child's assignments link or a course's announcements link, read them through the server, copy them into Plan; the link never stays in the browser", () => {
+  assert.ok(app.includes("function renderPlanSchool()") && app.includes('<details class="card plan-school" id="planSchool" data-keep-open'));
+  assert.ok(app.includes('<input name="url" type="password" placeholder="Paste the link here" required autocomplete="off" spellcheck="false">'), "the link field is masked");
+  assert.ok(app.includes('api("/api/canvas/feeds", { method: "POST", body: JSON.stringify({ kind: data.kind, child: data.child, label: data.label || "", url: data.url }) })'));
+  assert.ok(!/localStorage[^;]*canvas|sessionStorage[^;]*canvas/i.test(app), "no link is kept in browser storage");
+  assert.ok(app.includes("async function loadCanvasItems(force = false)") && app.includes('api(`/api/canvas/items${force ? "?refresh=1" : ""}`)'));
+  assert.ok(app.includes("...planCanvasItems(wanted)"), "assignments are offered in the + From picker");
+  assert.ok(app.includes("function canvasLocalWhen(start)") && app.includes("— due ${time}"));
+  assert.ok(app.includes('data-canvas-announcement-to-plan') && app.includes("`Read: ${item.title} (${item.course})`"));
+  assert.ok(app.includes('data-canvas-remove') && app.includes("To connect it again you will need to paste the link from Canvas again."));
+  assert.ok(app.includes('id="canvasConnect" data-keep-open') && app.includes("canvasConnectOpen = true; render();"), "choosing a kind does not fold the form shut");
+  assert.ok(app.includes('title="Open in Canvas">🎓</a>'));
+});
+
+test("a copied Canvas item keeps its link back (and only when it has one)", () => {
+  const { planTaskFromCalendarItem } = require("../lib/shared-logic");
+  const task = planTaskFromCalendarItem({ sourceKind: "canvas", sourceId: "a1", date: "2026-12-15", title: "Essay", label: "Canvas · Ana", url: "https://school.instructure.com/courses/1/assignments/1" }, "p", "now");
+  assert.equal(task.source.url, "https://school.instructure.com/courses/1/assignments/1");
+  assert.equal("url" in planTaskFromCalendarItem({ sourceKind: "chore", sourceId: "c", date: "2026-12-15", title: "x" }, "p", "now").source, false);
 });

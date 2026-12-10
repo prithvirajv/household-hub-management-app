@@ -26,6 +26,7 @@ const { RECEIPT_EMAIL_SYSTEM, buildReceiptEmailParts } = require("../lib/receipt
 const { applyTemplate, templateFromState, describeTemplate, sanitizeTemplate } = require("./new-user-template");
 const { fetchRecipeCaption } = require("./recipe-caption");
 const { uploadGeminiVideo, deleteGeminiFile } = require("./gemini-files");
+const { plansForBrowser, plansWithStoredFeeds, registerCanvasRoutes } = require("./canvas-feeds");
 const { RECIPE_IMPORT_SYSTEM, RECIPE_VIDEO_TYPES, RECIPE_VIDEO_MAX_BYTES, buildRecipeImportParts, validateRecipeImportRequest, parseRecipeDraft, createImportLimiter } = require("../lib/recipe-import");
 const { HOUSEHOLD_STATE_BODY_LIMIT_BYTES, capHouseholdState, validateJournalPayload, buildDocumentObjectPath, sanitizeFilename, wouldCreateFolderCycle, collectDescendantFolderIds, SMS_CARRIERS, smsGatewayAddress, rollAnnualNotifyAtForward, choreNotifyAt, parseBankStatementPdfText, extractAccountActivityLabel, isValidEmail, parseImageReminderDraft, parseBatchSuggestions, parseHomeBriefing, parseAssistantPlan, pgDumpArgs } = require("../lib/shared-logic");
 const pdfParse = require("pdf-parse");
@@ -4075,7 +4076,7 @@ app.get("/api/private-data", requireSession, async (req, res, next) => {
         record = { user_id: req.sessionUser.id, ...defaultPrivateData() };
         memoryDb.privateData.push(record);
       }
-      return res.json({ journal: record.journal, plans: record.plans });
+      return res.json({ journal: record.journal, plans: plansForBrowser(record.plans) });
     }
 
     const defaults = defaultPrivateData();
@@ -4085,7 +4086,8 @@ app.get("/api/private-data", requireSession, async (req, res, next) => {
        RETURNING journal, plans`,
       [req.sessionUser.id, defaults.journal, defaults.plans]
     );
-    res.json(result.rows[0]);
+    // Connected Canvas links stay on the server: the browser gets the feeds without their (secret) links.
+    res.json({ ...result.rows[0], plans: plansForBrowser(result.rows[0].plans) });
   } catch (error) {
     next(error);
   }
@@ -4114,24 +4116,44 @@ app.put("/api/private-data/journal", requireSession, async (req, res, next) => {
   }
 });
 
+// The user's private Plan data as stored (with the encrypted Canvas links), and a way to write it back. Used by the Canvas routes.
+async function loadStoredPlans(userId) {
+  if (MEMORY_DB) return memoryDb.privateData.find((item) => item.user_id === userId)?.plans || null;
+  const result = await pool.query("SELECT plans FROM user_private_data WHERE user_id = $1", [userId]);
+  return result.rows[0]?.plans || null;
+}
+async function saveStoredPlans(userId, plans) {
+  if (MEMORY_DB) {
+    const record = memoryDb.privateData.find((item) => item.user_id === userId);
+    if (record) record.plans = plans;
+    else memoryDb.privateData.push({ user_id: userId, journal: defaultPrivateData().journal, plans });
+    return;
+  }
+  await pool.query(
+    `INSERT INTO user_private_data (user_id, plans, updated_at) VALUES ($1, $2, now())
+     ON CONFLICT (user_id) DO UPDATE SET plans = EXCLUDED.plans, updated_at = now()`,
+    [userId, plans]
+  );
+}
+
 app.put("/api/private-data/plans", requireSession, async (req, res, next) => {
   try {
-    if (MEMORY_DB) {
-      let record = memoryDb.privateData.find((item) => item.user_id === req.sessionUser.id);
-      if (record) record.plans = req.body;
-      else memoryDb.privateData.push({ user_id: req.sessionUser.id, journal: defaultPrivateData().journal, plans: req.body });
-      return res.json({ ok: true });
-    }
-
-    await pool.query(
-      `INSERT INTO user_private_data (user_id, plans, updated_at) VALUES ($1, $2, now())
-       ON CONFLICT (user_id) DO UPDATE SET plans = EXCLUDED.plans, updated_at = now()`,
-      [req.sessionUser.id, req.body]
-    );
+    // A save from the browser never changes the connected Canvas links (it only ever held them without their secret links): the stored ones are kept.
+    const plans = plansWithStoredFeeds(req.body, await loadStoredPlans(req.sessionUser.id));
+    await saveStoredPlans(req.sessionUser.id, plans);
     res.json({ ok: true });
   } catch (error) {
     next(error);
   }
+});
+
+// School (Canvas): a child's assignments (calendar feed) and course announcements (RSS feeds) for Plan; see server/canvas-feeds.js.
+registerCanvasRoutes({
+  app, requireSession, loadPlans: loadStoredPlans, savePlans: saveStoredPlans,
+  limiter: createImportLimiter({ max: 60, windowMs: 60 * 60 * 1000 }),
+  encryptionKey: process.env.LINK_ENCRYPTION_KEY,
+  extraHosts: String(process.env.CANVAS_EXTRA_HOSTS || "").split(",").map((host) => host.trim().toLowerCase()).filter(Boolean),
+  allowLocal: process.env.NODE_ENV === "test" && process.env.CANVAS_ALLOW_LOCAL_HOSTS === "true"
 });
 
 app.post("/api/push-devices", requireSession, async (req, res, next) => {
