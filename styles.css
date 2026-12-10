@@ -10635,7 +10635,7 @@ html[data-theme="dark"] :is(.bills-due-good, .bills-paid-check, .budget-ledger-c
 
 /* Contrast groups from the layout check: green text on dark panels (ghost-accent buttons, "N more" summaries, Help tips, today in the Plan week), the small
    "$N left" notes on the Budget's tinted rows in light mode, and a tap-sized "Add income" link. */
-html[data-theme="dark"] :is(.ghost-accent, .home-more > summary, .help-tips strong, .plan-week-day.today .plan-week-day-number, .plan-week-day-dot, .help-toc-link:hover) { --green: #6ee5be; }
+html[data-theme="dark"] :is(.ghost-accent, .home-more > summary, .help-tips strong, .plan-week-day.today .plan-week-day-number, .plan-week-day-count, .help-toc-link:hover) { --green: #6ee5be; }
 .category-name small { color: var(--green-ink); }
 .link-button { min-height: 24px; }
 /* The ink for green text on a green tint, in dark mode: the light-mode mix sinks into dark panels (tag chips, quick-add buttons, "$N left"). */
@@ -10650,3 +10650,10 @@ html[data-theme="dark"] { --green-ink: #86ecc8; }
 .plan-from-calendar-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.25rem; }
 .plan-from-calendar-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.6rem; padding: 0.25rem 0; border-top: 1px solid var(--line); }
 .plan-from-calendar-title { min-width: 0; overflow-wrap: anywhere; }
+
+/* Plan's week strip says what each day holds ("3 to do", "done"), and the day row can step a whole week. */
+.plan-week-day-count { color: var(--muted); font-size: 0.72rem; font-weight: 700; min-height: 0.9rem; line-height: 1.2; }
+.plan-week-day-count.all-done { color: var(--green-ink); }
+@media (max-width: 560px) { .plan-week-day-count-text { display: none; } }
+.plan-sync-done { display: flex; align-items: flex-start; gap: 0.5rem; margin: 0 0 0.6rem; font-size: 0.85rem; color: var(--muted); }
+.plan-sync-done input { margin-top: 0.2rem; }

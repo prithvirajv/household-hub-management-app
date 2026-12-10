@@ -1,0 +1,32 @@
+# Runs on every push to main and every pull request: the syntax check, the full test suite, and the layout check (every page at phone, tablet and
+# laptop widths in light and dark). Production runs Node 20 (see the Dockerfile), so the checks do too. A red run means: do not deploy.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - name: Install the browser for the layout check
+        run: npx playwright install --with-deps chromium
+      - run: npm run check:layout

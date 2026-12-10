@@ -340,6 +340,7 @@ let cleanupPanelOpen = false;
 let manageSubcategoriesOpen = false;
 let planLogOpen = false;
 let planCalendarOpen = false;
+let planSyncDoneChecked = false;
 const paycheckMoreOpen = new Set();
 const iousOpenPanels = new Set();
 let wealthDocsExpandedKey = null;
@@ -5774,13 +5775,49 @@ function planCalendarItems(fromDate, days = 7) {
         if (item.sourceKind === "event" && ANNUAL_EVENT_TYPES.includes(item.type) && !(event && isAnnualEventYearPendingFor(event, year, viewerKey))) return;
         if (item.sourceKind === "event" && item.type === "reminder" && !(event && isReminderPendingFor(event, viewerKey))) return;
         const startTime = event?.dateTime ? String(event.dateTime).slice(11, 16) : "";
-        found.push({ sourceKind: item.sourceKind, sourceId: item.sourceId, date, title: item.title, label: item.label || item.type || "Calendar", startTime: /^\d\d:\d\d$/.test(startTime) ? startTime : "" });
+        found.push({ sourceKind: item.sourceKind, sourceId: item.sourceId, date, title: item.title, label: item.label || item.type || "Calendar", startTime: /^\d\d:\d\d$/.test(startTime) ? startTime : "", syncable: calendarItemCanSyncDone(item, event) });
       });
     });
   } finally {
     scheduleMonthOverride = "";
   }
-  return found.sort((a, b) => a.date.localeCompare(b.date) || (a.startTime || "99").localeCompare(b.startTime || "99"));
+  return [...found, ...planBillItems(wanted), ...planMealItems(wanted)].sort((a, b) => a.date.localeCompare(b.date) || (a.startTime || "99").localeCompare(b.startTime || "99") || a.label.localeCompare(b.label));
+}
+
+// Monthly bills (budget lines with a due day) falling on the wanted days. Whether one is paid is only known for the Budget's own month, so a bill
+// in another month is offered as unpaid. Bills that repeat less often than monthly are left out: their due months are not a plain day-of-month.
+function planBillItems(wanted) {
+  const items = [];
+  const budgetMonth = state.budget.month;
+  const dismissed = state.budget.dismissedReminders?.[budgetMonth] || [];
+  allLines().filter((line) => line.dueDay && !(line.recurringBill?.enabled && line.recurringBill.frequency && line.recurringBill.frequency !== "monthly")).forEach((line) => {
+    wanted.forEach((date) => {
+      const [year, month] = date.split("-").map(Number);
+      const due = Math.min(Number(line.dueDay), new Date(year, month, 0).getDate());
+      if (Number(date.slice(8)) !== due) return;
+      if (date.slice(0, 7) === budgetMonth && (spentByLine(line.id) >= Number(line.planned || 0) || dismissed.includes(`bill:${line.id}`))) return;
+      items.push({ sourceKind: "bill", sourceId: line.id, date, title: `Pay ${line.name}${Number(line.planned) ? ` (${money.format(Number(line.planned))})` : ""}`, label: "Bill", startTime: "", syncable: false });
+    });
+  });
+  return items;
+}
+
+// Planned meals (Meals keeps them by month, week of the month and weekday) as dated items: "Dinner: Pasta primavera".
+function planMealItems(wanted) {
+  const dayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  const items = [];
+  (state.meals?.plannedWeek || []).forEach((planned) => {
+    const week = mealWeeksForMonth(planned.month || state.budget.month)[Number(planned.week || 1) - 1];
+    const offset = dayNames.indexOf(planned.day);
+    if (!week || offset < 0) return;
+    const day = new Date(week.start);
+    day.setDate(day.getDate() + offset);
+    const date = dateKey(day);
+    if (!wanted.has(date)) return;
+    const slot = planned.slot || "Dinner";
+    items.push({ sourceKind: "meal", sourceId: `${planned.month}:${planned.week}:${planned.day}:${slot}`, date, title: `${slot}: ${planned.meal || recipeById(planned.recipeId)?.name || "Planned meal"}`, label: "Meal", startTime: "", syncable: false });
+  });
+  return items;
 }
 
 function renderPlanFromCalendar() {
@@ -5790,7 +5827,8 @@ function renderPlanFromCalendar() {
   items.forEach((item) => byDay.set(item.date, [...(byDay.get(item.date) || []), item]));
   const dayName = (key) => new Date(`${key}T00:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
   return `<details class="plan-from-calendar" id="planFromCalendar" data-keep-open ${open ? "open" : ""}>
-    <summary>+ From Calendar <span class="muted">${items.length ? `${items.length} item${items.length === 1 ? "" : "s"} in the next 7 days` : "nothing new in the next 7 days"}</span></summary>
+    <summary>+ From Calendar, Bills and Meals <span class="muted">${items.length ? `${items.length} item${items.length === 1 ? "" : "s"} in the next 7 days` : "nothing new in the next 7 days"}</span></summary>
+    ${items.some((item) => item.syncable) ? `<label class="plan-sync-done"><input type="checkbox" id="planSyncDone" ${planSyncDoneChecked ? "checked" : ""}> <span>Also mark chores and one-time reminders done in Calendar when I tick them here</span></label>` : ""}
     ${items.length ? [...byDay.entries()].map(([day, list]) => `<div class="plan-from-calendar-day">
       <div class="plan-from-calendar-head"><b>${escapeHtml(dayName(day))}</b><button type="button" class="pill-button" data-plan-add-calendar-day="${day}">Add all ${list.length}</button></div>
       ${list.map((item) => `<div class="plan-from-calendar-row">
@@ -5798,7 +5836,7 @@ function renderPlanFromCalendar() {
         <span class="plan-from-calendar-title">${escapeHtml(item.title)}${item.startTime ? ` <small class="muted">${item.startTime}</small>` : ""}</span>
         <button type="button" class="ghost" data-plan-add-calendar="${escapeHtml(planCalendarTaskKey(item))}" aria-label="Add ${escapeHtml(item.title)} to Plan">Add</button>
       </div>`).join("")}
-    </div>`).join("") : `<p class="muted">Chores, birthdays, anniversaries and reminders from the household Calendar appear here for the selected day and the six after it. Items you have finished or that belong to someone else are left out.</p>`}
+    </div>`).join("") : `<p class="muted">Chores, birthdays, anniversaries and reminders from the household Calendar, bills falling due, and meals you planned appear here for the selected day and the six after it. Items you have finished or that belong to someone else are left out.</p>`}
   </details>`;
 }
 
@@ -5849,9 +5887,11 @@ function renderDailyPlan() {
       <div class="work-grid">
         <div class="main-stack">
           <div class="plan-day-nav">
+            <button class="ghost" data-plan-day="prev-week" type="button" aria-label="Previous week">« Week</button>
             <button class="icon-button" data-plan-day="prev" type="button" aria-label="Previous day">‹</button>
             <strong>${dayLabel}</strong>
             <button class="icon-button" data-plan-day="next" type="button" aria-label="Next day">›</button>
+            <button class="ghost" data-plan-day="next-week" type="button" aria-label="Next week">Week »</button>
             <button class="ghost" data-plan-day="today" type="button">Today</button>
           </div>
           ${renderPlanWeekStrip()}
@@ -5951,14 +5991,15 @@ function renderPlanWeekStrip() {
     const date = new Date(weekStart);
     date.setDate(weekStart.getDate() + offset);
     const key = dateKey(date);
-    const hasTasks = privateData.plans.tasks.some((task) => task.bucket === "daily" && dailyTaskOccursOnDate(task, key));
-    days.push({ key, weekday: date.toLocaleDateString("en-US", { weekday: "short" }), day: date.getDate(), isToday: key === today, isSelected: key === planSelectedDate, hasTasks });
+    const dayTasks = privateData.plans.tasks.filter((task) => task.bucket === "daily" && dailyTaskOccursOnDate(task, key));
+    const openCount = dayTasks.filter((task) => !isDailyTaskDoneOnDate(task, key)).length;
+    days.push({ key, weekday: date.toLocaleDateString("en-US", { weekday: "short" }), day: date.getDate(), isToday: key === today, isSelected: key === planSelectedDate, total: dayTasks.length, openCount });
   }
   return `<div class="plan-week-strip">${days.map((day) => `
-    <button type="button" class="plan-week-day ${day.isSelected ? "selected" : ""} ${day.isToday ? "today" : ""}" data-plan-select-day="${day.key}" aria-label="${day.weekday} ${day.day}" aria-pressed="${day.isSelected}">
+    <button type="button" class="plan-week-day ${day.isSelected ? "selected" : ""} ${day.isToday ? "today" : ""}" data-plan-select-day="${day.key}" aria-label="${day.weekday} ${day.day}${day.total ? `, ${day.openCount} open of ${day.total} task${day.total === 1 ? "" : "s"}` : ", nothing planned"}" aria-pressed="${day.isSelected}">
       <span class="plan-week-day-label">${day.weekday}</span>
       <span class="plan-week-day-number">${day.day}</span>
-      <span class="plan-week-day-dot" aria-hidden="true">${day.hasTasks ? "•" : ""}</span>
+      <span class="plan-week-day-count ${day.total && !day.openCount ? "all-done" : ""}" aria-hidden="true">${day.total ? (day.openCount ? `${day.openCount}<span class="plan-week-day-count-text"> to do</span>` : `✓<span class="plan-week-day-count-text"> done</span>`) : ""}</span>
     </button>`).join("")}
   </div>`;
 }
@@ -6218,7 +6259,7 @@ function renderPlanTaskDaily(task) {
   const subtasks = task.subtasks || [];
   const subtaskDone = subtasks.filter((item) => item.done).length;
   const metaChips = [];
-  if (task.source?.kind === "calendar") metaChips.push(`from Calendar${task.source.label ? ` · ${task.source.label}` : ""}`);
+  if (task.source?.kind === "calendar") metaChips.push(`from ${task.source.sourceKind === "bill" ? "Bills" : task.source.sourceKind === "meal" ? "Meals" : "Calendar"}${task.source.label ? ` · ${task.source.label}` : ""}${task.source.syncDone ? " · synced" : ""}`);
   if (isDaily && task.startTime) metaChips.push(`${task.startTime}–${minutesToTime(timeToMinutes(task.startTime) + Number(task.durationMinutes || 30))}`);
   if (isDaily && task.recurrence && task.recurrence !== "none") metaChips.push(planRecurrenceLabels[task.recurrence]);
   if (!isDaily) metaChips.push(`${planBucketLabels[task.bucket]} · ${formatPlanAnchorDate(task)}`);
@@ -6237,7 +6278,7 @@ function renderPlanTaskDaily(task) {
       <option value="">No goal</option>
       ${state.goals.sinkingFunds.map((fund) => `<option value="${escapeHtml(fund.name)}" ${task.goalName === fund.name ? "selected" : ""}>${escapeHtml(fund.name)}</option>`).join("")}
     </select>` : ""}
-    ${task.source?.kind === "calendar" ? `<button class="icon-button" data-plan-open-source="${escapeHtml(task.source.sourceKind)}:${escapeHtml(task.source.sourceId)}" type="button" aria-label="Open ${escapeHtml(task.title)} in Calendar" title="Open in Calendar">📅</button>` : ""}
+    ${task.source?.kind === "calendar" ? `<button class="icon-button" data-plan-open-source="${escapeHtml(task.source.sourceKind)}:${escapeHtml(task.source.sourceId)}" type="button" aria-label="Open ${escapeHtml(task.title)} in ${task.source.sourceKind === "bill" ? "Bills" : task.source.sourceKind === "meal" ? "Meals" : "Calendar"}" title="Open the original">📅</button>` : ""}
     ${isDaily ? `<button class="icon-button" data-schedule-plan-task="${task.id}" type="button" aria-label="Schedule ${escapeHtml(task.title)}" title="Give this a start time">🕐</button>` : ""}
     <input type="checkbox" class="plan-task-circle" data-plan-task-check="${task.id}" ${done ? "checked" : ""} aria-label="Complete ${escapeHtml(task.title)}">
     <button class="icon-button danger-button" data-delete-plan-task="${task.id}" type="button" aria-label="Delete task">×</button>
@@ -12932,11 +12973,12 @@ function bindViewEvents() {
     const open = (note?.checklist || []).filter((entry) => !entry.done && String(entry.text || "").trim());
     addPlanTasksForToday(open.map((entry) => ({ title: entry.text.trim() })));
   });
+  $("#planSyncDone")?.addEventListener("change", (event) => { planSyncDoneChecked = event.currentTarget.checked; });
   $("#planFromCalendar")?.addEventListener("toggle", (event) => { planCalendarOpen = event.currentTarget.open; });
   const addCalendarItemsToPlan = (wanted) => {
     if (!wanted.length) return;
     const nowIso = new Date().toISOString();
-    const added = wanted.map((item) => planTaskFromCalendarItem(item, uniqueId("plan"), nowIso));
+    const added = wanted.map((item) => planTaskFromCalendarItem(item, uniqueId("plan"), nowIso, { syncDone: planSyncDoneChecked }));
     privateData.plans.tasks.push(...added);
     autosavePlans();
     render();
@@ -12950,7 +12992,12 @@ function bindViewEvents() {
     button.addEventListener("click", () => addCalendarItemsToPlan(planCalendarItemsNotAdded(planCalendarItems(planSelectedDate, 7), privateData.plans.tasks).filter((item) => item.date === button.dataset.planAddCalendarDay)));
   });
   document.querySelectorAll("[data-plan-open-source]").forEach((button) => {
-    button.addEventListener("click", () => { void goToViewAndRun("calendar", () => editCalendarItem(button.dataset.planOpenSource)); });
+    button.addEventListener("click", () => {
+      const [kind, ...rest] = button.dataset.planOpenSource.split(":");
+      if (kind === "bill") void goToViewAndRun("bills", () => {});
+      else if (kind === "meal") void goToViewAndRun("meals", () => {});
+      else void goToViewAndRun("calendar", () => editCalendarItem(button.dataset.planOpenSource));
+    });
   });
   $("#planLogPanel")?.addEventListener("toggle", (event) => { planLogOpen = event.currentTarget.open; });
   document.querySelectorAll("[data-plan-day]").forEach((button) => {
@@ -12960,6 +13007,8 @@ function bindViewEvents() {
       planEditingActualLogId = null;
       if (button.dataset.planDay === "prev") date.setDate(date.getDate() - 1);
       else if (button.dataset.planDay === "next") date.setDate(date.getDate() + 1);
+      else if (button.dataset.planDay === "prev-week") date.setDate(date.getDate() - 7);
+      else if (button.dataset.planDay === "next-week") date.setDate(date.getDate() + 7);
       else { planSelectedDate = dateKey(new Date()); render(); return; }
       planSelectedDate = dateKey(date);
       render();
@@ -13092,6 +13141,8 @@ function bindViewEvents() {
       if (task.bucket === "daily") {
         const updated = toggleDailyTaskDoneOnDate(task, planSelectedDate);
         Object.assign(task, updated);
+        // A copy that follows the Calendar (chosen when it was added) sets the Calendar side to match.
+        if (applyPlanDoneToCalendar(state.calendar, task.source, isDailyTaskDoneOnDate(task, task.anchorDate), sessionUser?.email || "")) autosaveState();
       } else {
         task.done = checkbox.checked;
       }

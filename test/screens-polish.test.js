@@ -273,12 +273,46 @@ test("Plan: '+ From Calendar' lists the next 7 days of chores, birthdays, annive
   assert.ok(app.includes("data-plan-add-calendar-day") && app.includes("data-plan-add-calendar=") && app.includes("data-plan-open-source"));
   assert.ok(app.includes("planCalendarItemsNotAdded(planCalendarItems(planSelectedDate, 7), privateData.plans.tasks)"));
   assert.ok(app.includes("Added ${added.length} item${added.length === 1 ? \"\" : \"s\"} from Calendar to Plan."), "with an Undo");
-  assert.ok(app.includes('metaChips.push(`from Calendar${task.source.label ? ` · ${task.source.label}` : ""}`)'));
+  assert.ok(app.includes('metaChips.push(`from ${task.source.sourceKind === "bill" ? "Bills" : task.source.sourceKind === "meal" ? "Meals" : "Calendar"}'), "a copy says where it came from");
 });
 
 test("the schedule can be computed for another month without touching the Budget's month (a Plan week can cross a month end), and is always restored", () => {
   assert.ok(app.includes("function scheduleMonth() { return scheduleMonthOverride || state.budget.month; }"));
   const schedule = app.slice(app.indexOf("function scheduleItems() {"), app.indexOf("const paycheckRecurrenceLabels"));
   assert.ok(!schedule.includes("state.budget.month"), "scheduleItems reads the month through scheduleMonth()");
-  assert.ok(app.includes('scheduleMonthOverride = "";\n  }\n  return found.sort'), "reset in a finally block");
+  assert.ok(app.includes('scheduleMonthOverride = "";\n  }\n  return [...found, ...planBillItems(wanted)'), "reset in a finally block");
+});
+
+test("CI runs the syntax check, the tests and the layout check on every push to main and every pull request, on the Node version production uses", () => {
+  const ci = fs.readFileSync(path.join(__dirname, "..", ".github", "workflows", "ci.yml"), "utf8");
+  const docker = fs.readFileSync(path.join(__dirname, "..", "Dockerfile"), "utf8");
+  const productionNode = (docker.match(/^FROM node:(\d+)/m) || [])[1];
+  assert.ok(productionNode, "the Dockerfile names a Node version");
+  assert.ok(ci.includes(`node-version: ${productionNode}`), "CI uses production's Node version");
+  ["npm ci", "npm run check", "npm test", "npx playwright install --with-deps chromium", "npm run check:layout"].forEach((step) => assert.ok(ci.includes(`- run: ${step}`) || ci.includes(`run: ${step}`), step));
+  assert.match(ci, /push:\s*\n\s*branches: \[main\]/);
+  assert.match(ci, /pull_request:/);
+  assert.match(ci, /permissions:\s*\n\s*contents: read/, "read-only token");
+});
+
+test("Plan's picker also lists bills falling due and planned meals, each opening its own page; goals are not a source (they have no due date)", () => {
+  assert.ok(app.includes("function planBillItems(wanted)") && app.includes("function planMealItems(wanted)"));
+  assert.ok(app.includes("return [...found, ...planBillItems(wanted), ...planMealItems(wanted)]"));
+  assert.ok(app.includes('if (kind === "bill") void goToViewAndRun("bills"') && app.includes('else if (kind === "meal") void goToViewAndRun("meals"'));
+  assert.ok(app.includes("line.recurringBill.frequency !== \"monthly\""), "bills that repeat less often than monthly are left out");
+  assert.ok(app.includes("+ From Calendar, Bills and Meals"));
+});
+
+test("a copy can follow the Calendar: the opt-in checkbox shows only when an item can sync, and ticking a copy in Plan sets the Calendar side", () => {
+  assert.ok(app.includes('id="planSyncDone"') && app.includes("let planSyncDoneChecked = false;"));
+  assert.ok(app.includes("{ syncDone: planSyncDoneChecked }"));
+  assert.ok(app.includes("applyPlanDoneToCalendar(state.calendar, task.source, isDailyTaskDoneOnDate(task, task.anchorDate), sessionUser?.email || \"\")"));
+  assert.ok(app.includes('" · synced"'), "the task says it is synced");
+});
+
+test("Plan's week strip says what each day holds and the day row steps a whole week", () => {
+  assert.ok(app.includes('class="plan-week-day-count ${day.total && !day.openCount ? "all-done" : ""}"'));
+  assert.ok(app.includes('data-plan-day="prev-week"') && app.includes('data-plan-day="next-week"'));
+  assert.ok(app.includes('else if (button.dataset.planDay === "prev-week") date.setDate(date.getDate() - 7);'));
+  assert.match(css, /@media \(max-width: 560px\) \{ \.plan-week-day-count-text \{ display: none; \} \}/, "a phone shows just the number");
 });
