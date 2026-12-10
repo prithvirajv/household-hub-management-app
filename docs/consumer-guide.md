@@ -593,7 +593,11 @@ The links work like passwords: FamilyLoop only accepts a link that points at Can
 
 Tasks you did not finish on an earlier day (one-time tasks from the last two weeks) are offered under the quick add as **Move to today**, with an **Undo**. On an empty day you can start from **Repeat yesterday's tasks** or from the open items of your newest Notes checklist.
 
-The page leads with **To do** for the day: type a task and press Add (open **Time, length and repeat** to give it a start time, a length or a repeat), and the day's tasks sit right below, timed ones first. **Log what actually happened** is folded away until you need it; the Planned/Actual timeline follows.
+The page is two tabs. **List** (the default) is what you do today: type a task and press Add, and the day's tasks sit right below as plain rows: a round checkbox on the left, the title, and two quiet buttons on the right (a clock to give an untimed task a time, or a pencil to change the time, repeat or reminder of a timed one, and a cross to delete). Tasks with a time come first, then **Any time today**; finished ones fold into **Done (N)**. A task has no subtask box until you tap **+ Steps**. **Day timeline** holds the Planned/Actual hours, **Log what actually happened** and the morning/afternoon/evening balance. The card on the right says how many of the day's tasks are done and how much time is planned. The week strip has its own arrows for jumping a week, and **Back to today** appears when you are on another day.
+
+**Reminders.** Open **Add a time, repeat or reminder** and choose **Remind me by email** (when it starts, 10 minutes before, 1 hour before or the day before; it needs a start time). Repeating tasks keep reminding you, and a task you tick off or delete stops reminding. These emails are private to you, like the rest of Plan.
+
+**Copy this week's summary** (School panel) puts what each child has due in the next seven days into the clipboard as plain text, ready to paste into a message. **Email me each morning** in the same panel sends one short email on weekdays with what is due today and tomorrow and any announcement from the last day; on a quiet day nothing is sent.
 
 
 1. Add a task with a start time and duration on the daily timeline.

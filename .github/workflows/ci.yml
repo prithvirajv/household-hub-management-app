@@ -30,3 +30,4 @@ jobs:
       - name: Install the browser for the layout check
         run: npx playwright install --with-deps chromium
       - run: npm run check:layout
+      - run: npm run check:a11y

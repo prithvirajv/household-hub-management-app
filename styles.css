@@ -10699,3 +10699,56 @@ html[data-theme="dark"] { --green-ink: #86ecc8; }
 .canvas-auto input { margin-top: 0.15rem; }
 .home-school .canvas-due-list { margin-bottom: 0.4rem; }
 .home-school-new { font-size: 0.88rem; margin-top: 0.3rem; }
+
+/* Accessibility audit (axe-core): the selected/today number in Plan's week strip and the Important tag on a recipe card need darker ink on their tints. */
+.plan-week-day.today .plan-week-day-number, .plan-week-day.selected .plan-week-day-number { color: var(--green-ink); }
+.recipe-meta-pill.important { color: color-mix(in srgb, var(--gold) 38%, var(--text)); }
+
+/* Calendar days: the "+" is a real button (visible when the day is hovered or it has focus), because a cell that holds buttons cannot itself be one. */
+.day-cell { position: relative; }
+.day-add-button { position: absolute; top: 2px; right: 2px; width: 24px; min-width: 0; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--soft-blue); color: var(--text); font-size: 0.9rem; line-height: 1; opacity: 0; cursor: pointer; }
+.day-cell:hover .day-add-button, .day-add-button:focus-visible { opacity: 1; }
+@media (hover: none) { .day-add-button { display: none; } }
+.muted-cell > b { color: var(--muted); }
+.bills-row.paid { opacity: 0.82; }
+/* Audit (dark mode): the sidebar count badge and the user's initials need other ink on their tints; a paid bill is marked by its Paid pill and a faint tint, not by fading the whole row. */
+html[data-theme="dark"] .nav-button .nav-badge { color: #1a0c0c; }
+html[data-theme="dark"] .user-chip span { color: var(--green-ink); }
+.bills-row.paid { opacity: 1; background: color-mix(in srgb, var(--green) 7%, transparent); }
+/* Plain links (announcement titles, video links) take the app's link blue; the browser's default blue is unreadable on dark panels. */
+#view a:not([class]) { color: var(--blue); }
+html[data-theme="dark"] .note-completed > summary { color: var(--text); }
+html[data-theme="dark"] .positive { --green: #6ee5be; }
+
+/* Plan redesign: today's list is the star (big checkbox on the left, one quiet control on the right), the timeline is its own tab, the side column is a short summary. */
+.plan-day-nav { justify-content: center; font-size: 1.05rem; }
+.plan-week-wrap { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.4rem; }
+.plan-tabs { display: inline-flex; gap: 0.25rem; padding: 0.2rem; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); justify-self: start; }
+.plan-tab { min-height: 34px; padding: 0 1.1rem; border: 0; border-radius: 999px; background: transparent; color: var(--text); font-weight: 700; cursor: pointer; }
+.plan-tab.active { background: var(--green); color: #fff; }
+.plan-todo-list { display: grid; gap: 0.4rem; }
+.plan-group-title { margin: 0.6rem 0 0.1rem; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.plan-task-row-daily { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 0.7rem; padding: 0.6rem 0.8rem; }
+.plan-task-row-daily .plan-task-circle { width: 24px; height: 24px; margin: 0; }
+.plan-task-row-daily .plan-task-actions { display: flex; align-items: center; gap: 0.3rem; }
+.plan-task-row-daily .plan-edit-button, .plan-task-row-daily .plan-delete-button { width: 32px; min-width: 32px; height: 32px; min-height: 32px; background: transparent; border: 1px solid var(--line); color: var(--muted); }
+.plan-task-row-daily .plan-delete-button { color: var(--coral); }
+.plan-task-row-daily.done .plan-task-copy { opacity: 0.75; }
+.plan-link-button { padding: 0; border: 0; background: none; color: var(--blue); font-size: 0.78rem; font-weight: 700; cursor: pointer; }
+.plan-all-done { padding: 0.8rem; text-align: center; color: var(--green-ink); font-weight: 700; }
+.plan-done-group { margin-top: 0.7rem; }
+.plan-done-group > summary { cursor: pointer; color: var(--muted); font-weight: 700; margin-bottom: 0.4rem; }
+.plan-progress { height: 10px; border-radius: 999px; background: var(--soft-blue); overflow: hidden; margin: 0.4rem 0 0.7rem; }
+.plan-progress > span { display: block; height: 100%; background: var(--green); border-radius: 999px; }
+.plan-task-row-daily .plan-task-title { padding: 0; min-height: 0; height: auto; background: transparent; box-shadow: none; line-height: 1.3; }
+.plan-task-row-daily .plan-task-copy { gap: 0.1rem; }
+.plan-task-row-daily .plan-task-meta { min-height: 0; }
+.plan-week-wrap > .icon-button { width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; }
+.plan-week-wrap .plan-week-strip { min-width: 0; }
+@media (max-width: 560px) {
+  .plan-week-wrap { grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.25rem; }
+  .plan-week-wrap .plan-week-strip { gap: 0.2rem; }
+  .plan-week-wrap .plan-week-day { padding: 0.4rem 0; min-width: 0; }
+  .plan-task-row-daily { gap: 0.5rem; padding: 0.5rem 0.6rem; }
+  .plan-task-row-daily .plan-edit-button, .plan-task-row-daily .plan-delete-button { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
+}

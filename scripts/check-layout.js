@@ -6,12 +6,14 @@
 //   - tall cards with almost nothing in them                           -> warning
 //   - text below WCAG AA contrast (4.5:1, 3:1 for large/bold text)     -> warning (failure with --strict)
 //   - buttons smaller than 24px in either direction                    -> warning
-// Usage: npm run check:layout [-- --strict] [-- --all] [-- --views=notes,plan] [-- --widths=375,1440] [-- --themes=dark]
+//   - with --a11y: accessibility violations found by axe-core (unlabeled controls, invalid ARIA, nested buttons, colour contrast...) -> failure
+// Usage: npm run check:layout [-- --strict] [-- --all] [-- --a11y] [-- --views=notes,plan] [-- --widths=375,1440] [-- --themes=dark]
 // Needs the Playwright browser that `npm run test:ui` already uses (npx playwright install chromium).
 
 const { spawn } = require("node:child_process");
 const net = require("node:net");
 const path = require("node:path");
+const fs = require("node:fs");
 
 const args = process.argv.slice(2);
 const flag = (name) => (args.find((arg) => arg.startsWith(`--${name}=`)) || "").split("=")[1];
@@ -23,6 +25,7 @@ const VIEWPORTS = [
   { name: "small-laptop", width: 1024, height: 768 },
   { name: "laptop", width: 1440, height: 900 }
 ].filter((viewport) => !flag("widths") || flag("widths").split(",").map(Number).includes(viewport.width));
+const a11y = args.includes("--a11y"); // also run axe-core (WCAG 2 A/AA + best practice) on every page: any violation is a failure
 const THEMES = (flag("themes") ? flag("themes").split(",") : ["light", "dark"]);
 
 function freePort() {
@@ -99,7 +102,9 @@ function inspectView({ strictContrast }) {
   return problems;
 }
 
+let axeSource = "";
 async function main() {
+  if (a11y) { try { axeSource = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8"); } catch (_error) { console.error("axe-core is not installed (npm install)."); process.exit(2); } }
   let chromium;
   try { ({ chromium } = require("playwright-core")); } catch (_error) { console.error("playwright-core is not installed (npm install)."); process.exit(2); }
   const port = await freePort();
@@ -138,6 +143,11 @@ async function main() {
           problems.contrast.forEach((item) => (strict ? failures : warnings).push(`${where}: contrast ${item}`));
           problems.tallEmpty.forEach((item) => warnings.push(`${where}: ${item}`));
           problems.small.forEach((item) => warnings.push(`${where}: small target ${item}`));
+          if (a11y && viewport.width >= 1024) {
+            await page.evaluate(axeSource);
+            const violations = await page.evaluate(async () => (await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"] }, resultTypes: ["violations"] })).violations.map((v) => `${v.id} (${v.nodes.length}): ${v.help} :: ${v.nodes.slice(0, 2).map((n) => n.target.join(" ").slice(0, 60)).join(" | ")}`));
+            violations.forEach((item) => failures.push(`${where}: accessibility ${item}`));
+          }
         }
         // Speed: Notes with 100 notes of six checklist items each must draw in under 1.5s (a CSS multi-column board once took 15s for this).
         if (viewport.width === 1440 && theme === "light" && (!only || only.includes("notes"))) {

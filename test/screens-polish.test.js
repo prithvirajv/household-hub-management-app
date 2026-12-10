@@ -131,7 +131,8 @@ test("a typed or pasted #page in the address bar switches the page (Back/Forward
 });
 
 test("Plan leads with the to-do list: quick add, the day's tasks (timed first), Time/length/repeat and the log folded away", () => {
-  assert.ok(app.includes('<section class="card plan-todo-card">'));
+  assert.ok(app.includes('class="card plan-todo-card"') && app.includes("renderPlanTaskGroups(planTodoRows)"), "the list is grouped: timed first, then any-time, then a folded Done group");
+  assert.ok(app.includes('data-plan-tab="list"') && app.includes('data-plan-tab="timeline"') && app.includes("$(\"#planDoneGroup\")"), "list and timeline are tabs");
   assert.ok(app.includes("const planTodoRows = [...scheduled, ...unscheduled];"));
   assert.ok(app.includes('<details class="plan-more-options" ${editingTask ? "open" : ""}>'));
   assert.ok(app.includes('<details class="card plan-log-panel" id="planLogPanel" data-keep-open ${editingLog || planLogOpen ? "open" : ""}>'));
@@ -289,7 +290,7 @@ test("CI runs the syntax check, the tests and the layout check on every push to 
   const productionNode = (docker.match(/^FROM node:(\d+)/m) || [])[1];
   assert.ok(productionNode, "the Dockerfile names a Node version");
   assert.ok(ci.includes(`node-version: ${productionNode}`), "CI uses production's Node version");
-  ["npm ci", "npm run check", "npm test", "npx playwright install --with-deps chromium", "npm run check:layout"].forEach((step) => assert.ok(ci.includes(`- run: ${step}`) || ci.includes(`run: ${step}`), step));
+  ["npm ci", "npm run check", "npm test", "npx playwright install --with-deps chromium", "npm run check:layout", "npm run check:a11y"].forEach((step) => assert.ok(ci.includes(`- run: ${step}`) || ci.includes(`run: ${step}`), step));
   assert.match(ci, /push:\s*\n\s*branches: \[main\]/);
   assert.match(ci, /pull_request:/);
   assert.match(ci, /permissions:\s*\n\s*contents: read/, "read-only token");
@@ -318,7 +319,7 @@ test("Plan's week strip says what each day holds and the day row steps a whole w
 });
 
 test("Recipes: another video of the same recipe is read and merged into the one recipe, with the differences kept; from a draft or from a saved recipe", () => {
-  assert.ok(app.includes("recipeImportDraft = mergeRecipeDrafts(recipeImportDraft, read);"));
+  assert.ok(app.includes("recipeImportDraft = mergeRecipeDrafts(before, read);"));
   assert.ok(app.includes('id="recipeImportAnotherButton"') && app.includes("+ Add another video of this recipe"));
   assert.ok(app.includes("Read it and merge") && app.includes('id="recipeImportAnotherCancelButton"'));
   assert.ok(app.includes("data-recipe-add-video") && app.includes("recipeImportDraft = recipeDraftFromRecipe(recipe);"));
@@ -376,4 +377,30 @@ test("Canvas: a per-child switch adds new assignments to Plan automatically (wit
   assert.ok(app.includes('<small class="canvas-error">⚠ ${escapeHtml(status.message)}</small>') && app.includes("read ${escapeHtml(new Date(status.readAt)"), "each link says when it was read, how much it gave, or why it failed");
   assert.ok(app.includes("The same assignment listed twice (two sections, or an event as well as the assignment) is one item."));
   assert.ok(app.includes("canvasProblems().map((problem)"));
+});
+
+test("accessibility audit (axe-core): scripted as npm run check:a11y and run in CI; the findings it made are fixed", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
+  assert.equal(pkg.scripts["check:a11y"], "node scripts/check-layout.js --a11y --widths=1440");
+  assert.ok(pkg.devDependencies["axe-core"]);
+  assert.ok(fs.readFileSync(path.join(__dirname, "..", "scripts", "check-layout.js"), "utf8").includes('violations.forEach((item) => failures.push(`${where}: accessibility ${item}`));'));
+  // invalid ARIA on checklist boxes: aria-expanded only on real inputs, which now say they are comboboxes
+  assert.ok(!/<textarea class="note-check-text"[^>]*aria-expanded/.test(app));
+  assert.ok(app.includes('role="combobox" placeholder="Add checklist item"'));
+  assert.ok(app.includes('if (input.tagName === "INPUT") input.setAttribute("aria-expanded"'));
+  // side panels are plain containers (an aside inside main is a nested landmark); the notes filters are a labelled group
+  assert.equal((app.match(/<aside class="side-stack">/g) || []).length, 0);
+  assert.ok(app.includes('<div class="notes-filter-panel" role="group" aria-label="Notes views and labels">'));
+  // a calendar day holds buttons, so it is not itself a button; its "+" is a real one
+  assert.ok(app.includes('class="day-add-button" aria-label="Add an item on ${cell.dateKey}">+</button>') && !app.includes('data-calendar-day="${cell.dateKey}" role="button"'));
+  // labelled income fields and a focusable scroll region on Budget
+  assert.ok(app.includes('aria-label="Name for this income"') && app.includes('aria-label="Planned amount for ${escapeHtml(paycheck.name)}"'));
+  assert.ok(app.includes('<div class="envelope-flow-targets" tabindex="0" role="region" aria-label='));
+});
+
+test("Plan: reminder choice on a task, copy-this-week summary and the morning school email switch are wired", () => {
+  assert.ok(app.includes('select name="remind"') && app.includes("remindMinutes: Number(data.remind)"));
+  assert.ok(app.includes("function canvasWeekSummaryText()") && app.includes('id="canvasCopySummaryButton"'));
+  assert.ok(app.includes('id="canvasDigestBox"') && app.includes("privateData.plans.canvasDigest = event.target.checked"));
+  assert.ok(require("node:fs").readFileSync("scripts/deploy-cloud-run.sh", "utf8").includes("/api/internal/school/digest"));
 });

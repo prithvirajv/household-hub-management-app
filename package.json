@@ -10,7 +10,8 @@
     "test": "node --test --test-concurrency=4 test/*.test.js",
     "test:ui": "playwright test",
     "coverage": "node --test --experimental-test-coverage --test-concurrency=1 test/*.test.js",
-    "check:layout": "node scripts/check-layout.js"
+    "check:layout": "node scripts/check-layout.js",
+    "check:a11y": "node scripts/check-layout.js --a11y --widths=1440"
   },
   "dependencies": {
     "@google-cloud/storage": "^7.21.0",
@@ -30,6 +31,7 @@
     "snaptrade-typescript-sdk": "^13.1.11"
   },
   "devDependencies": {
-    "@playwright/test": "^1.48.2"
+    "@playwright/test": "^1.48.2",
+    "axe-core": "^4.10.2"
   }
 }

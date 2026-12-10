@@ -142,3 +142,31 @@ test("matching tips (even worded a little differently) are not differences, and 
   assert.deepEqual(merged.differences[0].notes, ["Nothing different from the earlier video(s): the same recipe."]);
   assert.equal(merged.tips.length, 1);
 });
+
+const { mergeRecipeDraftsWithAi } = require("../lib/shared-logic");
+
+test("merging with the AI's judgement: its notes replace the plain ones for that video, and only ingredients it calls truly new are added", () => {
+  const base = { ...first(), ingredients: ["1 tsp chilli powder", "2 tbsp butter", "1 tsp salt"] };
+  const incoming = { ...second(), ingredients: ["1 tsp red chilli powder", "2 tbsp butter", "2 tsp salt", "1/2 cup coconut milk"] };
+  const plain = mergeRecipeDrafts(base, incoming);
+  assert.ok(plain.ingredients.includes("1 tsp red chilli powder"), "the plain matching cannot tell these are the same ingredient (that is what the AI is for)");
+  const ai = { notes: ["Salt: 1 tsp in the first video, 2 tsp in Instagram video 2.", "Instagram video 2 adds coconut milk."], newIngredients: ["1/2 cup coconut milk", "1 tsp chilli powder", "2 tbsp butter"] };
+  const merged = mergeRecipeDraftsWithAi(base, incoming, ai);
+  assert.deepEqual(merged.ingredients, ["1 tsp chilli powder", "2 tbsp butter", "1 tsp salt", "1/2 cup coconut milk"], "an ingredient the first version already has is never added twice, whatever the AI lists");
+  assert.equal(merged.differences.length, 1);
+  assert.deepEqual(merged.differences[0], { source: "Instagram video 2", ai: true, notes: ai.notes });
+  assert.equal(merged.versionCount, 2);
+  assert.deepEqual(merged.sources.map((source) => source.label), ["YouTube", "Instagram"]);
+  assert.deepEqual(merged.steps, base.steps, "steps stay the first video's");
+  assert.equal(merged.tips.length, plain.tips.length, "tips still join");
+});
+
+test("merging with the AI keeps earlier differences, and an AI that finds nothing different says so", () => {
+  const two = mergeRecipeDrafts(first(), second());
+  const merged = mergeRecipeDraftsWithAi(two, { ...first(), sourceUrl: "https://youtu.be/ccc", sourceLabel: "Facebook" }, { notes: [], newIngredients: [] });
+  assert.equal(merged.differences.length, 2);
+  assert.deepEqual(merged.differences[0], two.differences[0]);
+  assert.deepEqual(merged.differences[1].notes, ["Nothing different from the earlier video(s): the same recipe."]);
+  assert.equal(merged.differences[1].ai, true);
+  assert.equal(merged.ingredients.length, two.ingredients.length);
+});

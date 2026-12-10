@@ -253,6 +253,34 @@ function registerCanvasRoutes({ app, requireSession, loadPlans, savePlans, limit
   });
 
   // The assignments and announcements of every connected feed. Each feed is read at most once per 20 minutes (kept in memory).
+  async function readItems(feeds, force) {
+    const assignments = [];
+    const announcements = [];
+    const errors = [];
+    const status = []; // one line per connected link: when it was read, how many items, or why it failed
+    await Promise.all(feeds.map(async (feed) => {
+      const key = `${feed.id}|${feed.enc}`;
+      let entry = cache.get(key);
+      if (!entry || force || now() - entry.at > CACHE_MS) {
+        try {
+          const url = openUrl(encryptionKey, feed.enc);
+          entry = { at: now(), events: await readFeed(feed.kind, url, { fetchImpl }) };
+          cache.set(key, entry);
+        } catch (error) {
+          const message = error?.statusCode ? error.message : "Could not read this Canvas link.";
+          errors.push({ feedId: feed.id, child: feed.child, label: feed.label, message });
+          status.push({ feedId: feed.id, kind: feed.kind, ok: false, message, readAt: entry ? new Date(entry.at).toISOString() : "" });
+          return;
+        }
+      }
+      status.push({ feedId: feed.id, kind: feed.kind, ok: true, count: entry.events.length, readAt: new Date(entry.at).toISOString() });
+      if (feed.kind === "calendar") entry.events.forEach((event) => assignments.push({ ...event, feedId: feed.id, child: feed.child }));
+      else entry.events.forEach((item) => announcements.push({ ...item, feedId: feed.id, child: feed.child, course: feed.label }));
+    }));
+    announcements.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    return { assignments, announcements, errors, status };
+  }
+
   app.get("/api/canvas/items", requireSession, async (req, res, next) => {
     try {
       if (!configured()) return res.json({ configured: false, assignments: [], announcements: [], errors: [] });
@@ -260,50 +288,69 @@ function registerCanvasRoutes({ app, requireSession, loadPlans, savePlans, limit
       if (!feeds.length) return res.json({ configured: true, assignments: [], announcements: [], errors: [], status: [] });
       const force = req.query.refresh === "1";
       if (force && !limiter.take(req.sessionUser.id)) return res.status(429).json({ error: "That was a lot of Canvas requests in the last hour. Try again a little later." });
-      const assignments = [];
-      const announcements = [];
-      const errors = [];
-      const status = []; // one line per connected link: when it was read, how many items, or why it failed
-      await Promise.all(feeds.map(async (feed) => {
-        const key = `${feed.id}|${feed.enc}`;
-        let entry = cache.get(key);
-        if (!entry || force || now() - entry.at > CACHE_MS) {
-          try {
-            const url = openUrl(encryptionKey, feed.enc);
-            entry = { at: now(), events: await readFeed(feed.kind, url, { fetchImpl }) };
-            cache.set(key, entry);
-          } catch (error) {
-            const message = error?.statusCode ? error.message : "Could not read this Canvas link.";
-            errors.push({ feedId: feed.id, child: feed.child, label: feed.label, message });
-            status.push({ feedId: feed.id, kind: feed.kind, ok: false, message, readAt: entry ? new Date(entry.at).toISOString() : "" });
-            return;
-          }
-        }
-        status.push({ feedId: feed.id, kind: feed.kind, ok: true, count: entry.events.length, readAt: new Date(entry.at).toISOString() });
-        if (feed.kind === "calendar") entry.events.forEach((event) => assignments.push({ ...event, feedId: feed.id, child: feed.child }));
-        else entry.events.forEach((item) => announcements.push({ ...item, feedId: feed.id, child: feed.child, course: feed.label }));
-      }));
-      announcements.sort((a, b) => String(b.at).localeCompare(String(a.at)));
-      res.json({ configured: true, assignments, announcements: announcements.slice(0, 60), errors, status });
+      const found = await readItems(feeds, force);
+      res.json({ configured: true, assignments: found.assignments, announcements: found.announcements.slice(0, 60), errors: found.errors, status: found.status });
     } catch (error) { next(error); }
   });
+
+  // For the daily school email (see buildSchoolDigest): the same reading, for a user's stored Plan.
+  return { configured, readItems: (plans) => readItems(feedsOf(plans), false) };
 }
 
 // The browser's copy of the private Plan data: the feeds with their links stripped.
 function plansForBrowser(plans) {
-  if (!plans || !Array.isArray(plans.canvasFeeds)) return plans;
-  return { ...plans, canvasFeeds: plans.canvasFeeds.map(publicFeed) };
+  if (!plans || typeof plans !== "object") return plans;
+  const next = { ...plans };
+  delete next.canvasServer; // server-owned bookkeeping (when the school email last went out)
+  if (Array.isArray(next.canvasFeeds)) next.canvasFeeds = next.canvasFeeds.map(publicFeed);
+  return next;
 }
 
 // A save of the Plan from the browser must not change the connected feeds (it never held their links): keep the stored ones.
 function plansWithStoredFeeds(incoming, stored) {
   const next = { ...(incoming || {}) };
   delete next.canvasFeeds;
+  delete next.canvasServer;
   if (stored && Array.isArray(stored.canvasFeeds) && stored.canvasFeeds.length) next.canvasFeeds = stored.canvasFeeds;
+  if (stored && stored.canvasServer) next.canvasServer = stored.canvasServer;
   return next;
 }
 
+// The daily school email: what is due today and tomorrow, and the announcements from the last day, per child. Null when there is nothing to say.
+function buildSchoolDigest({ assignments = [], announcements = [], now = new Date(), timeZone = "UTC" }) {
+  const dayOf = (date) => {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+    const get = (type) => parts.find((part) => part.type === type)?.value;
+    return `${get("year")}-${get("month")}-${get("day")}`;
+  };
+  const shift = (key, days) => { const d = new Date(`${key}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
+  const today = dayOf(now);
+  const tomorrow = shift(today, 1);
+  const label = (key) => (key === today ? "today" : "tomorrow");
+  const timeOf = (iso) => new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+  const seen = new Set();
+  const perChild = new Map();
+  const add = (child, line) => perChild.set(child, [...(perChild.get(child) || []), line]);
+  assignments.forEach((item) => {
+    const start = item.start || {};
+    const date = start.allDay ? start.date : start.iso ? dayOf(new Date(start.iso)) : String(start.local || "").slice(0, 10);
+    if (date !== today && date !== tomorrow) return;
+    const time = start.iso && !start.allDay ? ` at ${timeOf(start.iso)}` : "";
+    const line = `Due ${label(date)}${time}: ${item.title}${item.course ? ` (${item.course})` : ""}`;
+    const key = `${item.child}|${line}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    add(item.child, line);
+  });
+  const since = now.getTime() - 24 * 3600 * 1000;
+  announcements.filter((item) => Date.parse(item.at) >= since).forEach((item) => add(item.child, `New announcement${item.course ? ` in ${item.course}` : ""}: ${item.title}`));
+  if (!perChild.size) return null;
+  const body = [...perChild.entries()].map(([child, lines]) => `${child}\n${lines.map((line) => `- ${line}`).join("\n")}`).join("\n\n");
+  return { subject: "School today and tomorrow", text: `${body}\n\nThis comes from the Canvas links you connected in FamilyLoop (Plan, School). Turn it off there any time.` };
+}
+
 module.exports = {
+  buildSchoolDigest,
   assertCanvasFeedUrl, sealUrl, openUrl, publicFeed, parseIcs, parseIcsTime, splitCourse, parseAnnouncementFeed, htmlToText, decodeEntities,
   fetchFeedText, readFeed, registerCanvasRoutes, plansForBrowser, plansWithStoredFeeds, MAX_FEEDS, CACHE_MS
 };

@@ -26,9 +26,9 @@ const { RECEIPT_EMAIL_SYSTEM, buildReceiptEmailParts } = require("../lib/receipt
 const { applyTemplate, templateFromState, describeTemplate, sanitizeTemplate } = require("./new-user-template");
 const { fetchRecipeCaption } = require("./recipe-caption");
 const { uploadGeminiVideo, deleteGeminiFile } = require("./gemini-files");
-const { plansForBrowser, plansWithStoredFeeds, registerCanvasRoutes } = require("./canvas-feeds");
-const { RECIPE_IMPORT_SYSTEM, RECIPE_VIDEO_TYPES, RECIPE_VIDEO_MAX_BYTES, buildRecipeImportParts, validateRecipeImportRequest, parseRecipeDraft, createImportLimiter } = require("../lib/recipe-import");
-const { HOUSEHOLD_STATE_BODY_LIMIT_BYTES, capHouseholdState, validateJournalPayload, buildDocumentObjectPath, sanitizeFilename, wouldCreateFolderCycle, collectDescendantFolderIds, SMS_CARRIERS, smsGatewayAddress, rollAnnualNotifyAtForward, choreNotifyAt, parseBankStatementPdfText, extractAccountActivityLabel, isValidEmail, parseImageReminderDraft, parseBatchSuggestions, parseHomeBriefing, parseAssistantPlan, pgDumpArgs } = require("../lib/shared-logic");
+const { plansForBrowser, plansWithStoredFeeds, registerCanvasRoutes, buildSchoolDigest } = require("./canvas-feeds");
+const { RECIPE_IMPORT_SYSTEM, RECIPE_VIDEO_TYPES, RECIPE_VIDEO_MAX_BYTES, buildRecipeImportParts, validateRecipeImportRequest, parseRecipeDraft, RECIPE_COMPARE_SYSTEM, validateRecipeCompareRequest, buildRecipeCompareParts, parseRecipeCompare, createImportLimiter } = require("../lib/recipe-import");
+const { HOUSEHOLD_STATE_BODY_LIMIT_BYTES, capHouseholdState, validateJournalPayload, buildDocumentObjectPath, sanitizeFilename, wouldCreateFolderCycle, collectDescendantFolderIds, SMS_CARRIERS, smsGatewayAddress, rollAnnualNotifyAtForward, choreNotifyAt, parseBankStatementPdfText, extractAccountActivityLabel, isValidEmail, parseImageReminderDraft, parseBatchSuggestions, parseHomeBriefing, parseAssistantPlan, pgDumpArgs, planReminderCandidates } = require("../lib/shared-logic");
 const pdfParse = require("pdf-parse");
 const ExcelJS = require("exceljs");
 // archiver@8 is an ESM-only rewrite: require("archiver") returns the module
@@ -319,7 +319,7 @@ async function syncNotificationJobs({ householdId, appState, user }) {
   if (MEMORY_DB) {
     const now = Date.now();
     memoryDb.notificationJobs = memoryDb.notificationJobs.filter((job) => {
-      if (job.household_id !== householdId || job.sent_at) return true;
+      if (job.household_id !== householdId || job.sent_at || job.source_type === "plan-task") return true;
       return Boolean(job.claimed_at) && new Date(job.claimed_at).getTime() >= now - NOTIFICATION_LEASE_MS;
     });
     for (const item of candidates) {
@@ -346,7 +346,7 @@ async function syncNotificationJobs({ householdId, appState, user }) {
     await client.query("BEGIN");
     await client.query(
       `DELETE FROM notification_jobs
-       WHERE household_id = $1 AND sent_at IS NULL
+       WHERE household_id = $1 AND sent_at IS NULL AND source_type <> 'plan-task'
          AND (claimed_at IS NULL OR claimed_at < now() - ($2 || ' milliseconds')::interval)`,
       [householdId, String(NOTIFICATION_LEASE_MS)]
     );
@@ -444,6 +444,82 @@ async function refreshAllHouseholdNotificationJobs() {
     }
   } finally {
     client.release();
+  }
+}
+
+// Plan reminders: a task in the user's private Plan can ask for an email (when it starts, 10 minutes / 1 hour / a day before). The Plan is
+// private to the user, so these jobs are kept apart from the household's own (a household save never deletes them): a Plan save replaces
+// that user's unsent ones, and the 30-minute worker adds the next occurrence of repeating tasks even when nobody opens the app.
+async function householdTimeZone(householdId) {
+  if (MEMORY_DB) return memoryDb.households.find((item) => item.id === householdId)?.app_state?.household?.timeZone || "UTC";
+  const result = await pool.query("SELECT app_state->'household'->>'timeZone' AS tz FROM households WHERE id = $1", [householdId]);
+  return result.rows[0]?.tz || "UTC";
+}
+
+async function syncPlanReminderJobs({ userId, email, householdId, plans, replace }) {
+  if (!userId || !email || !householdId) return;
+  const candidates = planReminderCandidates(plans, { email, timeZone: await householdTimeZone(householdId) });
+  if (MEMORY_DB) {
+    const now = Date.now();
+    if (replace) {
+      memoryDb.notificationJobs = memoryDb.notificationJobs.filter((job) => {
+        if (job.user_id !== userId || job.source_type !== "plan-task" || job.sent_at) return true;
+        return Boolean(job.claimed_at) && new Date(job.claimed_at).getTime() >= now - NOTIFICATION_LEASE_MS;
+      });
+    }
+    for (const item of candidates) {
+      const exists = memoryDb.notificationJobs.some((job) => job.user_id === userId && job.source_type === item.sourceType && job.source_id === item.sourceId && job.due_at === item.dueAt);
+      if (exists) continue;
+      memoryDb.notificationJobs.push({ id: crypto.randomUUID(), household_id: householdId, user_id: userId, source_type: item.sourceType, source_id: item.sourceId, title: item.title, recipient_email: item.email, due_at: item.dueAt, time_zone: item.timeZone, sent_at: null, claimed_at: null, attempts: 0, last_error: null });
+    }
+    return;
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    if (replace) {
+      await client.query(
+        `DELETE FROM notification_jobs
+         WHERE user_id = $1 AND source_type = 'plan-task' AND sent_at IS NULL
+           AND (claimed_at IS NULL OR claimed_at < now() - ($2 || ' milliseconds')::interval)`,
+        [userId, String(NOTIFICATION_LEASE_MS)]
+      );
+    }
+    for (const item of candidates) {
+      await client.query(
+        `INSERT INTO notification_jobs (household_id, user_id, source_type, source_id, title, recipient_email, due_at, time_zone)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (household_id, source_type, source_id, recipient_email, due_at) DO NOTHING`,
+        [householdId, userId, item.sourceType, item.sourceId, item.title, item.email, item.dueAt, item.timeZone]
+      );
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function refreshAllPlanReminderJobs() {
+  if (MEMORY_DB) {
+    for (const record of memoryDb.privateData) {
+      if (!(record.plans?.tasks || []).some((task) => Number.isFinite(task.remindMinutes))) continue;
+      const user = memoryDb.users.find((item) => item.id === record.user_id);
+      const membership = memoryDb.memberships.find((item) => item.user_id === record.user_id);
+      if (user && membership) await syncPlanReminderJobs({ userId: user.id, email: user.email, householdId: membership.household_id, plans: record.plans, replace: false });
+    }
+    return;
+  }
+  const rows = await pool.query(
+    `SELECT p.user_id, p.plans, u.email,
+            (SELECT household_id FROM household_memberships m WHERE m.user_id = p.user_id ORDER BY m.created_at ASC LIMIT 1) AS household_id
+     FROM user_private_data p JOIN users u ON u.id = p.user_id
+     WHERE p.plans @? '$.tasks[*] ? (@.remindMinutes != null)'`
+  );
+  for (const row of rows.rows) {
+    await syncPlanReminderJobs({ userId: row.user_id, email: row.email, householdId: row.household_id, plans: row.plans, replace: false });
   }
 }
 
@@ -1915,6 +1991,31 @@ app.post("/api/recipes/import", requireSession, requireEditAccess, async (req, r
       sourceLabel: request.link?.label || "",
       used: [(request.videoId || uploaded) && "video", caption && "caption", request.images.length && "photos"].filter(Boolean)
     });
+  } catch (error) {
+    if (error?.statusCode) return res.status(error.statusCode).json({ error: error.message });
+    next(error);
+  }
+});
+
+// Comparing a newly read video of a recipe with what the recipe is so far, with the AI (optional: the app's own matching is the default). The AI only
+// ever sees the two recipes' text; its answer is checked into plain strings (parseRecipeCompare) and nothing is saved here.
+const recipeCompareLimiter = createImportLimiter({ max: 20, windowMs: 60 * 60 * 1000 });
+app.use("/api/recipes/compare", express.json({ limit: "1mb" }));
+app.post("/api/recipes/compare", requireSession, requireEditAccess, async (req, res, next) => {
+  try {
+    if (!GEMINI_API_KEY) return res.status(503).json({ error: "AI comparison is not configured for this deployment" });
+    const request = validateRecipeCompareRequest(req.body);
+    if (request.error) return res.status(400).json({ error: request.error });
+    if (!recipeCompareLimiter.take(req.sessionUser.id)) return res.status(429).json({ error: "You have compared several recipes in the last hour - try again a little later" });
+    let text;
+    try {
+      text = await geminiGenerate({ parts: buildRecipeCompareParts(request), system: RECIPE_COMPARE_SYSTEM, maxOutputTokens: 3000, timeoutMs: 60000, rounds: 2, temperature: 0 });
+    } catch (error) {
+      if (error?.name === "TimeoutError" || error?.name === "AbortError") return res.status(504).json({ error: "The AI comparison took too long." });
+      if (error?.statusCode === 502 && /high demand|overloaded|try again later|quota|resource.?exhausted/i.test(String(error.message))) return res.status(503).json({ error: "The AI service is very busy right now." });
+      throw error;
+    }
+    res.json(parseRecipeCompare(text));
   } catch (error) {
     if (error?.statusCode) return res.status(error.statusCode).json({ error: error.message });
     next(error);
@@ -4141,6 +4242,9 @@ app.put("/api/private-data/plans", requireSession, async (req, res, next) => {
     // A save from the browser never changes the connected Canvas links (it only ever held them without their secret links): the stored ones are kept.
     const plans = plansWithStoredFeeds(req.body, await loadStoredPlans(req.sessionUser.id));
     await saveStoredPlans(req.sessionUser.id, plans);
+    // A reminder that fails to schedule must not fail the save itself.
+    await syncPlanReminderJobs({ userId: req.sessionUser.id, email: req.sessionUser.email, householdId: req.sessionUser.household_id, plans, replace: true })
+      .catch((error) => console.error("Plan reminder sync failed:", error.message));
     res.json({ ok: true });
   } catch (error) {
     next(error);
@@ -4148,12 +4252,58 @@ app.put("/api/private-data/plans", requireSession, async (req, res, next) => {
 });
 
 // School (Canvas): a child's assignments (calendar feed) and course announcements (RSS feeds) for Plan; see server/canvas-feeds.js.
-registerCanvasRoutes({
+const canvas = registerCanvasRoutes({
   app, requireSession, loadPlans: loadStoredPlans, savePlans: saveStoredPlans,
   limiter: createImportLimiter({ max: 60, windowMs: 60 * 60 * 1000 }),
   encryptionKey: process.env.LINK_ENCRYPTION_KEY,
   extraHosts: String(process.env.CANVAS_EXTRA_HOSTS || "").split(",").map((host) => host.trim().toLowerCase()).filter(Boolean),
   allowLocal: process.env.NODE_ENV === "test" && process.env.CANVAS_ALLOW_LOCAL_HOSTS === "true"
+});
+
+// The daily school email, for people who turned it on in Plan, School. Called by Cloud Scheduler each morning; one email per person per day, and
+// none when nothing is due today or tomorrow and nothing new was announced.
+app.post("/api/internal/school/digest", requireNotificationSecret, async (req, res, next) => {
+  try {
+    const people = [];
+    if (MEMORY_DB) {
+      for (const record of memoryDb.privateData) {
+        if (record.plans?.canvasDigest !== true) continue;
+        const user = memoryDb.users.find((item) => item.id === record.user_id);
+        const membership = memoryDb.memberships.find((item) => item.user_id === record.user_id);
+        if (user) people.push({ userId: user.id, email: user.email, householdId: membership?.household_id, plans: record.plans });
+      }
+    } else {
+      const rows = await pool.query(
+        `SELECT p.user_id, p.plans, u.email,
+                (SELECT household_id FROM household_memberships m WHERE m.user_id = p.user_id ORDER BY m.created_at ASC LIMIT 1) AS household_id
+         FROM user_private_data p JOIN users u ON u.id = p.user_id
+         WHERE p.plans->>'canvasDigest' = 'true'`
+      );
+      rows.rows.forEach((row) => people.push({ userId: row.user_id, email: row.email, householdId: row.household_id, plans: row.plans }));
+    }
+    let sent = 0;
+    let skipped = 0;
+    for (const person of people) {
+      const lastAt = Date.parse(person.plans?.canvasServer?.digestAt || "");
+      if (Number.isFinite(lastAt) && Date.now() - lastAt < 20 * 3600 * 1000) { skipped += 1; continue; }
+      if (!(person.plans?.canvasFeeds || []).length) { skipped += 1; continue; }
+      try {
+        const found = await canvas.readItems(person.plans);
+        const digest = buildSchoolDigest({ assignments: found.assignments, announcements: found.announcements, timeZone: person.householdId ? await householdTimeZone(person.householdId) : "UTC" });
+        if (!digest) { skipped += 1; continue; }
+        const result = await sendTransactionalEmail({ to: person.email, subject: digest.subject, text: digest.text, html: `<pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(digest.text)}</pre>` });
+        if (result?.error) { skipped += 1; continue; }
+        const latest = (await loadStoredPlans(person.userId)) || person.plans;
+        await saveStoredPlans(person.userId, { ...latest, canvasServer: { ...(latest.canvasServer || {}), digestAt: new Date().toISOString() } });
+        sent += 1;
+      } catch (error) {
+        console.error("School digest failed for one person:", error.message);
+      }
+    }
+    res.json({ ok: true, sent, skipped });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.post("/api/push-devices", requireSession, async (req, res, next) => {
@@ -5276,6 +5426,7 @@ app.patch("/api/documents/:id", requireSession, requireEditAccess, async (req, r
 app.post("/api/internal/notifications/process", requireNotificationSecret, async (req, res, next) => {
   try {
     await refreshAllHouseholdNotificationJobs();
+    await refreshAllPlanReminderJobs().catch((error) => console.error("Plan reminder refresh failed:", error.message));
     const limit = Math.min(500, Math.max(1, Number(req.body?.limit) || 200));
     const jobs = MEMORY_DB ? claimDueNotificationJobsMemory(limit) : await claimDueNotificationJobsDb(limit);
 

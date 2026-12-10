@@ -339,6 +339,9 @@ let pendingBanksOpen = false;
 let cleanupPanelOpen = false;
 let manageSubcategoriesOpen = false;
 let planLogOpen = false;
+let planTab = "list"; // "list" (today's tasks) or "timeline" (planned vs actual by hour, and logging what happened)
+let planDoneOpen = false;
+const planSubtasksOpen = new Set(); // tasks whose subtasks are shown
 let planCalendarOpen = false;
 let planSyncDoneChecked = false;
 // School (Canvas): assignments and announcements read by the server from the links the person connected (the links themselves never reach the browser).
@@ -3040,7 +3043,7 @@ function renderHome() {
             </div>`).join("") : `<div class="empty-inline">No plan tasks for today.</div>`}
         </section>
       </div>
-      <aside class="side-stack">
+      <div class="side-stack">
         <section class="card home-side-panel">
           <div class="home-panel-section">
             <div class="card-label">Bills &amp; goals</div><h3>Needs funding or payment</h3>
@@ -3059,7 +3062,7 @@ function renderHome() {
             ${recentActivity.length ? recentActivity.map((entry) => `<div class="compact-row"><div><strong>${entry.icon} ${escapeHtml(entry.title)}</strong><small>${escapeHtml(entry.detail)} · ${formatShortDate(String(entry.at).slice(0, 10))}</small></div></div>`).join("") : `<div class="empty-inline">Nothing recent to show.</div>`}
           </div>
         </section>
-      </aside>
+      </div>
     </section>`;
 }
 
@@ -3124,7 +3127,7 @@ function renderBills() {
           </div>
         </section>
       </div>
-      <aside class="side-stack">
+      <div class="side-stack">
         <section class="card">
           <div class="card-label">By category</div>
           <h3>Monthly recurring</h3>
@@ -3142,7 +3145,7 @@ function renderBills() {
           <p class="muted">Bills are the lines in your Budget with a due date set - open Budget to add a new one or change an amount.</p>
           <button class="ghost" type="button" data-goto-view="budget">Open Budget →</button>
         </section>
-      </aside>
+      </div>
     </section>`;
 }
 
@@ -3168,7 +3171,7 @@ function budgetEnvelopeFlowHtml() {
         <div class="envelope-flow-arrows" aria-hidden="true">
           ${categories.map(() => `<span class="envelope-flow-arrow"></span>`).join("")}
         </div>
-        <div class="envelope-flow-targets">
+        <div class="envelope-flow-targets" tabindex="0" role="region" aria-label="Where this month's income is allocated">
           ${categories.map((category) => `
             <div class="envelope" style="border-color:${category.color}">
               <i style="background:${category.color}"></i>
@@ -3216,8 +3219,8 @@ function renderBudget() {
             .filter(({ paycheck }) => paycheckActiveInMonth(paycheck, budgetMonthStart, budgetMonthEnd))
             .map(({ paycheck, index }) => `
             <div class="budget-money-row ${state.accounts.length ? "has-accounts" : ""}">
-              <input class="line-name-input" data-income-name="${index}" value="${paycheck.name}">
-              <label class="budget-cell budget-cell-planned"><small>Planned</small><input class="money-input" data-income-amount="${index}" type="number" step="0.01" value="${paycheck.amount}"></label>
+              <input class="line-name-input" data-income-name="${index}" value="${escapeHtml(paycheck.name)}" aria-label="Name for this income">
+              <label class="budget-cell budget-cell-planned"><small>Planned</small><input class="money-input" data-income-amount="${index}" type="number" step="0.01" value="${paycheck.amount}" aria-label="Planned amount for ${escapeHtml(paycheck.name)}"></label>
               <span class="budget-cell budget-cell-remaining"><small>Remaining</small><strong data-income-remaining="${index}">${exactMoney.format(Number(paycheck.amount || 0) - paycheckAssignedAmount(paycheck))}</strong></span>
               <label class="budget-cell budget-cell-repeats"><small>Repeats</small><select class="income-recurrence-select" data-income-recurrence="${index}" aria-label="How often ${escapeHtml(paycheck.name)} repeats">${Object.entries(paycheckRecurrenceLabels).map(([value, label]) => `<option value="${value}" ${paycheck.recurrence === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
               ${state.accounts.length ? `<label class="budget-cell budget-cell-deposit"><small>Deposit to</small><select class="income-recurrence-select" data-paycheck-deposit-account="${index}" aria-label="Deposit account for ${escapeHtml(paycheck.name)}"><option value="">Not linked</option>${accountOptions(paycheck.depositAccountId || "", { excludeType: "credit_card" })}</select></label>` : ""}
@@ -3312,7 +3315,7 @@ function renderBudget() {
           </div>
         </section>
       </div>
-      <aside class="side-stack">
+      <div class="side-stack">
         <section class="card">
           <div class="card-label">Next up</div>
           <h3>Due soon</h3>
@@ -3339,7 +3342,7 @@ function renderBudget() {
             return `<div class="compact-row"><div><strong>${count} unassigned transaction${count === 1 ? "" : "s"}</strong><small>${escapeHtml(payees.join(", "))}</small></div><button class="pill-button" data-assign-unassigned type="button" title="Open Transactions showing only these">Assign</button></div>`;
           })()}
         </section>
-      </aside>
+      </div>
     </section>
   `;
 }
@@ -4460,7 +4463,7 @@ function renderTransactions() {
           })()}
         </section>
       </div>
-      <aside class="side-stack">
+      <div class="side-stack">
         ${connectedAccountsCardHtml()}
         ${(() => {
           const tagGroups = groupTransactionsByTag(state.transactions);
@@ -4596,7 +4599,7 @@ function renderTransactions() {
           <p class="muted" id="cleanupPreview" role="status"></p>
           <button type="button" class="danger-button" id="cleanupButton">Review and remove…</button>
         </details>
-      </aside>
+      </div>
       ${receiptDialogHtml()}
     </section>`;
 }
@@ -4666,7 +4669,7 @@ function renderPaychecks() {
           </div>
         </section>
       </div>
-      <aside class="side-stack">
+      <div class="side-stack">
         <section class="card"><div class="card-label">Calendar</div><h3>Due-date flow</h3>${(() => {
           const { due, paid } = dueDateRows();
           return `${due.length ? due.map((item) => compactRow(item.name, item.date, "Due")).join("") : `<div class="empty-inline">Nothing due right now</div>`}${paid.length ? `<details class="due-date-paid-toggle"><summary>Paid this month (${paid.length})</summary>${paid.map((item) => compactRow(item.name, item.date, "Paid")).join("")}</details>` : ""}`;
@@ -4676,7 +4679,7 @@ function renderPaychecks() {
             ? billAndGoalReminders().map((reminder) => `<div class="compact-row"><div><strong>${escapeHtml(reminder.title)}</strong><small>${escapeHtml(reminder.detail)}</small></div><button class="pill-button" data-dismiss-reminder="${escapeHtml(reminder.id)}" type="button">Done</button></div>`).join("")
             : `<div class="empty-inline">No open bills or goals right now</div>`
         }</section>
-      </aside>
+      </div>
     </section>`;
 }
 
@@ -4865,7 +4868,8 @@ function renderCalendar() {
           <div class="calendar-grid">
             ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => `<div class="calendar-weekday">${day}</div>`).join("")}
             ${calendarCells().map((cell) => `
-            <div class="day-cell ${cell.muted ? "muted-cell" : ""} ${cell.currentMonth ? "" : "outside-month"} ${cell.dateKey === dateKey(new Date()) ? "today-cell" : ""}" data-calendar-day="${cell.dateKey}" role="button" tabindex="0" aria-label="Add an item on ${cell.dateKey}">
+            <div class="day-cell ${cell.muted ? "muted-cell" : ""} ${cell.currentMonth ? "" : "outside-month"} ${cell.dateKey === dateKey(new Date()) ? "today-cell" : ""}" data-calendar-day="${cell.dateKey}">
+              <button type="button" class="day-add-button" aria-label="Add an item on ${cell.dateKey}">+</button>
               <b>${cell.day}</b>
               ${cell.items.map((item) => {
                 // Escalation only makes sense for chores/reminders, which
@@ -4899,7 +4903,7 @@ function renderCalendar() {
           `).join("")}</div>
         </section>
       </div>
-      <aside class="side-stack">
+      <div class="side-stack">
         <section class="card"><div class="card-label">Daily planner</div><h3>Upcoming schedule</h3>${upcomingScheduleItems().length ? upcomingScheduleItems().map((item) => calendarManageRow(item)).join("") : `<div class="empty-inline">Nothing scheduled in the next 7 days</div>`}</section>
         <section class="card">
           <div class="section-head"><div><span class="card-label">What to do</span><h3>Chore rotation</h3></div><div class="button-row"><button id="sideAddChoreButton" class="ghost" type="button">Add chore</button><button id="sideAddReminderButton" class="ghost" type="button">Add reminder</button></div></div>
@@ -4925,7 +4929,7 @@ function renderCalendar() {
             </div>`;
           }).join("") : `<div class="empty-inline">No birthdays or anniversaries added</div>`}
         </section>
-      </aside>
+      </div>
       <dialog id="reminderFromImageDialog" class="app-dialog">
         <form id="reminderFromImageForm">
           <div class="section-head">
@@ -5125,7 +5129,7 @@ function renderNotes() {
       : "No notes match this view.";
   return `
     <section class="notes-layout">
-      <aside class="notes-filter-panel">
+      <div class="notes-filter-panel" role="group" aria-label="Notes views and labels">
         <button class="${state.notes.activeView === "notes" ? "active" : ""}" data-notes-view="notes" type="button">Notes</button>
         <button class="${state.notes.activeView === "reminders" ? "active" : ""}" data-notes-view="reminders" type="button">Reminders</button>
         <div class="notes-filter-label">Labels</div>
@@ -5133,7 +5137,7 @@ function renderNotes() {
         <button id="editNoteLabelsButton" class="notes-edit-labels" type="button">Edit labels</button>
         <button class="${state.notes.activeView === "archive" ? "active" : ""}" data-notes-view="archive" type="button">Archive</button>
         <button class="${state.notes.activeView === "trash" ? "active" : ""}" data-notes-view="trash" type="button">Trash</button>
-      </aside>
+      </div>
       <div class="notes-workspace">
         <div class="notes-search">
           <span aria-hidden="true">⌕</span>
@@ -5308,7 +5312,7 @@ function renderNoteCard(note) {
     <span class="note-check-drag-handle" aria-hidden="true" data-tooltip="Drag to reorder">⠿</span>
     <input data-note-check="${note.id}:${item.id}" type="checkbox" aria-label="Complete ${escapeHtml(item.text)}" ${item.done ? "checked" : ""}>
     <div class="note-check-combobox">
-      <textarea class="note-check-text" data-note-check-text="${note.id}:${item.id}" placeholder="Checklist item" aria-label="Checklist item" aria-autocomplete="list" aria-expanded="false" autocomplete="off" rows="1">${escapeHtml(item.text)}</textarea>
+      <textarea class="note-check-text" data-note-check-text="${note.id}:${item.id}" placeholder="Checklist item" aria-label="Checklist item" aria-autocomplete="list" autocomplete="off" rows="1">${escapeHtml(item.text)}</textarea>
       <div class="note-item-suggestions" data-note-check-suggestions="${note.id}:${item.id}" role="listbox" hidden></div>
     </div>
     <button class="note-check-level" data-indent-note-item="${note.id}:${item.id}" type="button" aria-label="${item.parentId ? "Move checklist item to top level" : "Make checklist item a sub-item"}" data-tooltip="${item.parentId ? "Move to top level" : "Make sub-item"}">${item.parentId ? "←" : "→"}</button>
@@ -5332,7 +5336,7 @@ function renderNoteCard(note) {
     ${note.showChecklist ? open.map(checklistRow).join("") : ""}
     ${note.showChecklist ? `<form class="note-add-item-form" data-add-note-item="${note.id}">
       <div class="note-item-combobox">
-        <input name="item" data-note-item-input="${note.id}" placeholder="Add checklist item" aria-label="Add checklist item" aria-autocomplete="list" aria-expanded="false" autocomplete="off">
+        <input name="item" data-note-item-input="${note.id}" role="combobox" placeholder="Add checklist item" aria-label="Add checklist item" aria-autocomplete="list" aria-expanded="false" autocomplete="off">
         <div class="note-item-suggestions" data-note-item-suggestions="${note.id}" role="listbox" hidden></div>
       </div>
     </form>` : ""}
@@ -5440,6 +5444,7 @@ let recipeImportCaption = ""; // the post's caption, when the person pastes it (
 let recipeImportImages = []; // { name, mimeType, imageBase64 } - held in memory only, never saved
 let recipeImportBusy = false;
 let recipeImportError = "";
+let recipeImportCompareWithAi = false; // "Compare with the AI" when adding another video (off by default: the app's own matching is free and instant)
 let recipeImportAddAnother = false; // reading one more video of the recipe already in the draft (its differences are noted and the two are merged)
 let recipeImportTargetId = ""; // set when the draft is a saved recipe getting another video: Add/Update then updates that recipe instead of adding a new one
 let recipeImportDraft = null; // { name, ingredients[], steps[], tips[{text, important}], calories, protein, sourceUrl, sourceLabel, used[] }
@@ -5970,6 +5975,21 @@ function planCanvasItems(wanted) {
   });
 }
 
+// Plain text of what is due in the next 7 days, one block per child, ready to paste into a message or a family chat.
+function canvasWeekSummaryText() {
+  const today = dateKey(new Date());
+  const wanted = new Set(Array.from({ length: 7 }, (_, index) => planShiftDateKey(today, index)));
+  const items = planCanvasItems(wanted).sort((a, b) => a.date.localeCompare(b.date));
+  if (!items.length) return "";
+  const byChild = new Map();
+  items.forEach((item) => {
+    const child = String(item.label || "").replace(/^Canvas · /, "") || "School";
+    byChild.set(child, [...(byChild.get(child) || []), item]);
+  });
+  const dayText = (date) => new Date(`${date}T00:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  return [...byChild.entries()].map(([child, list]) => `${child} - due this week\n${list.map((item) => `- ${dayText(item.date)}: ${item.title}`).join("\n")}`).join("\n\n");
+}
+
 function renderPlanSchool() {
   const feeds = canvasFeedList();
   const announcements = canvasData.announcements || [];
@@ -5993,7 +6013,7 @@ function renderPlanSchool() {
     if (clean && !people.some((existing) => existing.toLowerCase() === clean.toLowerCase())) people.push(clean);
   });
   const choice = canvasChildChoice === "__new__" || people.includes(canvasChildChoice) ? canvasChildChoice : "";
-  return `<details class="card plan-school" id="planSchool" data-keep-open ${planSchoolOpen || !feeds.length ? "open" : ""}>
+  return `<details class="card plan-school" id="planSchool" data-keep-open ${planSchoolOpen ? "open" : ""}>
     <summary><span class="card-label">School</span><b>Canvas</b> <span class="muted">${escapeHtml(summary)}</span></summary>
     ${canvasData.configured === false ? `<p class="muted" role="status">Canvas links are not set up on this server yet.</p>` : ""}
     ${feeds.length ? `<ul class="canvas-feed-list">${feeds.map((feed) => {
@@ -6003,7 +6023,8 @@ function renderPlanSchool() {
         : (canvasLoading ? `<small class="muted">reading…</small>` : "");
       return `<li><div class="canvas-feed-main"><span>${escapeHtml(feed.child)} · ${feed.kind === "calendar" ? "assignments" : `${escapeHtml(feed.label)} announcements`}</span>${statusHtml}${feed.kind === "calendar" ? `<label class="canvas-auto"><input type="checkbox" data-canvas-auto="${escapeHtml(feed.id)}" ${canvasAutoOn(feed.id) ? "checked" : ""}> <span>Add new assignments to Plan automatically</span></label>` : ""}</div><button type="button" class="ghost" data-canvas-remove="${escapeHtml(feed.id)}" aria-label="Remove ${escapeHtml(feed.child)} ${escapeHtml(feed.label)} from Canvas">Remove</button></li>`;
     }).join("")}</ul>
-    <div class="button-row"><button type="button" class="ghost" id="canvasRefreshButton" ${canvasLoading ? "disabled" : ""}>↻ Refresh</button></div>` : ""}
+    <div class="button-row"><button type="button" class="ghost" id="canvasRefreshButton" ${canvasLoading ? "disabled" : ""}>↻ Refresh</button>${hasCalendarLink && dueSoon.length ? `<button type="button" class="ghost" id="canvasCopySummaryButton">Copy this week's summary</button>` : ""}</div>
+    <label class="canvas-auto canvas-digest"><input type="checkbox" id="canvasDigestBox" ${privateData?.plans?.canvasDigest ? "checked" : ""}> <span>Email me each morning what is due today and tomorrow, and new announcements (nothing is sent on a quiet day)</span></label>` : ""}
     ${(canvasData.errors || []).map((error) => `<p class="canvas-error" role="alert">${error.child ? `${escapeHtml(error.child)}${error.label && error.label !== error.child ? ` · ${escapeHtml(error.label)}` : ""}: ` : ""}${escapeHtml(error.message)}</p>`).join("")}
     ${readAt && feeds.length ? `<p class="muted canvas-status">Read from Canvas at ${escapeHtml(readAt)}; it is read again about every 20 minutes.</p>` : ""}
     ${hasCalendarLink ? `<h4>Due in the next two weeks</h4>${dueSoon.length ? `<ul class="canvas-due-list">${dueSoon.slice(0, 12).map((item) => `<li><span class="canvas-due-date">${escapeHtml(dueLabel(item.date))}</span><span class="canvas-due-title">${escapeHtml(item.title)}</span>${inPlan.has(planCalendarTaskKey(item)) ? `<small class="muted">In Plan ✓</small>` : `<button type="button" class="ghost" data-canvas-assignment-add="${escapeHtml(planCalendarTaskKey(item))}" aria-label="Add ${escapeHtml(item.title)} to Plan">Add</button>`}</li>`).join("")}</ul>${dueSoon.length > 12 ? `<p class="muted">${dueSoon.length - 12} more.</p>` : ""}` : (canvasLoading || !canvasData.loadedAt ? `<p class="muted">Reading Canvas…</p>` : `<p class="muted">Nothing due in the next two weeks in this calendar (Canvas shows assignments that have a due date).</p>`)}` : ""}
@@ -6087,6 +6108,7 @@ function renderDailyPlan() {
   // Connected Canvas links are read once in a while (the server keeps them 20 minutes); Plan redraws when they arrive.
   if (!planMembersRequested && !sharedCalendarMembers.length) { planMembersRequested = true; void loadCalendarMembers(false).then(() => { if (currentView === "plan") render(); }); }
   if (canvasFeedList().length && !canvasLoading && (!canvasData.loadedAt || Date.now() - canvasData.loadedAt > 15 * 60 * 1000)) setTimeout(() => { void loadCanvasItems(); }, 0);
+  if (planEditingDailyTaskId) planTab = "list"; // the edit form is on the list
   const planTodoRows = [...scheduled, ...unscheduled];
   const planToday = dateKey(new Date());
   const planUnfinished = planSelectedDate === planToday ? unfinishedEarlierTasks(privateData.plans.tasks, planToday) : [];
@@ -6099,33 +6121,37 @@ function renderDailyPlan() {
       <div class="work-grid">
         <div class="main-stack">
           <div class="plan-day-nav">
-            <button class="ghost" data-plan-day="prev-week" type="button" aria-label="Previous week">« Week</button>
             <button class="icon-button" data-plan-day="prev" type="button" aria-label="Previous day">‹</button>
             <strong>${dayLabel}</strong>
             <button class="icon-button" data-plan-day="next" type="button" aria-label="Next day">›</button>
-            <button class="ghost" data-plan-day="next-week" type="button" aria-label="Next week">Week »</button>
-            <button class="ghost" data-plan-day="today" type="button">Today</button>
+            ${planSelectedDate === planToday ? "" : `<button class="ghost" data-plan-day="today" type="button">Back to today</button>`}
           </div>
           ${renderPlanWeekStrip()}
+          <div class="plan-tabs" role="tablist" aria-label="Plan views">
+            <button type="button" role="tab" id="planTabList" class="plan-tab ${planTab === "list" ? "active" : ""}" aria-selected="${planTab === "list"}" data-plan-tab="list">List</button>
+            <button type="button" role="tab" id="planTabTimeline" class="plan-tab ${planTab === "timeline" ? "active" : ""}" aria-selected="${planTab === "timeline"}" data-plan-tab="timeline">Day timeline</button>
+          </div>
           ${renderPlanNextTaskBanner(scheduled)}
-          <section class="card plan-todo-card">
+          ${planTab === "list" ? `<section class="card plan-todo-card" role="tabpanel" aria-labelledby="planTabList">
             <div class="plan-todo-head"><div><span class="card-label">To do</span><h3>${dayLabel}</h3></div><span class="pill">${planTodoDone}/${planTodoRows.length} done</span></div>
             <form id="planTaskForm" class="plan-task-form plan-task-form-daily plan-quick-add">
               <input name="title" aria-label="Add a task for ${dayLabel}" placeholder="Add a task for ${dayLabel}…" value="${escapeHtml(editingTask?.title || "")}" required>
               <button type="submit">${editingTask ? "Save changes" : "Add"}</button>
               <details class="plan-more-options" ${editingTask ? "open" : ""}>
-                <summary>Time, length and repeat</summary>
+                <summary>Add a time, repeat or reminder</summary>
               <label>Start time (optional)<input name="startTime" type="text" inputmode="numeric" class="time24-input" placeholder="HH:MM" maxlength="5" value="${escapeHtml(editingTask?.startTime || "")}"></label>
               <label>Duration (min)<input name="durationMinutes" type="number" min="5" step="5" value="${formDuration}"></label>
               <label>End time<input name="endTimeDisplay" type="text" class="time24-input" value="${escapeHtml(formEndTime)}" readonly tabindex="-1"></label>
               <label>Repeat<select name="recurrence">${Object.entries(planRecurrenceLabels).map(([value, label]) => `<option value="${value}" ${editingTask && editingTask.recurrence === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+              <label>Remind me by email<select name="remind"><option value="">No reminder</option>${[[0, "When it starts"], [10, "10 minutes before"], [60, "1 hour before"], [1440, "The day before"]].map(([minutes, label]) => `<option value="${minutes}" ${editingTask && editingTask.remindMinutes === minutes ? "selected" : ""}>${label}</option>`).join("")}</select><small class="muted">Needs a start time.</small></label>
               </details>
               ${editingTask ? `<button class="ghost" id="cancelPlanTaskEditButton" type="button">Cancel</button>` : ""}
             </form>
             ${renderPlanFromCalendar()}
             ${planUnfinished.length ? `<div class="plan-rollover" role="status"><span><b>${planUnfinished.length} unfinished</b> from earlier days: ${escapeHtml(planUnfinished.slice(0, 3).map((task) => task.title).join(", "))}${planUnfinished.length > 3 ? "…" : ""}</span><button type="button" class="pill-button" data-plan-roll-over>Move to today</button></div>` : ""}
-            ${planTodoRows.length ? `<div class="plan-todo-list">${planTodoRows.map((task) => renderPlanTaskDaily(task)).join("")}</div>` : `<div class="plan-first-use"><p class="muted">Nothing planned for this day yet. Add a task above${planSuggest && (planSuggest.yesterday.length || planSuggest.note) ? ", or start from:" : "."}</p>${planSuggest && planSuggest.yesterday.length ? `<button type="button" class="ghost" data-plan-copy-yesterday>Repeat yesterday's ${planSuggest.yesterday.length} task${planSuggest.yesterday.length === 1 ? "" : "s"}</button>` : ""}${planSuggest && planSuggest.note ? `<button type="button" class="ghost" data-plan-from-note="${escapeHtml(planSuggest.note.id)}">Add the ${planSuggest.note.items.length} open item${planSuggest.note.items.length === 1 ? "" : "s"} from "${escapeHtml(planSuggest.note.title)}"</button>` : ""}</div>`}
-          </section>
+            ${planTodoRows.length ? renderPlanTaskGroups(planTodoRows) : `<div class="plan-first-use"><p class="muted">Nothing planned for this day yet. Add a task above${planSuggest && (planSuggest.yesterday.length || planSuggest.note) ? ", or start from:" : "."}</p>${planSuggest && planSuggest.yesterday.length ? `<button type="button" class="ghost" data-plan-copy-yesterday>Repeat yesterday's ${planSuggest.yesterday.length} task${planSuggest.yesterday.length === 1 ? "" : "s"}</button>` : ""}${planSuggest && planSuggest.note ? `<button type="button" class="ghost" data-plan-from-note="${escapeHtml(planSuggest.note.id)}">Add the ${planSuggest.note.items.length} open item${planSuggest.note.items.length === 1 ? "" : "s"} from "${escapeHtml(planSuggest.note.title)}"</button>` : ""}</div>`}
+          </section>` : ""}
+          ${planTab === "timeline" ? `<div role="tabpanel" aria-labelledby="planTabTimeline" class="plan-timeline-tab">
           <details class="card plan-log-panel" id="planLogPanel" data-keep-open ${editingLog || planLogOpen ? "open" : ""}>
             <summary><b>${editingLog ? "Edit what actually happened" : "Log what actually happened"}</b> <span class="muted">${logsToday.length ? `${logsToday.length} logged · ` : ""}${dayLabel}</span></summary>
             <form id="actualLogForm" class="plan-task-form plan-task-form-daily plan-actual-log-form">
@@ -6177,13 +6203,12 @@ function renderDailyPlan() {
               })()}
             </div>
           </div>
+          </div>` : ""}
         </div>
-        <aside class="side-stack">
+        <div class="side-stack">
           ${renderPlanDaySummary(daySummaryStats)}
-          ${renderPlanSchool()}
-          ${renderPlanRightRail(editingTask)}
-          ${renderPlanDaypartCard(scheduled)}
-        </aside>
+          ${planTab === "list" ? renderPlanSchool() : renderPlanDaypartCard(scheduled)}
+        </div>
       </div>
     </section>`;
 }
@@ -6208,13 +6233,13 @@ function renderPlanWeekStrip() {
     const openCount = dayTasks.filter((task) => !isDailyTaskDoneOnDate(task, key)).length;
     days.push({ key, weekday: date.toLocaleDateString("en-US", { weekday: "short" }), day: date.getDate(), isToday: key === today, isSelected: key === planSelectedDate, total: dayTasks.length, openCount });
   }
-  return `<div class="plan-week-strip">${days.map((day) => `
+  return `<div class="plan-week-wrap"><button class="icon-button" data-plan-day="prev-week" type="button" aria-label="Previous week">‹</button><div class="plan-week-strip">${days.map((day) => `
     <button type="button" class="plan-week-day ${day.isSelected ? "selected" : ""} ${day.isToday ? "today" : ""}" data-plan-select-day="${day.key}" aria-label="${day.weekday} ${day.day}${day.total ? `, ${day.openCount} open of ${day.total} task${day.total === 1 ? "" : "s"}` : ", nothing planned"}" aria-pressed="${day.isSelected}">
       <span class="plan-week-day-label">${day.weekday}</span>
       <span class="plan-week-day-number">${day.day}</span>
       <span class="plan-week-day-count ${day.total && !day.openCount ? "all-done" : ""}" aria-hidden="true">${day.total ? (day.openCount ? `${day.openCount}<span class="plan-week-day-count-text"> to do</span>` : `✓<span class="plan-week-day-count-text"> done</span>`) : ""}</span>
     </button>`).join("")}
-  </div>`;
+  </div><button class="icon-button" data-plan-day="next-week" type="button" aria-label="Next week">›</button></div>`;
 }
 
 // Only shown for today (a future/past day has no "now" to count down from)
@@ -6305,18 +6330,13 @@ function planDaySummaryStats(dailyTasks, scheduled, logsToday) {
 
 function renderPlanDaySummary(stats) {
   return `<section class="card plan-day-summary">
-    <div class="card-label">Today</div><h3>Day summary</h3>
-    <div class="goal-ring-row">
-      <div class="goal-ring" style="background:conic-gradient(var(--green) ${stats.completionPct}%, var(--soft-blue) ${stats.completionPct}% 100%)"><div class="goal-ring-inner"><span aria-hidden="true">✓</span></div></div>
-      <div class="goal-ring-stats">
-        <strong>${stats.done}/${stats.total} done</strong>
-        <small>${stats.completionPct}% of today's tasks</small>
-      </div>
-    </div>
+    <div class="card-label">${planSelectedDate === dateKey(new Date()) ? "Today" : "This day"}</div>
+    <h3>${stats.total ? `${stats.done} of ${stats.total} done` : "Nothing planned yet"}</h3>
+    <div class="plan-progress" role="progressbar" aria-label="Tasks done" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${stats.completionPct}"><span style="width:${stats.completionPct}%"></span></div>
     <div class="plan-day-summary-stats">
-      <div><span>Time scheduled</span><strong>${formatPlanDuration(stats.scheduledMinutes)}</strong></div>
+      <div><span>Time planned</span><strong>${formatPlanDuration(stats.scheduledMinutes)}</strong></div>
       <div><span>Longest free block</span><strong>${formatPlanDuration(stats.longestFree)}</strong></div>
-      <div><span>Entries logged</span><strong>${stats.entriesLogged}</strong></div>
+      ${stats.entriesLogged ? `<div><span>Logged</span><strong>${stats.entriesLogged}</strong></div>` : ""}
     </div>
   </section>`;
 }
@@ -6464,6 +6484,22 @@ function renderActualLogBlock(log, tasksById, layoutInfo) {
 // different completion tracking (isDailyTaskDoneOnDate's per-date map vs a
 // flat task.done) and only a legacy task keeps the goal-link select that
 // used to live in the old flat weekly/monthly list.
+// The list under the add bar: what is still to do (timed tasks in time order, then the ones with no time), and what is done folded below.
+function renderPlanTaskGroups(rows) {
+  const isDone = (task) => (task.bucket === "daily" ? isDailyTaskDoneOnDate(task, planSelectedDate) : Boolean(task.done));
+  const open = rows.filter((task) => !isDone(task));
+  const done = rows.filter(isDone);
+  const timed = open.filter((task) => task.startTime);
+  const untimed = open.filter((task) => !task.startTime);
+  return `<div class="plan-todo-list">
+    ${timed.length ? timed.map((task) => renderPlanTaskDaily(task)).join("") : ""}
+    ${untimed.length && timed.length ? `<h4 class="plan-group-title">Any time today</h4>` : ""}
+    ${untimed.map((task) => renderPlanTaskDaily(task)).join("")}
+    ${!open.length ? `<div class="plan-all-done" role="status">✓ Everything on the list is done.</div>` : ""}
+  </div>
+  ${done.length ? `<details class="plan-done-group" id="planDoneGroup" data-keep-open ${planDoneOpen ? "open" : ""}><summary>Done (${done.length})</summary><div class="plan-todo-list">${done.map((task) => renderPlanTaskDaily(task)).join("")}</div></details>` : ""}`;
+}
+
 function renderPlanTaskDaily(task) {
   const isDaily = task.bucket === "daily";
   const done = isDaily ? isDailyTaskDoneOnDate(task, planSelectedDate) : Boolean(task.done);
@@ -6471,32 +6507,37 @@ function renderPlanTaskDaily(task) {
   const { label: actualLabel } = isDaily ? describeLinkedActualLogs(task, linkedLogs) : { label: "" };
   const subtasks = task.subtasks || [];
   const subtaskDone = subtasks.filter((item) => item.done).length;
+  const showSubtasks = subtasks.length > 0 || planSubtasksOpen.has(task.id);
   const metaChips = [];
-  if (task.source?.kind === "calendar") metaChips.push(`from ${task.source.sourceKind === "bill" ? "Bills" : task.source.sourceKind === "meal" ? "Meals" : String(task.source.sourceKind).startsWith("canvas") ? "Canvas" : "Calendar"}${task.source.label ? ` · ${String(task.source.label).replace(/^Canvas · /, "")}` : ""}${task.source.syncDone ? " · synced" : ""}`);
   if (isDaily && task.startTime) metaChips.push(`${task.startTime}–${minutesToTime(timeToMinutes(task.startTime) + Number(task.durationMinutes || 30))}`);
   if (isDaily && task.recurrence && task.recurrence !== "none") metaChips.push(planRecurrenceLabels[task.recurrence]);
+  if (isDaily && Number.isFinite(task.remindMinutes) && task.startTime) metaChips.push(`🔔 ${task.remindMinutes === 0 ? "at start" : task.remindMinutes === 1440 ? "day before" : task.remindMinutes === 60 ? "1 hour before" : `${task.remindMinutes} min before`}`);
+  if (task.source?.kind === "calendar") metaChips.push(`from ${task.source.sourceKind === "bill" ? "Bills" : task.source.sourceKind === "meal" ? "Meals" : String(task.source.sourceKind).startsWith("canvas") ? "Canvas" : "Calendar"}${task.source.label ? ` · ${String(task.source.label).replace(/^Canvas · /, "")}` : ""}${task.source.syncDone ? " · synced" : ""}`);
   if (!isDaily) metaChips.push(`${planBucketLabels[task.bucket]} · ${formatPlanAnchorDate(task)}`);
   if (actualLabel) metaChips.push(actualLabel);
+  const sourceKind = String(task.source?.sourceKind || "");
   return `<div class="plan-task-row plan-task-row-daily ${done ? "done" : ""}" data-plan-task-id="${task.id}">
-    <span class="plan-task-icon" aria-hidden="true">${isDaily ? "📝" : "🗂️"}</span>
+    <input type="checkbox" class="plan-task-circle" data-plan-task-check="${task.id}" ${done ? "checked" : ""} aria-label="Complete ${escapeHtml(task.title)}">
     <div class="plan-task-copy">
       <input class="plan-task-title" data-plan-task-title="${task.id}" value="${escapeHtml(task.title)}" aria-label="Task title">
       <div class="plan-task-meta">
         ${metaChips.length ? `<small>${escapeHtml(metaChips.join(" · "))}</small>` : ""}
-        ${subtasks.length ? `<span class="pill">${subtaskDone}/${subtasks.length}</span>` : ""}
+        ${subtasks.length ? `<span class="pill">${subtaskDone}/${subtasks.length} steps</span>` : ""}
         ${task.goalName ? `<span class="pill">🎯 ${escapeHtml(task.goalName)}</span>` : ""}
+        ${isDaily && !showSubtasks ? `<button type="button" class="plan-link-button" data-plan-subtasks-toggle="${task.id}">+ Steps</button>` : ""}
       </div>
     </div>
-    ${!isDaily ? `<select class="plan-task-goal-select" data-plan-task-goal="${task.id}" aria-label="Link ${escapeHtml(task.title)} to a goal">
-      <option value="">No goal</option>
-      ${state.goals.sinkingFunds.map((fund) => `<option value="${escapeHtml(fund.name)}" ${task.goalName === fund.name ? "selected" : ""}>${escapeHtml(fund.name)}</option>`).join("")}
-    </select>` : ""}
-    ${String(task.source?.sourceKind || "").startsWith("canvas") ? (task.source.url ? `<a class="icon-button" href="${escapeHtml(task.source.url)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${escapeHtml(task.title)} in Canvas" title="Open in Canvas">🎓</a>` : "") : ""}
-    ${task.source?.kind === "calendar" && !String(task.source.sourceKind || "").startsWith("canvas") ? `<button class="icon-button" data-plan-open-source="${escapeHtml(task.source.sourceKind)}:${escapeHtml(task.source.sourceId)}" type="button" aria-label="Open ${escapeHtml(task.title)} in ${task.source.sourceKind === "bill" ? "Bills" : task.source.sourceKind === "meal" ? "Meals" : "Calendar"}" title="Open the original">📅</button>` : ""}
-    ${isDaily ? `<button class="icon-button" data-schedule-plan-task="${task.id}" type="button" aria-label="Schedule ${escapeHtml(task.title)}" title="Give this a start time">🕐</button>` : ""}
-    <input type="checkbox" class="plan-task-circle" data-plan-task-check="${task.id}" ${done ? "checked" : ""} aria-label="Complete ${escapeHtml(task.title)}">
-    <button class="icon-button danger-button" data-delete-plan-task="${task.id}" type="button" aria-label="Delete task">×</button>
-  </div>${renderSubtasks(task)}`;
+    <div class="plan-task-actions">
+      ${!isDaily ? `<select class="plan-task-goal-select" data-plan-task-goal="${task.id}" aria-label="Link ${escapeHtml(task.title)} to a goal">
+        <option value="">No goal</option>
+        ${state.goals.sinkingFunds.map((fund) => `<option value="${escapeHtml(fund.name)}" ${task.goalName === fund.name ? "selected" : ""}>${escapeHtml(fund.name)}</option>`).join("")}
+      </select>` : ""}
+      ${sourceKind.startsWith("canvas") ? (task.source.url ? `<a class="icon-button" href="${escapeHtml(task.source.url)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${escapeHtml(task.title)} in Canvas" title="Open in Canvas">🎓</a>` : "") : ""}
+      ${task.source?.kind === "calendar" && !sourceKind.startsWith("canvas") ? `<button class="icon-button" data-plan-open-source="${escapeHtml(task.source.sourceKind)}:${escapeHtml(task.source.sourceId)}" type="button" aria-label="Open ${escapeHtml(task.title)} in ${sourceKind === "bill" ? "Bills" : sourceKind === "meal" ? "Meals" : "Calendar"}" title="Open the original">📅</button>` : ""}
+      ${isDaily ? `<button class="icon-button plan-edit-button" data-schedule-plan-task="${task.id}" type="button" aria-label="${task.startTime ? "Change the time of" : "Give a time to"} ${escapeHtml(task.title)}" title="${task.startTime ? "Change time, repeat or reminder" : "Give this a time"}">${task.startTime ? "✎" : "🕐"}</button>` : ""}
+      <button class="icon-button plan-delete-button" data-delete-plan-task="${task.id}" type="button" aria-label="Delete ${escapeHtml(task.title)}" title="Delete">×</button>
+    </div>
+  </div>${showSubtasks ? renderSubtasks(task) : ""}`;
 }
 
 function renderSubtasks(task) {
@@ -8460,14 +8501,14 @@ function renderMeals() {
             ${dayGrid}
           </section>
         </div>
-        <aside class="side-stack">
+        <div class="side-stack">
           <section class="card"><div class="card-label">Nutrition</div><h3>Calories and protein goals</h3>${weekPlans.length
             ? `${progressNumberBlock("Daily calories", nutrition.calories, state.meals.nutritionGoals.calories, "kcal")}${progressNumberBlock("Daily protein", nutrition.protein, state.meals.nutritionGoals.protein, "g")}`
             : `<div class="empty-inline">Nothing planned to measure yet.</div>`}</section>
           <section class="card"><div class="card-label">Smart grocery list</div><h3>Auto-built from meals</h3>${groceryGroups.length
             ? groceryGroups.map((group) => `<div class="grocery-aisle-group"><h4>${group.aisle}</h4>${group.items.slice(0, 8).map((item) => compactRow(escapeHtml(item.ingredient), "from meal plan", item.count > 1 ? `×${item.count}` : "")).join("")}</div>`).join("")
             : `<div class="empty-inline">Plan a meal to build your grocery list.</div>`}</section>
-        </aside>
+        </div>
       </div>
     </section>`;
 }
@@ -8544,7 +8585,7 @@ function renderRecipeVersionsHtml(draft) {
   return `<section class="recipe-versions recipe-field-wide">
     <h4>${Math.max(1, Number(draft.versionCount || sources.length || 1))} video${Number(draft.versionCount || sources.length || 1) === 1 ? "" : "s"} in this recipe</h4>
     ${sources.length ? `<ul class="recipe-version-sources">${sources.map((source, index) => `<li><a href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">Video ${index + 1}: ${escapeHtml(recipeSourceLabel(source.url))}</a></li>`).join("")}</ul>` : ""}
-    ${differences.length ? `<h4>What differs between the videos</h4>${differences.map((entry) => `<div class="recipe-difference"><strong>${escapeHtml(entry.source)}</strong><ul>${(entry.notes || []).map((note) => `<li>${escapeHtml(note)}</li>`).join("")}</ul></div>`).join("")}` : ""}
+    ${differences.length ? `<h4>What differs between the videos</h4>${differences.map((entry) => `<div class="recipe-difference"><strong>${escapeHtml(entry.source)}${entry.ai ? ` <small class="muted">compared with AI</small>` : ""}</strong><ul>${(entry.notes || []).map((note) => `<li>${escapeHtml(note)}</li>`).join("")}</ul></div>`).join("")}` : ""}
   </section>`;
 }
 
@@ -8575,6 +8616,7 @@ function renderRecipeImportPanel() {
     </form>` : `
     <p class="muted">Paste the link of a recipe video or post from YouTube, Instagram, Facebook, TikTok or another social site (use the app's Share, then Copy link). The AI reads the caption posted with it, and for YouTube it also watches the video. For Instagram, Facebook or TikTok, save or screen-record the video on your phone and add it with "Add a video file": the AI then watches it too. Those apps often hide their captions from other apps: if it asks, paste the caption text below. You can also add screenshots of the ingredient list. Spoken quantities can be missed, so check the draft.</p>
     <div class="recipe-form-actions"><button type="button" class="ghost" id="recipeImportPasteButton" title="Fill in the link you just copied from Instagram, TikTok, Facebook or YouTube">📋 Paste copied link</button></div>
+    ${adding ? `<label class="ai-import-toggle recipe-compare-ai"><input type="checkbox" id="recipeCompareAi" ${recipeImportCompareWithAi ? "checked" : ""}> <span>Compare with the AI <small class="muted">(a little slower; it understands the same thing written differently, such as "red chilli powder" and "chilli powder")</small></span></label>` : ""}
     <label>Video or post link<input type="url" id="recipeImportUrl" value="${escapeHtml(recipeImportUrl)}" placeholder="https://www.instagram.com/reel/… or youtu.be/… or fb.watch/…" autocomplete="off"></label>
     <label>Caption or description (optional)<textarea id="recipeImportCaption" rows="4" placeholder="Paste the post's caption here if it lists the ingredients or steps">${escapeHtml(recipeImportCaption)}</textarea></label>
     <div class="recipe-import-photos">
@@ -9934,14 +9976,14 @@ function renderSharing() {
           </div>
         </section>
       </div>
-      <aside class="side-stack">
+      <div class="side-stack">
         <section class="card">
           <div class="card-label">Shared access</div>
           <h3>Included areas</h3>
           ${sharedScopes.map((scope) => compactRow(scope, "Shared with household members", "On")).join("")}
         </section>
         <section class="card"><div class="card-label">Shared activity</div><h3>Household changes</h3>${state.household.activity.map((item) => compactRow(item, "May 21", "Log")).join("")}</section>
-      </aside>
+      </div>
     </section>`;
 }
 
@@ -10198,9 +10240,9 @@ function renderReports() {
           ` : ""}
         </section>` : ""}
       </div>
-      <aside class="side-stack">
+      <div class="side-stack">
         <section class="card"><div class="card-label">Budget health</div><h3>Snapshot</h3><div class="snapshot-grid"><span>Planned <b>${money.format(plannedTotal())}</b></span><span>Spent <b>${money.format(spentTotal())}</b></span><span>Cash left <b>${money.format(remainingTotal())}</b></span><span>Net worth <b>${money.format(currentNetWorth)}</b></span></div>${categories.slice(0, 3).map((category) => compactRow(`${category.name} - ${money.format(category.value)}`, "", "")).join("")}</section>
-      </aside>
+      </div>
     </section>`;
 }
 
@@ -12464,7 +12506,7 @@ function bindViewEvents() {
         .filter((text) => text.toLowerCase() !== input.value.trim().toLowerCase());
       suggestions.innerHTML = matches.map((text) => `<button type="button" role="option" data-note-check-suggestion="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join("");
       suggestions.hidden = matches.length === 0;
-      input.setAttribute("aria-expanded", String(matches.length > 0));
+      if (input.tagName === "INPUT") input.setAttribute("aria-expanded", String(matches.length > 0));
       suggestions.querySelectorAll("[data-note-check-suggestion]").forEach((button) => {
         button.addEventListener("click", () => {
           const selectedText = button.dataset.noteCheckSuggestion;
@@ -12494,7 +12536,7 @@ function bindViewEvents() {
       if (event.key !== "Escape") return;
       const suggestions = document.querySelector(`[data-note-check-suggestions="${input.dataset.noteCheckText}"]`);
       suggestions.hidden = true;
-      input.setAttribute("aria-expanded", "false");
+      if (input.tagName === "INPUT") input.setAttribute("aria-expanded", "false");
     });
   });
 
@@ -12645,7 +12687,7 @@ function bindViewEvents() {
         return `<button type="button" role="option" data-note-item-suggestion="${escapeHtml(text)}"><span>${escapeHtml(text)}</span><small>${status}</small></button>`;
       }).join("");
       suggestions.hidden = matches.length === 0;
-      input.setAttribute("aria-expanded", String(matches.length > 0));
+      if (input.tagName === "INPUT") input.setAttribute("aria-expanded", String(matches.length > 0));
       suggestions.querySelectorAll("[data-note-item-suggestion]").forEach((button) => {
         button.addEventListener("click", () => {
           const note = state.notes.entries.find((item) => item.id === input.dataset.noteItemInput);
@@ -12664,7 +12706,7 @@ function bindViewEvents() {
       }
       if (event.key === "Escape") {
         suggestions.hidden = true;
-        input.setAttribute("aria-expanded", "false");
+        if (input.tagName === "INPUT") input.setAttribute("aria-expanded", "false");
       }
     });
   });
@@ -13242,6 +13284,13 @@ function bindViewEvents() {
     const open = (note?.checklist || []).filter((entry) => !entry.done && String(entry.text || "").trim());
     addPlanTasksForToday(open.map((entry) => ({ title: entry.text.trim() })));
   });
+  document.querySelectorAll("[data-plan-tab]").forEach((button) => button.addEventListener("click", () => { planTab = button.dataset.planTab; planEditingDailyTaskId = null; render(); }));
+  document.querySelectorAll("[data-plan-subtasks-toggle]").forEach((button) => button.addEventListener("click", () => {
+    planSubtasksOpen.add(button.dataset.planSubtasksToggle);
+    render();
+    document.querySelector(`[data-add-plan-subtask="${button.dataset.planSubtasksToggle}"] input`)?.focus();
+  }));
+  $("#planDoneGroup")?.addEventListener("toggle", (event) => { planDoneOpen = event.currentTarget.open; });
   $("#planSchool")?.addEventListener("toggle", (event) => { planSchoolOpen = event.currentTarget.open; if (planSchoolOpen && newCanvasAnnouncements().length) { markCanvasAnnouncementsSeen(); renderNotificationBell(); } });
   document.querySelectorAll("[data-canvas-auto]").forEach((box) => box.addEventListener("change", () => {
     privateData.plans.canvasAuto = { ...(privateData.plans.canvasAuto || {}), [box.dataset.canvasAuto]: box.checked };
@@ -13297,6 +13346,16 @@ function bindViewEvents() {
     const item = planCanvasItems(wanted).find((candidate) => planCalendarTaskKey(candidate) === button.dataset.canvasAssignmentAdd);
     if (item) addCalendarItemsToPlan([item]);
   }));
+  $("#canvasDigestBox")?.addEventListener("change", (event) => {
+    privateData.plans.canvasDigest = event.target.checked;
+    autosavePlans();
+    showToast(event.target.checked ? "You'll get a short school email each morning when something is due or new." : "The morning school email is off.", { type: "info" });
+  });
+  $("#canvasCopySummaryButton")?.addEventListener("click", async () => {
+    const text = canvasWeekSummaryText();
+    if (!text) { showToast("Nothing is due in the next 7 days.", { type: "info" }); return; }
+    try { await navigator.clipboard.writeText(text); showToast("This week's school summary is copied.", { type: "info" }); } catch (_error) { showToast("Could not copy it. Try again, or allow clipboard access.", { type: "error" }); }
+  });
   $("#canvasRefreshButton")?.addEventListener("click", () => { canvasData.loadedAt = 0; void loadCanvasItems(true); render(); });
   document.querySelectorAll("[data-canvas-announcement-to-plan]").forEach((button) => button.addEventListener("click", () => {
     const item = (canvasData.announcements || [])[Number(button.dataset.canvasAnnouncementToPlan)];
@@ -13442,6 +13501,7 @@ function bindViewEvents() {
         task.startTime = data.startTime || "";
         task.durationMinutes = Math.max(5, Number(data.durationMinutes || 30));
         task.recurrence = data.recurrence || "none";
+        if (data.remind === "" || data.remind === undefined) delete task.remindMinutes; else task.remindMinutes = Number(data.remind);
       }
       planEditingDailyTaskId = null;
       autosavePlans();
@@ -13459,7 +13519,8 @@ function bindViewEvents() {
       startTime: data.startTime || "",
       durationMinutes: Math.max(5, Number(data.durationMinutes || 30)),
       recurrence: data.recurrence || "none",
-      completedDates: []
+      completedDates: [],
+      ...(data.remind !== "" && data.remind !== undefined ? { remindMinutes: Number(data.remind) } : {})
     });
     autosavePlans();
     render();
@@ -15716,7 +15777,16 @@ function bindViewEvents() {
       if (recipeImportDraft) {
         // One more video of the same recipe: merge it in and write down what differs, rather than replacing what was read before.
         syncRecipeImportDraft();
-        recipeImportDraft = mergeRecipeDrafts(recipeImportDraft, read);
+        const before = recipeImportDraft;
+        recipeImportDraft = mergeRecipeDrafts(before, read);
+        if (recipeImportCompareWithAi) {
+          try {
+            const compared = await api("/api/recipes/compare", { method: "POST", body: JSON.stringify({ base: before, incoming: read }) });
+            recipeImportDraft = mergeRecipeDraftsWithAi(before, read, compared);
+          } catch (error) {
+            showToast(`${error.message || "The AI comparison failed."} The standard comparison was used instead.`, { type: "info" });
+          }
+        }
       } else {
         recipeImportDraft = { ...read, sources: read.sourceUrl ? [{ url: read.sourceUrl, label: read.sourceLabel }] : [], differences: [], versionCount: 1 };
       }
@@ -15738,6 +15808,7 @@ function bindViewEvents() {
     render();
     $("#recipeImportUrl")?.focus();
   });
+  $("#recipeCompareAi")?.addEventListener("change", (event) => { recipeImportCompareWithAi = event.currentTarget.checked; });
   $("#recipeImportAnotherCancelButton")?.addEventListener("click", () => { recipeImportAddAnother = false; recipeImportError = ""; render(); });
   document.querySelectorAll("[data-recipe-add-video]").forEach((button) => button.addEventListener("click", () => {
     const recipe = recipeById(button.dataset.recipeAddVideo);
@@ -17264,9 +17335,7 @@ function bindViewEvents() {
       $("#calendarQuickAdd [name='title']")?.focus();
     };
     cell.addEventListener("click", applyDay);
-    cell.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); applyDay(event); }
-    });
+    // Keyboard and screen-reader users reach the day through its own "+" button (a cell holding buttons cannot itself be a button).
   });
 
   $("#calendarAddPanel")?.addEventListener("toggle", (event) => { calendarFormOpen = event.currentTarget.open; });

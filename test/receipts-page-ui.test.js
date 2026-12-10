@@ -11,7 +11,7 @@ const schema = read("server/schema.sql");
 
 test("every ledger row has a receipt button, highlighted when a receipt is attached, and the pop-up lives on the Transactions page", () => {
   assert.match(app, /<button class="icon-button \$\{\(transaction\.receiptIds \|\| \[\]\)\.length \? "has-receipt" : ""\}" data-receipt-ledger="\$\{index\}"/);
-  assert.match(app, /<\/aside>\s*\$\{receiptDialogHtml\(\)\}\s*<\/section>`;/, "drawn at the end of the Transactions page");
+  assert.match(app, /<\/(?:aside|div)>\s*\$\{receiptDialogHtml\(\)\}\s*<\/section>`;/, "drawn at the end of the Transactions page");
   assert.match(app, /bindPartnersEvents\(\);\s*bindReceiptEvents\(\);/);
   assert.match(css, /\.icon-button\.has-receipt \{/);
 });

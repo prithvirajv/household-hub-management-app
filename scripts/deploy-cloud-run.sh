@@ -336,6 +336,22 @@ upsert_linked_sync_job "${LINKED_SYNC_RETRY_JOB:-familyloop-linked-sync-retry}" 
 # under 20 hours old, otherwise it syncs from that link's last successful sync, so nothing between the two is missed.
 upsert_linked_sync_job "${LINKED_SYNC_CATCHUP_JOB:-familyloop-linked-sync-catchup}" "${LINKED_SYNC_CATCHUP_SCHEDULE:-30 14 * * *}" '{"retry":true,"maxAgeHours":20}'
 
+# The morning school email (Plan, School): the app sends one only to people who turned it on, only when something is due or new.
+SCHOOL_DIGEST_URI="${APP_BASE_URL:-${SERVICE_URL}}/api/internal/school/digest"
+if gcloud scheduler jobs describe "${SCHOOL_DIGEST_JOB:-familyloop-school-digest}" --project "${PROJECT_ID}" --location "${REGION}" >/dev/null 2>&1; then
+  school_verb="update"; school_headers="--update-headers"
+else
+  school_verb="create"; school_headers="--headers"
+fi
+if ! gcloud scheduler jobs "${school_verb}" http "${SCHOOL_DIGEST_JOB:-familyloop-school-digest}" \
+  --project "${PROJECT_ID}" --location "${REGION}" \
+  --schedule "${SCHOOL_DIGEST_SCHEDULE:-30 6 * * 1-5}" --time-zone "${LINKED_SYNC_TIME_ZONE}" \
+  --uri "${SCHOOL_DIGEST_URI}" --http-method POST \
+  "${school_headers}" "Authorization=Bearer ${NOTIFICATION_SECRET},Content-Type=application/json" \
+  --message-body "{}" --attempt-deadline 300s --max-retry-attempts 1 >/dev/null 2>&1; then
+  echo "Warning: could not ${school_verb} the Cloud Scheduler job for the school email; it will not be sent." >&2
+fi
+
 echo "Cloud Run URL: ${SERVICE_URL}"
 if [[ "${USE_CLOUD_SQL}" == "true" ]]; then
   echo "Cloud SQL instance: ${CONNECTION_NAME}"
