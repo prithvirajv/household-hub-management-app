@@ -339,6 +339,7 @@ let pendingBanksOpen = false;
 let cleanupPanelOpen = false;
 let manageSubcategoriesOpen = false;
 let planLogOpen = false;
+let planCalendarOpen = false;
 const paycheckMoreOpen = new Set();
 const iousOpenPanels = new Set();
 let wealthDocsExpandedKey = null;
@@ -5753,6 +5754,54 @@ function renderPlanHead() {
   return `<p class="private-note">Private to you — never shared with other household members.</p>`;
 }
 
+// What the household calendar has on `fromDate` and the next `days - 1` days, as Plan items (YYYY-MM-DD dates), for the signed-in person: not
+// done yet, and theirs (or nobody's in particular). Reads the calendar for each month the range touches, then puts the Budget month back.
+function planCalendarItems(fromDate, days = 7) {
+  const viewerKey = sessionUser?.email || "";
+  const wanted = new Set(Array.from({ length: days }, (_, index) => planShiftDateKey(fromDate, index)));
+  const months = [...new Set([...wanted].map((day) => day.slice(0, 7)))];
+  const found = [];
+  try {
+    months.forEach((month) => {
+      scheduleMonthOverride = month;
+      const year = Number(month.slice(0, 4));
+      scheduleItems().forEach((item) => {
+        const date = `${month}-${item.date.slice(3)}`;
+        if (!wanted.has(date) || !isRelevantToViewer(item.assignees, viewerKey)) return;
+        const event = item.sourceKind === "event" ? state.calendar.events.find((candidate) => candidate.id === item.sourceId) : null;
+        const chore = item.sourceKind === "chore" ? state.calendar.chores.find((candidate) => candidate.id === item.sourceId) : null;
+        if (item.sourceKind === "chore" && !(chore && isChoreOccurrencePendingFor(chore, date, viewerKey))) return;
+        if (item.sourceKind === "event" && ANNUAL_EVENT_TYPES.includes(item.type) && !(event && isAnnualEventYearPendingFor(event, year, viewerKey))) return;
+        if (item.sourceKind === "event" && item.type === "reminder" && !(event && isReminderPendingFor(event, viewerKey))) return;
+        const startTime = event?.dateTime ? String(event.dateTime).slice(11, 16) : "";
+        found.push({ sourceKind: item.sourceKind, sourceId: item.sourceId, date, title: item.title, label: item.label || item.type || "Calendar", startTime: /^\d\d:\d\d$/.test(startTime) ? startTime : "" });
+      });
+    });
+  } finally {
+    scheduleMonthOverride = "";
+  }
+  return found.sort((a, b) => a.date.localeCompare(b.date) || (a.startTime || "99").localeCompare(b.startTime || "99"));
+}
+
+function renderPlanFromCalendar() {
+  const open = planCalendarOpen;
+  const items = planCalendarItemsNotAdded(planCalendarItems(planSelectedDate, 7), privateData.plans.tasks);
+  const byDay = new Map();
+  items.forEach((item) => byDay.set(item.date, [...(byDay.get(item.date) || []), item]));
+  const dayName = (key) => new Date(`${key}T00:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  return `<details class="plan-from-calendar" id="planFromCalendar" data-keep-open ${open ? "open" : ""}>
+    <summary>+ From Calendar <span class="muted">${items.length ? `${items.length} item${items.length === 1 ? "" : "s"} in the next 7 days` : "nothing new in the next 7 days"}</span></summary>
+    ${items.length ? [...byDay.entries()].map(([day, list]) => `<div class="plan-from-calendar-day">
+      <div class="plan-from-calendar-head"><b>${escapeHtml(dayName(day))}</b><button type="button" class="pill-button" data-plan-add-calendar-day="${day}">Add all ${list.length}</button></div>
+      ${list.map((item) => `<div class="plan-from-calendar-row">
+        <span class="pill">${escapeHtml(item.label)}</span>
+        <span class="plan-from-calendar-title">${escapeHtml(item.title)}${item.startTime ? ` <small class="muted">${item.startTime}</small>` : ""}</span>
+        <button type="button" class="ghost" data-plan-add-calendar="${escapeHtml(planCalendarTaskKey(item))}" aria-label="Add ${escapeHtml(item.title)} to Plan">Add</button>
+      </div>`).join("")}
+    </div>`).join("") : `<p class="muted">Chores, birthdays, anniversaries and reminders from the household Calendar appear here for the selected day and the six after it. Items you have finished or that belong to someone else are left out.</p>`}
+  </details>`;
+}
+
 function renderDailyPlan() {
   const dailyTasks = privateData.plans.tasks
     .filter((task) => task.bucket === "daily" && dailyTaskOccursOnDate(task, planSelectedDate))
@@ -5821,6 +5870,7 @@ function renderDailyPlan() {
               </details>
               ${editingTask ? `<button class="ghost" id="cancelPlanTaskEditButton" type="button">Cancel</button>` : ""}
             </form>
+            ${renderPlanFromCalendar()}
             ${planUnfinished.length ? `<div class="plan-rollover" role="status"><span><b>${planUnfinished.length} unfinished</b> from earlier days: ${escapeHtml(planUnfinished.slice(0, 3).map((task) => task.title).join(", "))}${planUnfinished.length > 3 ? "…" : ""}</span><button type="button" class="pill-button" data-plan-roll-over>Move to today</button></div>` : ""}
             ${planTodoRows.length ? `<div class="plan-todo-list">${planTodoRows.map((task) => renderPlanTaskDaily(task)).join("")}</div>` : `<div class="plan-first-use"><p class="muted">Nothing planned for this day yet. Add a task above${planSuggest && (planSuggest.yesterday.length || planSuggest.note) ? ", or start from:" : "."}</p>${planSuggest && planSuggest.yesterday.length ? `<button type="button" class="ghost" data-plan-copy-yesterday>Repeat yesterday's ${planSuggest.yesterday.length} task${planSuggest.yesterday.length === 1 ? "" : "s"}</button>` : ""}${planSuggest && planSuggest.note ? `<button type="button" class="ghost" data-plan-from-note="${escapeHtml(planSuggest.note.id)}">Add the ${planSuggest.note.items.length} open item${planSuggest.note.items.length === 1 ? "" : "s"} from "${escapeHtml(planSuggest.note.title)}"</button>` : ""}</div>`}
           </section>
@@ -6168,6 +6218,7 @@ function renderPlanTaskDaily(task) {
   const subtasks = task.subtasks || [];
   const subtaskDone = subtasks.filter((item) => item.done).length;
   const metaChips = [];
+  if (task.source?.kind === "calendar") metaChips.push(`from Calendar${task.source.label ? ` · ${task.source.label}` : ""}`);
   if (isDaily && task.startTime) metaChips.push(`${task.startTime}–${minutesToTime(timeToMinutes(task.startTime) + Number(task.durationMinutes || 30))}`);
   if (isDaily && task.recurrence && task.recurrence !== "none") metaChips.push(planRecurrenceLabels[task.recurrence]);
   if (!isDaily) metaChips.push(`${planBucketLabels[task.bucket]} · ${formatPlanAnchorDate(task)}`);
@@ -6186,6 +6237,7 @@ function renderPlanTaskDaily(task) {
       <option value="">No goal</option>
       ${state.goals.sinkingFunds.map((fund) => `<option value="${escapeHtml(fund.name)}" ${task.goalName === fund.name ? "selected" : ""}>${escapeHtml(fund.name)}</option>`).join("")}
     </select>` : ""}
+    ${task.source?.kind === "calendar" ? `<button class="icon-button" data-plan-open-source="${escapeHtml(task.source.sourceKind)}:${escapeHtml(task.source.sourceId)}" type="button" aria-label="Open ${escapeHtml(task.title)} in Calendar" title="Open in Calendar">📅</button>` : ""}
     ${isDaily ? `<button class="icon-button" data-schedule-plan-task="${task.id}" type="button" aria-label="Schedule ${escapeHtml(task.title)}" title="Give this a start time">🕐</button>` : ""}
     <input type="checkbox" class="plan-task-circle" data-plan-task-check="${task.id}" ${done ? "checked" : ""} aria-label="Complete ${escapeHtml(task.title)}">
     <button class="icon-button danger-button" data-delete-plan-task="${task.id}" type="button" aria-label="Delete task">×</button>
@@ -10476,11 +10528,15 @@ function dueDateRows() {
   return { due, paid };
 }
 
+// The month the schedule is computed for: the Budget's month, unless Plan is looking at calendar items from another month (planCalendarItems).
+let scheduleMonthOverride = "";
+function scheduleMonth() { return scheduleMonthOverride || state.budget.month; }
+
 function scheduleItems() {
   ensureAnnualEventRecurrenceData();
   ensureChoreRecurrenceData();
   ensureAssigneesData();
-  const selectedMonth = state.budget.month;
+  const selectedMonth = scheduleMonth();
   const oneTimeEvents = state.calendar.events
     .filter((event) => !ANNUAL_EVENT_TYPES.includes(event.type) && event.date?.startsWith(selectedMonth) && !isReminderComplete(event))
     .map((event) => ({ title: event.title, date: event.date.slice(5), displayDate: `${event.date.slice(5)}${event.dateTime ? ` · ${formatReminderTime(event.dateTime)}` : ""}`, type: event.type, sourceKind: "event", sourceId: event.id, assignees: event.assignees || [], recurring: Boolean(event.recurrence && event.recurrence !== "once") }));
@@ -10775,7 +10831,7 @@ function choreOccurrencesForMonth(chore) {
   ensureChoreRecurrenceData();
   const start = new Date(`${chore.startDate}T00:00:00`);
   if (Number.isNaN(start.getTime())) return [];
-  const [year, month] = state.budget.month.split("-").map(Number);
+  const [year, month] = scheduleMonth().split("-").map(Number);
   const monthStart = new Date(year, month - 1, 1);
   let monthEnd = new Date(year, month, 0);
   // Clamp the search window to the chore's end date, if any, so no
@@ -10786,7 +10842,7 @@ function choreOccurrencesForMonth(chore) {
 
   if (chore.recurrence === "once") {
     const key = dateKey(start);
-    return key.startsWith(state.budget.month) ? [{ date: key }] : [];
+    return key.startsWith(scheduleMonth()) ? [{ date: key }] : [];
   }
 
   const monthStep = CHORE_MONTH_STEP_BY_RECURRENCE[chore.recurrence];
@@ -11058,12 +11114,12 @@ function annualEventOccurrencesForMonth() {
 // the advance "remind before" setting only controls when the notification
 // email fires, it doesn't add a second calendar/schedule entry.
 function annualEventScheduleItems() {
-  const selectedYear = Number(state.budget.month.slice(0, 4));
+  const selectedYear = Number(scheduleMonth().slice(0, 4));
   return state.calendar.events
     .filter((event) => ANNUAL_EVENT_TYPES.includes(event.type))
     .flatMap((event) => {
       const occursOn = annualEventDate(event, selectedYear);
-      if (!dateKey(occursOn).startsWith(state.budget.month)) return [];
+      if (!dateKey(occursOn).startsWith(scheduleMonth())) return [];
       const title = annualEventDisplayTitle(event);
       const label = annualEventLabels[event.type] || "Annual event";
       return [{ title, date: dateKey(occursOn).slice(5), type: event.type, label, eventType: event.type, sourceKind: "event", sourceId: event.id, assignees: event.assignees || [] }];
@@ -12875,6 +12931,26 @@ function bindViewEvents() {
     const note = (state.notes?.entries || []).find((item) => item.id === event.currentTarget.dataset.planFromNote);
     const open = (note?.checklist || []).filter((entry) => !entry.done && String(entry.text || "").trim());
     addPlanTasksForToday(open.map((entry) => ({ title: entry.text.trim() })));
+  });
+  $("#planFromCalendar")?.addEventListener("toggle", (event) => { planCalendarOpen = event.currentTarget.open; });
+  const addCalendarItemsToPlan = (wanted) => {
+    if (!wanted.length) return;
+    const nowIso = new Date().toISOString();
+    const added = wanted.map((item) => planTaskFromCalendarItem(item, uniqueId("plan"), nowIso));
+    privateData.plans.tasks.push(...added);
+    autosavePlans();
+    render();
+    const ids = new Set(added.map((task) => task.id));
+    offerUndo(`Added ${added.length} item${added.length === 1 ? "" : "s"} from Calendar to Plan.`, () => { privateData.plans.tasks = privateData.plans.tasks.filter((task) => !ids.has(task.id)); }, autosavePlans);
+  };
+  document.querySelectorAll("[data-plan-add-calendar]").forEach((button) => {
+    button.addEventListener("click", () => addCalendarItemsToPlan(planCalendarItems(planSelectedDate, 7).filter((item) => planCalendarTaskKey(item) === button.dataset.planAddCalendar)));
+  });
+  document.querySelectorAll("[data-plan-add-calendar-day]").forEach((button) => {
+    button.addEventListener("click", () => addCalendarItemsToPlan(planCalendarItemsNotAdded(planCalendarItems(planSelectedDate, 7), privateData.plans.tasks).filter((item) => item.date === button.dataset.planAddCalendarDay)));
+  });
+  document.querySelectorAll("[data-plan-open-source]").forEach((button) => {
+    button.addEventListener("click", () => { void goToViewAndRun("calendar", () => editCalendarItem(button.dataset.planOpenSource)); });
   });
   $("#planLogPanel")?.addEventListener("toggle", (event) => { planLogOpen = event.currentTarget.open; });
   document.querySelectorAll("[data-plan-day]").forEach((button) => {

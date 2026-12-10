@@ -266,3 +266,19 @@ test("contrast groups: dark-mode green ink and coral are lighter, and the layout
   assert.match(css, /\.category-name small \{ color: var\(--green-ink\); \}/);
   assert.match(css, /html\[data-theme="dark"\] :is\(\.ghost-accent, \.home-more > summary, \.help-tips strong,/);
 });
+
+test("Plan: '+ From Calendar' lists the next 7 days of chores, birthdays, anniversaries and reminders for the signed-in person and copies them in with a link back", () => {
+  assert.ok(app.includes("function planCalendarItems(fromDate, days = 7)") && app.includes("function renderPlanFromCalendar()"));
+  assert.ok(app.includes('<details class="plan-from-calendar" id="planFromCalendar" data-keep-open'));
+  assert.ok(app.includes("data-plan-add-calendar-day") && app.includes("data-plan-add-calendar=") && app.includes("data-plan-open-source"));
+  assert.ok(app.includes("planCalendarItemsNotAdded(planCalendarItems(planSelectedDate, 7), privateData.plans.tasks)"));
+  assert.ok(app.includes("Added ${added.length} item${added.length === 1 ? \"\" : \"s\"} from Calendar to Plan."), "with an Undo");
+  assert.ok(app.includes('metaChips.push(`from Calendar${task.source.label ? ` · ${task.source.label}` : ""}`)'));
+});
+
+test("the schedule can be computed for another month without touching the Budget's month (a Plan week can cross a month end), and is always restored", () => {
+  assert.ok(app.includes("function scheduleMonth() { return scheduleMonthOverride || state.budget.month; }"));
+  const schedule = app.slice(app.indexOf("function scheduleItems() {"), app.indexOf("const paycheckRecurrenceLabels"));
+  assert.ok(!schedule.includes("state.budget.month"), "scheduleItems reads the month through scheduleMonth()");
+  assert.ok(app.includes('scheduleMonthOverride = "";\n  }\n  return found.sort'), "reset in a finally block");
+});

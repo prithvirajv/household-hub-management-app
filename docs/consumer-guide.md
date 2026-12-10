@@ -580,6 +580,8 @@ Notes are a board of cards that pack by height, with your views and labels as a 
   through every month.
 
 ## Plan
+**+ From Calendar** (under the quick add) lists what the household Calendar has for the selected day and the six after it: chores, birthdays, anniversaries and reminders that are yours (or nobody's in particular) and not done yet. **Add** copies one into Plan on its own day (with its time, if it has one); **Add all** copies a day's items. A copy is tagged *from Calendar*, has a 📅 button that opens the original, and can be edited, ticked off, moved or deleted like any task, without changing the Calendar. An item you already copied is not offered again, and **Undo** takes a copy back.
+
 Tasks you did not finish on an earlier day (one-time tasks from the last two weeks) are offered under the quick add as **Move to today**, with an **Undo**. On an empty day you can start from **Repeat yesterday's tasks** or from the open items of your newest Notes checklist.
 
 The page leads with **To do** for the day: type a task and press Add (open **Time, length and repeat** to give it a start time, a length or a repeat), and the day's tasks sit right below, timed ones first. **Log what actually happened** is folded away until you need it; the Planned/Actual timeline follows.

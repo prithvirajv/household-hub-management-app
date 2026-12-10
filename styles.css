@@ -10640,3 +10640,13 @@ html[data-theme="dark"] :is(.ghost-accent, .home-more > summary, .help-tips stro
 .link-button { min-height: 24px; }
 /* The ink for green text on a green tint, in dark mode: the light-mode mix sinks into dark panels (tag chips, quick-add buttons, "$N left"). */
 html[data-theme="dark"] { --green-ink: #86ecc8; }
+
+/* Plan: "+ From Calendar" lists what the household calendar has for the next week; each item copies into Plan with a "from Calendar" tag. */
+.plan-from-calendar { border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.8rem; background: var(--panel); }
+.plan-from-calendar > summary { cursor: pointer; font-weight: 700; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.plan-from-calendar > summary .muted { font-weight: 400; font-size: 0.85rem; }
+.plan-from-calendar[open] > summary { margin-bottom: 0.5rem; }
+.plan-from-calendar-day + .plan-from-calendar-day { margin-top: 0.6rem; }
+.plan-from-calendar-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.25rem; }
+.plan-from-calendar-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.6rem; padding: 0.25rem 0; border-top: 1px solid var(--line); }
+.plan-from-calendar-title { min-width: 0; overflow-wrap: anywhere; }
