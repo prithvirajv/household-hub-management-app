@@ -343,6 +343,9 @@ test("Plan's School (Canvas) panel: connect a child's assignments link or a cour
   assert.ok(app.includes("function renderPlanSchool()") && app.includes('<details class="card plan-school" id="planSchool" data-keep-open'));
   assert.ok(app.includes('<input name="url" type="password" placeholder="Paste the link here" required autocomplete="off" spellcheck="false">'), "the link field is masked");
   assert.ok(app.includes('api("/api/canvas/feeds", { method: "POST", body: JSON.stringify({ kind: data.kind, child: data.child, label: data.label || "", url: data.url }) })'));
+  assert.ok(app.includes('id="canvasChildChoice"') && app.includes("Someone else (type a name)"), "the child is picked from the household, or typed as a new name");
+  assert.ok(app.includes("...feeds.map((feed) => feed.child), ...calendarAssigneeOptions().map((member) => member.name)"));
+  assert.ok(app.includes('data.child = String(data.childChoice === "__new__" ? data.child : data.childChoice || "").trim();'));
   assert.ok(!/localStorage[^;]*canvas|sessionStorage[^;]*canvas/i.test(app), "no link is kept in browser storage");
   assert.ok(app.includes("async function loadCanvasItems(force = false)") && app.includes('api(`/api/canvas/items${force ? "?refresh=1" : ""}`)'));
   assert.ok(app.includes("...planCanvasItems(wanted)"), "assignments are offered in the + From picker");

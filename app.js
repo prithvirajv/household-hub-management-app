@@ -349,6 +349,8 @@ let canvasMessageIsError = false;
 let canvasFormKind = "calendar";
 let planSchoolOpen = false;
 let canvasConnectOpen = false;
+let canvasChildChoice = ""; // the child picked in the Connect form ("" = none yet, "__new__" = a name to type)
+let planMembersRequested = false;
 const paycheckMoreOpen = new Set();
 const iousOpenPanels = new Set();
 let wealthDocsExpandedKey = null;
@@ -5888,6 +5890,13 @@ function renderPlanSchool() {
     ? `${new Set(feeds.map((feed) => feed.child)).size} child${new Set(feeds.map((feed) => feed.child)).size === 1 ? "" : "ren"} · ${announcements.length} announcement${announcements.length === 1 ? "" : "s"}${canvasLoading ? " · reading…" : ""}`
     : "connect a child's Canvas";
   const when = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
+  // Who the link is for: the people already in the household (and children already connected), or a new name.
+  const people = [];
+  [...feeds.map((feed) => feed.child), ...calendarAssigneeOptions().map((member) => member.name)].forEach((name) => {
+    const clean = String(name || "").trim();
+    if (clean && !people.some((existing) => existing.toLowerCase() === clean.toLowerCase())) people.push(clean);
+  });
+  const choice = canvasChildChoice === "__new__" || people.includes(canvasChildChoice) ? canvasChildChoice : "";
   return `<details class="card plan-school" id="planSchool" data-keep-open ${planSchoolOpen || !feeds.length ? "open" : ""}>
     <summary><span class="card-label">School</span><b>Canvas</b> <span class="muted">${escapeHtml(summary)}</span></summary>
     ${canvasData.configured === false ? `<p class="muted" role="status">Canvas links are not set up on this server yet.</p>` : ""}
@@ -5904,7 +5913,8 @@ function renderPlanSchool() {
       <summary>${feeds.length ? "+ Connect another Canvas link" : "Connect Canvas"}</summary>
       <form id="canvasFeedForm" class="canvas-form" autocomplete="off">
         <label>What is it<select name="kind" id="canvasFormKind"><option value="calendar" ${canvasFormKind === "calendar" ? "selected" : ""}>Assignments: the child's Calendar Feed link</option><option value="announcements" ${canvasFormKind === "announcements" ? "selected" : ""}>Announcements: one course's RSS feed link</option></select></label>
-        <label>Child's name<input name="child" placeholder="Ana" required maxlength="40"></label>
+        <label>Whose is it<select name="childChoice" id="canvasChildChoice" required><option value="">Choose…</option>${people.map((name) => `<option value="${escapeHtml(name)}" ${choice === name ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}<option value="__new__" ${choice === "__new__" ? "selected" : ""}>Someone else (type a name)</option></select></label>
+        <label data-canvas-child-new ${choice === "__new__" ? "" : "hidden"}>Name<input name="child" placeholder="Ana" maxlength="40" ${choice === "__new__" ? "required" : ""}></label>
         <label data-canvas-course-field ${canvasFormKind === "announcements" ? "" : "hidden"}>Course<input name="label" placeholder="ELA 7" maxlength="60"></label>
         <label>Link from Canvas<input name="url" type="password" placeholder="Paste the link here" required autocomplete="off" spellcheck="false"></label>
         <p class="muted">${canvasFormKind === "announcements" ? "In the course, open Announcements, then the RSS feed link, and copy the web address." : "In Canvas open Calendar, then the Calendar Feed link at the bottom right, and copy the web address (it ends in .ics)."} The link works like a password: it is checked, stored encrypted on the server and never shown again here.</p>
@@ -5971,6 +5981,7 @@ function renderDailyPlan() {
   const daySummaryStats = planDaySummaryStats(dailyTasks, scheduled, logsToday);
   // The to-do list leads the page: timed tasks in time order, then the unscheduled ones.
   // Connected Canvas links are read once in a while (the server keeps them 20 minutes); Plan redraws when they arrive.
+  if (!planMembersRequested && !sharedCalendarMembers.length) { planMembersRequested = true; void loadCalendarMembers(false).then(() => { if (currentView === "plan") render(); }); }
   if (canvasFeedList().length && !canvasLoading && (!canvasData.loadedAt || Date.now() - canvasData.loadedAt > 15 * 60 * 1000)) setTimeout(() => { void loadCanvasItems(); }, 0);
   const planTodoRows = [...scheduled, ...unscheduled];
   const planToday = dateKey(new Date());
@@ -13127,11 +13138,19 @@ function bindViewEvents() {
   });
   $("#planSchool")?.addEventListener("toggle", (event) => { planSchoolOpen = event.currentTarget.open; });
   $("#canvasConnect")?.addEventListener("toggle", (event) => { canvasConnectOpen = event.currentTarget.open; });
+  $("#canvasChildChoice")?.addEventListener("change", (event) => {
+    canvasChildChoice = event.target.value;
+    const field = document.querySelector("[data-canvas-child-new]");
+    const input = field?.querySelector("input");
+    if (field && input) { field.hidden = canvasChildChoice !== "__new__"; input.required = canvasChildChoice === "__new__"; if (canvasChildChoice === "__new__") input.focus(); }
+  });
   $("#canvasFormKind")?.addEventListener("change", (event) => { canvasFormKind = event.target.value; canvasMessage = ""; planSchoolOpen = true; canvasConnectOpen = true; render(); document.querySelector("#canvasFeedForm [name=child]")?.focus(); });
   $("#canvasFeedForm")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.currentTarget;
     const data = Object.fromEntries(new FormData(form));
+    data.child = String(data.childChoice === "__new__" ? data.child : data.childChoice || "").trim();
+    if (!data.child) { canvasMessage = "Choose whose link it is, or type a new name."; canvasMessageIsError = true; planSchoolOpen = true; canvasConnectOpen = true; render(); return; }
     const button = $("#canvasConnectButton");
     if (button) { button.disabled = true; button.textContent = "Checking the link…"; }
     canvasMessage = ""; canvasMessageIsError = false;
