@@ -234,3 +234,12 @@ test("scripts/check-layout.js exists and package.json exposes it as check:layout
   assert.equal(pkg.scripts["check:layout"], "node scripts/check-layout.js");
   assert.ok(fs.existsSync(path.join(__dirname, "..", "scripts", "check-layout.js")));
 });
+
+test("Wealth accounts: the remove (x) button sits right beside Edit, in the same row, not in the card's far corner", () => {
+  const row = app.slice(app.indexOf("function accountItemRow(account, index) {"), app.indexOf("function transferRow(transfer, index) {"));
+  assert.ok(row.indexOf("account-edit-toggle") < row.indexOf("account-remove-button"), "Edit first, then the x");
+  assert.ok(row.indexOf("account-remove-button") < row.indexOf("</div>"), "inside the summary row");
+  assert.ok(!row.includes("card-close-button"), "no corner button any more");
+  assert.ok(app.includes('<div class="account-edit-actions">'), "investment and holding cards too");
+  assert.match(css, /\.account-item\.account-has-inline-remove \{ padding-top: 0\.9rem; \}/);
+});

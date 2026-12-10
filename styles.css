@@ -10615,3 +10615,11 @@ html[data-theme="dark"] :is(.bills-due-good, .bills-paid-check, .budget-ledger-c
 .ious-fold-card > summary .muted { font-weight: 400; font-size: 0.85rem; }
 .ious-fold { margin: 0.6rem 0; }
 .ious-fold[open] > summary, .ious-fold-card[open] > summary { margin-bottom: 0.7rem; }
+
+/* The remove (x) button sits right beside Edit, not in the card's far corner (it used to float at the top-right, away from the controls it belongs with). */
+.account-item.account-has-inline-remove { padding-top: 0.9rem; }
+.account-has-inline-remove .account-summary-head { padding-right: 0; }
+.account-summary-head .account-remove-button, .account-edit-actions .account-remove-button { width: 30px; min-width: 30px; height: 30px; min-height: 30px; flex: 0 0 auto; }
+.account-edit-actions { display: flex; align-items: center; gap: 0.5rem; }
+.account-edit-actions .account-edit-toggle { justify-self: auto; }
+.stock-group-card.account-item { padding-top: 0.9rem; }

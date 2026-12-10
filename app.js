@@ -9356,9 +9356,11 @@ function netWorthStockGroupCard(group, { account = null, accountIndex = -1, bala
       <div class="stock-group-chips">${group.items.map((item) => `<span class="stock-chip">${escapeHtml(holdingChipLabel(item))}</span>`).join("")}</div>
     </div>
     ${valuePanel}
-    <button class="icon-button danger-button card-close-button" ${account ? `data-delete-account="${accountIndex}"` : `data-delete-stock-group="${group.groupId}"`} type="button" aria-label="Remove ${escapeHtml(name)}">×</button>
     <div class="account-edit-region">
-      <button type="button" class="ghost account-edit-toggle" data-toggle-account-edit="${editKey}" aria-expanded="${editing ? "true" : "false"}">${editing ? "Hide account details" : "Edit account"}</button>
+      <div class="account-edit-actions">
+        <button type="button" class="ghost account-edit-toggle" data-toggle-account-edit="${editKey}" aria-expanded="${editing ? "true" : "false"}">${editing ? "Hide account details" : "Edit account"}</button>
+        <button class="icon-button danger-button account-remove-button" ${account ? `data-delete-account="${accountIndex}"` : `data-delete-stock-group="${group.groupId}"`} type="button" aria-label="Remove ${escapeHtml(name)}">×</button>
+      </div>
       ${editing ? (account ? `<div class="account-edit-panel">
         ${accountEditGridHtml(account, accountIndex)}
         ${accountBalanceRowHtml(account, accountIndex, balance, { handle: false })}
@@ -9460,15 +9462,15 @@ function accountItemRow(account, index) {
   const isLiability = account.type === "credit_card";
   const editing = wealthEditingAccounts.has(account.id);
   // One line per account (name, type, Edit); the fields (name, type, opening balance, close date) open with Edit. An account that was only just added opens already.
-  return `<article class="account-item ${isLiability ? "liability" : ""}" draggable="true" data-drag-account="${account.id}">
+  return `<article class="account-item account-has-inline-remove ${isLiability ? "liability" : ""}" draggable="true" data-drag-account="${account.id}">
     <div class="account-summary-head">
       <strong class="account-summary-name">${escapeHtml(account.name)}</strong>
       <small class="muted">${escapeHtml(ACCOUNT_TYPE_LABELS[account.type] || account.type)}</small>
       <button type="button" class="ghost account-edit-toggle" data-toggle-account-edit="${account.id}" aria-expanded="${editing ? "true" : "false"}">${editing ? "Hide details" : "Edit"}</button>
+      <button class="icon-button danger-button account-remove-button" data-delete-account="${index}" type="button" aria-label="Remove ${escapeHtml(account.name)}">×</button>
     </div>
     ${editing ? `<div class="account-edit-panel">${accountEditGridHtml(account, index)}</div>` : ""}
     ${accountBalanceRowHtml(account, index, balance)}
-    <button class="icon-button danger-button card-close-button" data-delete-account="${index}" type="button" aria-label="Remove ${escapeHtml(account.name)}">×</button>
   </article>`;
 }
 
