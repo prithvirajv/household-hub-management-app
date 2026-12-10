@@ -362,3 +362,18 @@ test("a copied Canvas item keeps its link back (and only when it has one)", () =
   assert.equal(task.source.url, "https://school.instructure.com/courses/1/assignments/1");
   assert.equal("url" in planTaskFromCalendarItem({ sourceKind: "chore", sourceId: "c", date: "2026-12-15", title: "x" }, "p", "now").source, false);
 });
+
+test("Canvas: a per-child switch adds new assignments to Plan automatically (with Undo, never again once deleted), Home has a School card, links report their status, and the bell warns", () => {
+  assert.ok(app.includes("function runCanvasAutoAdd()") && app.includes("plans.canvasAutoDone ||= [];") && app.includes("task.source.auto = true;"));
+  assert.ok(app.includes("!done.has(planCalendarTaskKey(item))"), "an assignment added before (and since deleted) is not added again");
+  assert.ok(app.includes("plans.canvasAutoDone = [...done].slice(-500);"));
+  assert.ok(app.includes('data-canvas-auto="${escapeHtml(feed.id)}"') && app.includes("Add new assignments to Plan automatically"));
+  assert.ok(app.includes("assignment${added.length === 1 ? \"\" : \"s\"} added to Plan from Canvas.") && app.includes('actionLabel: "Undo", duration: 12000'));
+  assert.ok(app.includes("function renderHomeSchoolCard()") && app.includes('<section class="card home-school">') && app.includes("${renderHomeSchoolCard()}"));
+  assert.ok(app.includes("Nothing due in the next two days.") && app.includes('id="homeSchoolSeen"') && app.includes("assignment${addedToday === 1 ? \"\" : \"s\"} added to Plan today."));
+  assert.ok(app.includes("function newCanvasAnnouncements()") && app.includes("function noteFirstCanvasAnnouncements()"), "the first time is not a flood of 'new'");
+  assert.ok(app.includes("Canvas link stopped working: ${problem.who}") && app.includes("new school announcement${newCanvasAnnouncements().length === 1"), "the notification bell (and its red dot) carries it");
+  assert.ok(app.includes('<small class="canvas-error">⚠ ${escapeHtml(status.message)}</small>') && app.includes("read ${escapeHtml(new Date(status.readAt)"), "each link says when it was read, how much it gave, or why it failed");
+  assert.ok(app.includes("The same assignment listed twice (two sections, or an event as well as the assignment) is one item."));
+  assert.ok(app.includes("canvasProblems().map((problem)"));
+});

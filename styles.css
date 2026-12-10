@@ -10689,3 +10689,13 @@ html[data-theme="dark"] { --green-ink: #86ecc8; }
 .canvas-form label { display: grid; gap: 0.2rem; font-size: 0.8rem; font-weight: 700; color: var(--muted); }
 .canvas-form p { margin: 0; font-size: 0.8rem; }
 .canvas-error { margin: 0.4rem 0; color: var(--coral); font-size: 0.85rem; }
+.canvas-status { margin: 0.4rem 0; font-size: 0.8rem; }
+.canvas-due-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.2rem; }
+.canvas-due-list li { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; padding: 0.3rem 0; border-top: 1px solid var(--line); font-size: 0.88rem; }
+.canvas-due-date { color: var(--muted); font-weight: 700; font-size: 0.8rem; }
+.canvas-due-title { overflow-wrap: anywhere; }
+.canvas-feed-main { display: grid; gap: 0.15rem; min-width: 0; }
+.canvas-auto { display: flex; align-items: flex-start; gap: 0.4rem; font-size: 0.8rem; color: var(--muted); margin-top: 0.15rem; }
+.canvas-auto input { margin-top: 0.15rem; }
+.home-school .canvas-due-list { margin-bottom: 0.4rem; }
+.home-school-new { font-size: 0.88rem; margin-top: 0.3rem; }

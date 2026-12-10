@@ -214,6 +214,8 @@ test("Canvas routes: connect, list without the link, read assignments and announ
     assert.deepEqual(items.body.announcements.map((item) => item.title), ["Field trip forms due Friday", "Test moved", "Reading log reminder"], "newest first");
     assert.equal(items.body.announcements[0].course, "ELA 7");
     assert.deepEqual(items.body.errors, []);
+    assert.deepEqual(items.body.status.map((entry) => [entry.kind, entry.ok, entry.count]).sort(), [["announcements", true, 1], ["announcements", true, 2], ["calendar", true, 3]], "each link reports how many items it gave");
+    assert.ok(items.body.status.every((entry) => /^\d{4}-\d\d-\d\dT/.test(entry.readAt)), "and when it was read");
     assert.equal(hits - before, 3, "one read per feed");
     await call("/api/canvas/items");
     assert.equal(hits - before, 3, "the second look is served from the 20-minute cache");
@@ -247,4 +249,12 @@ test("Canvas routes say so plainly when the server has no encryption key, and ne
     assert.equal(attempt.status, 503);
     assert.deepEqual((await app.request("/api/canvas/items", { headers: { cookie } })).body, { configured: false, assignments: [], announcements: [], errors: [] });
   } finally { await app.stop(); }
+});
+
+test("announcement text keeps a link's address when its words are not the address; an assignment listed twice appears once; titles are tidied", () => {
+  assert.equal(htmlToText('<p>Sign up <a href="https://forms.example.com/s/1">here</a> or see <a href="https://school.example.com/x">https://school.example.com/x</a>.</p>'), "Sign up here (https://forms.example.com/s/1) or see https://school.example.com/x.");
+  assert.equal(htmlToText('<a href="javascript:alert(1)">click</a>'), "click", "only http(s) links are kept");
+  const twice = parseIcs(["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:same-1", "DTSTART:20261215T045900Z", "SUMMARY:Lab report &amp; graph [Science 7]", "END:VEVENT", "BEGIN:VEVENT", "UID:same-1", "DTSTART:20261215T045900Z", "SUMMARY:Lab report &amp; graph [Science 7]", "END:VEVENT", "END:VCALENDAR"].join("\r\n"));
+  assert.equal(twice.length, 1);
+  assert.equal(twice[0].title, "Lab report & graph");
 });

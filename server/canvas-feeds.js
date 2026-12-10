@@ -107,8 +107,9 @@ function parseIcs(text) {
     else if (name === "DTEND") current.end = parseIcsTime(value, params);
     else if (name === "LOCATION") current.location = unescapeIcs(value);
   });
-  return events.filter((event) => event.uid && event.summary && event.start).map((event) => {
-    const { title, course } = splitCourse(event.summary);
+  const seen = new Set();
+  return events.filter((event) => event.uid && event.summary && event.start).filter((event) => (seen.has(event.uid) ? false : seen.add(event.uid))).map((event) => {
+    const { title, course } = splitCourse(decodeEntities(event.summary));
     return {
       uid: event.uid, title, course, start: event.start,
       url: /^https:\/\//i.test(event.url || "") ? event.url : "",
@@ -132,6 +133,8 @@ const decodeEntities = (text) => String(text || "").replace(/&(#x?[0-9a-f]+|[a-z
 function htmlToText(html) {
   return decodeEntities(String(html || "")
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+    // A link keeps its address when its words are not the address itself ("sign up here (https://...)"), so nothing useful is lost in plain text.
+    .replace(/<a\b[^>]*\bhref=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (match, href, label) => { const words = label.replace(/<[^>]*>/g, "").trim(); return words && words !== href ? `${words} (${href})` : href; })
     .replace(/<\s*br\s*\/?>|<\/(p|div|li|h[1-6]|tr)>/gi, "\n")
     .replace(/<[^>]*>/g, " "))
     .replace(/[ \t ]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
@@ -254,12 +257,13 @@ function registerCanvasRoutes({ app, requireSession, loadPlans, savePlans, limit
     try {
       if (!configured()) return res.json({ configured: false, assignments: [], announcements: [], errors: [] });
       const feeds = feedsOf(await loadPlans(req.sessionUser.id));
-      if (!feeds.length) return res.json({ configured: true, assignments: [], announcements: [], errors: [] });
+      if (!feeds.length) return res.json({ configured: true, assignments: [], announcements: [], errors: [], status: [] });
       const force = req.query.refresh === "1";
       if (force && !limiter.take(req.sessionUser.id)) return res.status(429).json({ error: "That was a lot of Canvas requests in the last hour. Try again a little later." });
       const assignments = [];
       const announcements = [];
       const errors = [];
+      const status = []; // one line per connected link: when it was read, how many items, or why it failed
       await Promise.all(feeds.map(async (feed) => {
         const key = `${feed.id}|${feed.enc}`;
         let entry = cache.get(key);
@@ -269,15 +273,18 @@ function registerCanvasRoutes({ app, requireSession, loadPlans, savePlans, limit
             entry = { at: now(), events: await readFeed(feed.kind, url, { fetchImpl }) };
             cache.set(key, entry);
           } catch (error) {
-            errors.push({ feedId: feed.id, child: feed.child, label: feed.label, message: error?.statusCode ? error.message : "Could not read this Canvas link." });
+            const message = error?.statusCode ? error.message : "Could not read this Canvas link.";
+            errors.push({ feedId: feed.id, child: feed.child, label: feed.label, message });
+            status.push({ feedId: feed.id, kind: feed.kind, ok: false, message, readAt: entry ? new Date(entry.at).toISOString() : "" });
             return;
           }
         }
+        status.push({ feedId: feed.id, kind: feed.kind, ok: true, count: entry.events.length, readAt: new Date(entry.at).toISOString() });
         if (feed.kind === "calendar") entry.events.forEach((event) => assignments.push({ ...event, feedId: feed.id, child: feed.child }));
         else entry.events.forEach((item) => announcements.push({ ...item, feedId: feed.id, child: feed.child, course: feed.label }));
       }));
       announcements.sort((a, b) => String(b.at).localeCompare(String(a.at)));
-      res.json({ configured: true, assignments, announcements: announcements.slice(0, 60), errors });
+      res.json({ configured: true, assignments, announcements: announcements.slice(0, 60), errors, status });
     } catch (error) { next(error); }
   });
 }
