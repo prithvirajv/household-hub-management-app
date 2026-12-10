@@ -17,6 +17,7 @@ function runGate({ checkerExit, env = {} }) {
     fs.mkdirSync(bin);
     fs.writeFileSync(path.join(bin, "gcloud"), "#!/bin/sh\necho 'gcloud must never be called by the gate test' >&2\nexit 99\n", { mode: 0o755 });
     fs.copyFileSync(DEPLOY_SCRIPT, path.join(dir, "deploy-cloud-run.sh"));
+    fs.copyFileSync(path.join(__dirname, "..", "scripts", "deploy-lib.sh"), path.join(dir, "deploy-lib.sh"));
     const marker = path.join(dir, "checker-ran");
     fs.writeFileSync(path.join(dir, "check-layout.js"), `require("fs").writeFileSync(${JSON.stringify(marker)}, "ran");\nconsole.log("FAIL  stub page: page is 900px wide on a 768px screen");\nprocess.exit(${checkerExit});\n`);
     const result = spawnSync("bash", [path.join(dir, "deploy-cloud-run.sh")], {

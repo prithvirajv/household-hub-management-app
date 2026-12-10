@@ -12,6 +12,9 @@ for required_command in gcloud; do
   fi
 done
 
+# shellcheck source=deploy-lib.sh
+source "$(dirname "$0")/deploy-lib.sh"
+
 PROJECT_ID="${PROJECT_ID:?Set PROJECT_ID}"
 
 # Layout gate: every page at phone/tablet/laptop widths, light and dark (about two minutes). A page that scrolls sideways, a script error or a
@@ -119,7 +122,7 @@ if [[ "${#ADMIN_PASSWORD}" -lt 12 ]]; then
   exit 1
 fi
 
-gcloud services enable \
+gcloud_retry services enable \
   artifactregistry.googleapis.com \
   cloudbuild.googleapis.com \
   run.googleapis.com \
@@ -236,7 +239,7 @@ if [[ -n "${SNAPTRADE_CONSUMER_KEY}" ]]; then
   put_secret "${SNAPTRADE_CONSUMER_KEY_SECRET}" "${SNAPTRADE_CONSUMER_KEY}"
 fi
 
-gcloud builds submit --tag "${IMAGE}" --project "${PROJECT_ID}" .
+gcloud_retry builds submit --tag "${IMAGE}" --project "${PROJECT_ID}" .
 
 SECRET_REFS="SESSION_SECRET=${SESSION_SECRET_NAME}:latest,ADMIN_PASSWORD=${ADMIN_PASSWORD_SECRET}:latest,NOTIFICATION_SECRET=${NOTIFICATION_SECRET_NAME}:latest"
 if [[ "${USE_CLOUD_SQL}" == "true" ]]; then
@@ -292,7 +295,7 @@ else
 fi
 DEPLOY_ARGS+=(--set-env-vars "${ENV_VARS}")
 
-gcloud run deploy "${DEPLOY_ARGS[@]}"
+gcloud_retry run deploy "${DEPLOY_ARGS[@]}"
 
 SERVICE_URL="$(gcloud run services describe "${SERVICE_NAME}" --project "${PROJECT_ID}" --region "${REGION}" --format='value(status.url)')"
 
@@ -338,4 +341,16 @@ if [[ "${USE_CLOUD_SQL}" == "true" ]]; then
   echo "Cloud SQL instance: ${CONNECTION_NAME}"
 else
   echo "Database: external (DATABASE_URL)"
+fi
+
+# Is it live? Every domain must answer /readyz with 200 and serve the app.js version just deployed. A failure here does not roll anything back: it
+# fails the script loudly so nobody assumes the deploy is fine (scripts/rollback.sh goes back to the previous revision). SKIP_LIVE_CHECK=true skips it;
+# LIVE_CHECK_DOMAINS changes the list.
+if [[ "${SKIP_LIVE_CHECK:-false}" != "true" ]]; then
+  expected_version="$(grep -o 'app\.js?v=[0-9A-Za-z-]*' "$(dirname "$0")/../index.html" 2>/dev/null | head -1 || true)"
+  echo "Checking the live domains..."
+  if ! verify_live "${LIVE_CHECK_DOMAINS:-familyloop.net famelo.net}" "${expected_version}"; then
+    echo "The deploy finished but a live domain did not pass the check above. Look at it now; scripts/rollback.sh goes back to the previous revision." >&2
+    exit 1
+  fi
 fi
