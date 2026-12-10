@@ -316,3 +316,16 @@ test("Plan's week strip says what each day holds and the day row steps a whole w
   assert.ok(app.includes('else if (button.dataset.planDay === "prev-week") date.setDate(date.getDate() - 7);'));
   assert.match(css, /@media \(max-width: 560px\) \{ \.plan-week-day-count-text \{ display: none; \} \}/, "a phone shows just the number");
 });
+
+test("Recipes: another video of the same recipe is read and merged into the one recipe, with the differences kept; from a draft or from a saved recipe", () => {
+  assert.ok(app.includes("recipeImportDraft = mergeRecipeDrafts(recipeImportDraft, read);"));
+  assert.ok(app.includes('id="recipeImportAnotherButton"') && app.includes("+ Add another video of this recipe"));
+  assert.ok(app.includes("Read it and merge") && app.includes('id="recipeImportAnotherCancelButton"'));
+  assert.ok(app.includes("data-recipe-add-video") && app.includes("recipeImportDraft = recipeDraftFromRecipe(recipe);"));
+  assert.ok(app.includes('recipeImportTargetId ? "Update recipe" : "Add recipe"'));
+  assert.ok(app.includes("Object.assign(target, { name }, fields);"), "a saved recipe is updated in place (same id), not duplicated");
+  assert.ok(app.includes("...((draft.sources || []).length > 1 ? { sources: draft.sources } : {})") && app.includes("...((draft.differences || []).length ? { differences: draft.differences } : {})"));
+  assert.ok(app.includes("What differs between the videos") && app.includes('class="recipe-versions recipe-field-wide"'));
+  assert.ok(app.includes('recipe.sources.length} videos'), "the recipe card says how many videos it was made from");
+  assert.match(css, /\.recipe-versions \{ display: grid;/);
+});

@@ -18,7 +18,7 @@ test("Recipes can be added from a video and/or photos: a reviewed draft, never s
   // Only the review form's submit adds the recipe; the import call just fills the draft.
   const importCall = app.slice(app.indexOf('$("#recipeImportRunButton")?.addEventListener'), app.indexOf('$("#recipeImportForm")?.addEventListener("input"'));
   assert.doesNotMatch(importCall, /state\.meals\.recipes\.push/, "reading the video does not add anything");
-  assert.match(app, /\$\("#recipeImportForm"\)\?\.addEventListener\("submit"[\s\S]*?state\.meals\.recipes\.push\(\{[\s\S]*?steps: draft\.steps, tips: draft\.tips/, "saving keeps the steps, tips and source link");
+  assert.match(app, /\$\("#recipeImportForm"\)\?\.addEventListener\("submit"[\s\S]*?steps: draft\.steps, tips: draft\.tips[\s\S]*?state\.meals\.recipes\.push\(\{ id: uniqueId\(name\), name, \.\.\.fields \}\)/, "saving keeps the steps, tips and source link");
   assert.match(app, /if \(taken\(name\)\) \{ let n = 2;/, "a repeated name gets a number instead of being refused");
 });
 
@@ -49,7 +49,7 @@ test("the recipe pop-up shows Important tips first, then ingredients (a checklis
   assert.ok(order.every((position, index) => position > 0 && (index === 0 || position > order[index - 1])), "sections are in reading order");
   assert.match(dialog, /data-select-recipe="\$\{escapeHtml\(recipe\.id\)\}">Use in Meals<\/button>\s*<button type="button" class="ghost" data-edit-recipe=/, "Use in Meals and Edit are in the pop-up too");
   assert.match(app, /const closeRecipeDetail = \(\) => \{ recipeDetailId = ""; recipeDetailDialog\.close\(\); \};/, "closing forgets the recipe at once, not in the delayed close event");
-  assert.match(app, /if \(event\.target\.closest\("\[data-select-recipe\], \[data-edit-recipe\]"\)\) recipeDetailId = "";\s*\}, true\);/, "Use in Meals and Edit do not leave the pop-up to reopen over the next screen");
+  assert.match(app, /if \(event\.target\.closest\("\[data-select-recipe\], \[data-edit-recipe\], \[data-recipe-add-video\]"\)\) recipeDetailId = "";\s*\}, true\);/, "Use in Meals and Edit do not leave the pop-up to reopen over the next screen");
   assert.match(css, /\.recipe-detail-dialog\[open\] \{ display: grid;/, "only an open dialog is displayed");
   assert.match(css, /@media \(max-width: 640px\) \{ \.recipe-detail-cols \{ grid-template-columns: minmax\(0, 1fr\)/, "one column on a phone");
   assert.match(css, /\.recipe-checklist input:checked \+ span \{ text-decoration: line-through;/, "ticked ingredients are struck through");

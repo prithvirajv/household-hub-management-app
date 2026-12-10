@@ -5414,6 +5414,8 @@ let recipeImportCaption = ""; // the post's caption, when the person pastes it (
 let recipeImportImages = []; // { name, mimeType, imageBase64 } - held in memory only, never saved
 let recipeImportBusy = false;
 let recipeImportError = "";
+let recipeImportAddAnother = false; // reading one more video of the recipe already in the draft (its differences are noted and the two are merged)
+let recipeImportTargetId = ""; // set when the draft is a saved recipe getting another video: Add/Update then updates that recipe instead of adding a new one
 let recipeImportDraft = null; // { name, ingredients[], steps[], tips[{text, important}], calories, protein, sourceUrl, sourceLabel, used[] }
 let recipeDetailId = ""; // the recipe whose full-recipe pop-up is open
 const recipeChecked = new Set(); // ingredient ticks in the pop-up ("recipeId:index"), kept for the session
@@ -8323,14 +8325,27 @@ function recipeImportUsedText(draft) {
   return list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : list[0];
 }
 
+function renderRecipeVersionsHtml(draft) {
+  const sources = draft.sources || [];
+  const differences = draft.differences || [];
+  if (!sources.length && !differences.length) return "";
+  return `<section class="recipe-versions recipe-field-wide">
+    <h4>${Math.max(1, Number(draft.versionCount || sources.length || 1))} video${Number(draft.versionCount || sources.length || 1) === 1 ? "" : "s"} in this recipe</h4>
+    ${sources.length ? `<ul class="recipe-version-sources">${sources.map((source, index) => `<li><a href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">Video ${index + 1}: ${escapeHtml(recipeSourceLabel(source.url))}</a></li>`).join("")}</ul>` : ""}
+    ${differences.length ? `<h4>What differs between the videos</h4>${differences.map((entry) => `<div class="recipe-difference"><strong>${escapeHtml(entry.source)}</strong><ul>${(entry.notes || []).map((note) => `<li>${escapeHtml(note)}</li>`).join("")}</ul></div>`).join("")}` : ""}
+  </section>`;
+}
+
 function renderRecipeImportPanel() {
   const draft = recipeImportDraft;
+  const adding = Boolean(draft && recipeImportAddAnother);
   return `<section class="card recipe-import">
     <div class="section-head">
-      <div><span class="card-label">From a video or photos</span><h3>${draft ? "Check the recipe" : "Add a recipe from a video"}</h3></div>
+      <div><span class="card-label">From a video or photos</span><h3>${adding ? "Add another video of this recipe" : draft ? "Check the recipe" : "Add a recipe from a video"}</h3></div>
       <button type="button" class="ghost" id="recipeImportCloseButton">Close</button>
     </div>
-    ${draft ? `
+    ${adding ? `<p class="muted" role="status">This is <b>${escapeHtml(draft.name || "the recipe")}</b>${Number(draft.versionCount || 1) > 1 ? `, already made from ${Number(draft.versionCount)} videos` : ""}. Read another video of the same recipe: the AI reads it, then it is merged into this one recipe and what is different (amounts, extra ingredients, extra steps) is written down. Nothing is saved until you check it and press ${recipeImportTargetId ? "Update" : "Add"} recipe.</p>` : ""}
+    ${draft && !adding ? `
     <form id="recipeImportForm" class="recipe-builder recipe-import-draft">
       <p class="muted" role="status">The AI drafted this from your ${recipeImportUsedText(draft)}. Fix anything that is off, then add it. Nothing is saved until you do.</p>
       <label class="recipe-field-wide">Name<input name="name" value="${escapeHtml(draft.name)}" required placeholder="Recipe name"></label>
@@ -8339,10 +8354,11 @@ function renderRecipeImportPanel() {
       ${recipeTipsEditorHtml(draft.tips)}
       <label>Calories<input name="calories" type="number" min="0" value="${Number(draft.calories || 0)}"></label>
       <label>Protein (g)<input name="protein" type="number" min="0" value="${Number(draft.protein || 0)}"></label>
-      ${draft.sourceUrl ? `<small class="muted">Source: <a href="${escapeHtml(draft.sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(recipeSourceLabel(draft.sourceUrl))}</a></small>` : ""}
+      ${(draft.sources || []).length > 1 || (draft.differences || []).length ? renderRecipeVersionsHtml(draft) : (draft.sourceUrl ? `<small class="muted">Source: <a href="${escapeHtml(draft.sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(recipeSourceLabel(draft.sourceUrl))}</a></small>` : "")}
       <div class="recipe-form-actions">
         <button class="ghost" id="recipeImportDiscardButton" type="button">Discard</button>
-        <button type="submit">Add recipe</button>
+        <button class="ghost" id="recipeImportAnotherButton" type="button" title="Read another video of this same recipe and merge it in, noting what is different">+ Add another video of this recipe</button>
+        <button type="submit">${recipeImportTargetId ? "Update recipe" : "Add recipe"}</button>
       </div>
     </form>` : `
     <p class="muted">Paste the link of a recipe video or post from YouTube, Instagram, Facebook, TikTok or another social site (use the app's Share, then Copy link). The AI reads the caption posted with it, and for YouTube it also watches the video. For Instagram, Facebook or TikTok, save or screen-record the video on your phone and add it with "Add a video file": the AI then watches it too. Those apps often hide their captions from other apps: if it asks, paste the caption text below. You can also add screenshots of the ingredient list. Spoken quantities can be missed, so check the draft.</p>
@@ -8357,7 +8373,8 @@ function renderRecipeImportPanel() {
     </div>
     ${recipeImportError ? `<p class="recipe-import-error" role="alert">${escapeHtml(recipeImportError)}</p>` : ""}
     <div class="recipe-form-actions">
-      <button type="button" id="recipeImportRunButton" ${recipeImportBusy ? "disabled" : ""}>${recipeImportBusy ? "Reading… a video can take a minute or two" : "Read the recipe"}</button>
+      ${adding ? `<button type="button" class="ghost" id="recipeImportAnotherCancelButton">Back to the recipe</button>` : ""}
+      <button type="button" id="recipeImportRunButton" ${recipeImportBusy ? "disabled" : ""}>${recipeImportBusy ? "Reading… a video can take a minute or two" : adding ? "Read it and merge" : "Read the recipe"}</button>
     </div>`}
   </section>`;
 }
@@ -8402,7 +8419,7 @@ function renderRecipeCard(recipe, plannedIds) {
       <strong>${escapeHtml(recipe.name)}</strong>
       ${recipe.calories || recipe.protein ? `<small>${recipe.calories} cal · ${recipe.protein}g protein</small>` : ""}
       ${(() => { const summary = recipeCardIngredients(recipe.ingredients); return summary.shown.length ? `<p class="recipe-card-ingredients" title="${escapeHtml(recipe.ingredients.join(", "))}">${escapeHtml(summary.shown.join(" · "))}${summary.more ? ` <em>+${summary.more} more</em>` : ""}</p>` : ""; })()}
-      ${recipe.ingredients.length || steps.length || tips.length ? `<div class="recipe-meta-pills">${recipe.ingredients.length ? `<span class="recipe-meta-pill">${recipe.ingredients.length} ingredient${recipe.ingredients.length === 1 ? "" : "s"}</span>` : ""}${steps.length ? `<span class="recipe-meta-pill">${steps.length} step${steps.length === 1 ? "" : "s"}</span>` : ""}${importantCount ? `<span class="recipe-meta-pill important">★ ${importantCount} important tip${importantCount === 1 ? "" : "s"}</span>` : ""}</div>` : ""}
+      ${recipe.ingredients.length || steps.length || tips.length ? `<div class="recipe-meta-pills">${recipe.ingredients.length ? `<span class="recipe-meta-pill">${recipe.ingredients.length} ingredient${recipe.ingredients.length === 1 ? "" : "s"}</span>` : ""}${steps.length ? `<span class="recipe-meta-pill">${steps.length} step${steps.length === 1 ? "" : "s"}</span>` : ""}${importantCount ? `<span class="recipe-meta-pill important">★ ${importantCount} important tip${importantCount === 1 ? "" : "s"}</span>` : ""}${(recipe.sources || []).length > 1 ? `<span class="recipe-meta-pill" title="This recipe was made from several videos; the pop-up lists what differs between them">${recipe.sources.length} videos</span>` : ""}</div>` : ""}
     </div>
     <div class="recipe-actions">
       <button class="ghost" type="button" data-select-recipe="${recipe.id}">Use in Meals</button>
@@ -8444,9 +8461,10 @@ function renderRecipeDetailDialog(recipe) {
         ${steps.length ? `<section><h3>Steps</h3><ol class="recipe-steps">${steps.map((step) => `<li><span>${escapeHtml(step)}</span></li>`).join("")}</ol></section>` : ""}
       </div>
       ${other.length ? `<section><h3>More tips</h3><ul class="recipe-other-tips">${other.map((tip) => `<li>${escapeHtml(tip.text)}</li>`).join("")}</ul></section>` : ""}
-      ${recipe.sourceUrl ? `<p class="recipe-detail-source"><a href="${escapeHtml(recipe.sourceUrl)}" target="_blank" rel="noopener noreferrer">▶ Open ${escapeHtml(recipeSourceLabel(recipe.sourceUrl))}</a></p>` : ""}
+      ${(recipe.sources || []).length > 1 || (recipe.differences || []).length ? renderRecipeVersionsHtml({ sources: recipe.sources || (recipe.sourceUrl ? [{ url: recipe.sourceUrl, label: "" }] : []), differences: recipe.differences || [], versionCount: Math.max(1, (recipe.sources || []).length) }) : (recipe.sourceUrl ? `<p class="recipe-detail-source"><a href="${escapeHtml(recipe.sourceUrl)}" target="_blank" rel="noopener noreferrer">▶ Open ${escapeHtml(recipeSourceLabel(recipe.sourceUrl))}</a></p>` : "")}
     </div>
     <footer class="recipe-detail-actions">
+      <button type="button" class="ghost" data-recipe-add-video="${escapeHtml(recipe.id)}" title="Read another video of this recipe and merge it in, noting what is different">+ Add another video</button>
       <button type="button" class="ghost" data-select-recipe="${escapeHtml(recipe.id)}">Use in Meals</button>
       <button type="button" class="ghost" data-edit-recipe="${escapeHtml(recipe.id)}">Edit</button>
       <button type="button" data-close-recipe-detail>Close</button>
@@ -10188,7 +10206,8 @@ function renderHelp() {
         "On an Android phone, install FamilyLoop (browser menu, <strong>Install app</strong> or <strong>Add to Home screen</strong>) and it appears in the <strong>Share</strong> menu: share a video from Instagram, TikTok or Facebook to FamilyLoop and the recipe form opens with the link filled in. iPhones do not offer this yet: choose <strong>Copy link</strong>, then tap <strong>Paste copied link</strong> on the recipe form.",
         "Build a small library of go-to recipes once — planning a week becomes picking from a list instead of starting from zero. Your account starts with a few recipes to edit or delete.",
         "Instagram, Facebook and TikTok hide their videos and often their captions from other apps: save or screen-record the video and add it as a <strong>video file</strong>, or paste the caption into the box.",
-        "A recipe card stays short however long the recipe is; click it to open the full recipe with every quantity."
+        "A recipe card stays short however long the recipe is; click it to open the full recipe with every quantity.",
+        "Found a second (or third) video of the same recipe? Press <strong>+ Add another video of this recipe</strong> after reading the first, or <strong>+ Add another video</strong> in a saved recipe's pop-up: you still get ONE recipe, with a <strong>What differs between the videos</strong> list (different amounts, extra ingredients, extra steps, different tips)."
       ] },
     { icon: "◎", title: "Goals", id: "goals",
       steps: [
@@ -15322,7 +15341,7 @@ function bindViewEvents() {
   };
   $("#openRecipeImportButton")?.addEventListener("click", () => { recipeImportOpen = true; recipeImportError = ""; render(); $("#recipeImportUrl")?.focus(); });
   $("#recipeImportCloseButton")?.addEventListener("click", () => {
-    recipeImportOpen = false; recipeImportDraft = null; recipeImportError = ""; recipeImportImages = []; recipeImportUrl = ""; recipeImportCaption = ""; recipeImportVideo = null;
+    recipeImportOpen = false; recipeImportDraft = null; recipeImportAddAnother = false; recipeImportTargetId = ""; recipeImportError = ""; recipeImportImages = []; recipeImportUrl = ""; recipeImportCaption = ""; recipeImportVideo = null;
     render();
   });
   $("#recipeImportUrl")?.addEventListener("input", (event) => { recipeImportUrl = event.target.value; });
@@ -15381,7 +15400,16 @@ function bindViewEvents() {
       }
       const draft = await api("/api/recipes/import", { method: "POST", body: JSON.stringify({ videoUrl: url, caption, videoUploadId: recipeImportVideo?.uploadId || "", images: recipeImportImages.map(({ mimeType, imageBase64 }) => ({ mimeType, imageBase64 })) }) });
       if (recipeImportVideo) recipeImportVideo.uploadId = ""; // the server has finished with it; a new reading sends the file again
-      recipeImportDraft = { name: draft.name || "", ingredients: draft.ingredients || [], steps: draft.steps || [], tips: draft.tips || [], calories: draft.calories || 0, protein: draft.protein || 0, sourceUrl: draft.sourceUrl || "", sourceLabel: draft.sourceLabel || "", used: draft.used || [] };
+      const read = { name: draft.name || "", ingredients: draft.ingredients || [], steps: draft.steps || [], tips: draft.tips || [], calories: draft.calories || 0, protein: draft.protein || 0, sourceUrl: draft.sourceUrl || "", sourceLabel: draft.sourceLabel || "", used: draft.used || [] };
+      if (recipeImportDraft) {
+        // One more video of the same recipe: merge it in and write down what differs, rather than replacing what was read before.
+        syncRecipeImportDraft();
+        recipeImportDraft = mergeRecipeDrafts(recipeImportDraft, read);
+      } else {
+        recipeImportDraft = { ...read, sources: read.sourceUrl ? [{ url: read.sourceUrl, label: read.sourceLabel }] : [], differences: [], versionCount: 1 };
+      }
+      recipeImportAddAnother = false;
+      recipeImportUrl = ""; recipeImportCaption = ""; recipeImportImages = []; recipeImportVideo = null;
     } catch (error) {
       recipeImportError = error.message || "Couldn't read that recipe.";
       if (recipeImportVideo && /expired/i.test(recipeImportError)) recipeImportVideo.uploadId = "";
@@ -15391,24 +15419,52 @@ function bindViewEvents() {
   });
   $("#recipeImportForm")?.addEventListener("input", syncRecipeImportDraft);
   $("#recipeImportForm")?.addEventListener("change", syncRecipeImportDraft);
-  $("#recipeImportDiscardButton")?.addEventListener("click", () => { recipeImportDraft = null; render(); });
+  $("#recipeImportDiscardButton")?.addEventListener("click", () => { recipeImportDraft = null; recipeImportAddAnother = false; recipeImportTargetId = ""; render(); });
+  $("#recipeImportAnotherButton")?.addEventListener("click", () => {
+    syncRecipeImportDraft();
+    recipeImportAddAnother = true; recipeImportError = ""; recipeImportUrl = ""; recipeImportCaption = ""; recipeImportImages = []; recipeImportVideo = null;
+    render();
+    $("#recipeImportUrl")?.focus();
+  });
+  $("#recipeImportAnotherCancelButton")?.addEventListener("click", () => { recipeImportAddAnother = false; recipeImportError = ""; render(); });
+  document.querySelectorAll("[data-recipe-add-video]").forEach((button) => button.addEventListener("click", () => {
+    const recipe = recipeById(button.dataset.recipeAddVideo);
+    if (!recipe) return;
+    recipeDetailId = "";
+    recipeImportDraft = recipeDraftFromRecipe(recipe);
+    recipeImportTargetId = recipe.id; recipeImportAddAnother = true; recipeImportOpen = true;
+    recipeImportError = ""; recipeImportUrl = ""; recipeImportCaption = ""; recipeImportImages = []; recipeImportVideo = null;
+    render();
+    $("#recipeImportUrl")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    $("#recipeImportUrl")?.focus();
+  }));
   $("#recipeImportForm")?.addEventListener("submit", (event) => {
     event.preventDefault();
     syncRecipeImportDraft();
     const draft = recipeImportDraft;
     let name = String(draft?.name || "").trim();
     if (!draft || !name) return;
-    const taken = (candidate) => state.meals.recipes.some((recipe) => recipe.name.toLowerCase() === candidate.toLowerCase());
-    if (taken(name)) { let n = 2; while (taken(`${name} (${n})`)) n += 1; name = `${name} (${n})`; }
-    state.meals.recipes.push({
-      id: uniqueId(name), name,
+    const fields = {
       ingredients: draft.ingredients.map((item) => item.replace(/\s*,\s*/g, " - ")).filter(Boolean),
       calories: Number(draft.calories || 0), protein: Number(draft.protein || 0),
       steps: draft.steps, tips: draft.tips,
-      ...(draft.sourceUrl ? { sourceUrl: draft.sourceUrl } : {})
-    });
-    recipeImportDraft = null; recipeImportOpen = false; recipeImportUrl = ""; recipeImportCaption = ""; recipeImportImages = []; recipeImportVideo = null;
-    showToast(`Added "${name}" to your recipes.`, { type: "info" });
+      ...(draft.sourceUrl ? { sourceUrl: draft.sourceUrl } : {}),
+      // Several videos: every link, and what differs between them, travel with the recipe.
+      ...((draft.sources || []).length > 1 ? { sources: draft.sources } : {}),
+      ...((draft.differences || []).length ? { differences: draft.differences } : {})
+    };
+    const target = recipeImportTargetId ? state.meals.recipes.find((recipe) => recipe.id === recipeImportTargetId) : null;
+    if (target) {
+      // Another video added to a saved recipe: it is updated in place (same id, so meal plans keep pointing at it).
+      ["sources", "differences", "sourceUrl"].forEach((key) => { delete target[key]; });
+      Object.assign(target, { name }, fields);
+    } else {
+      const taken = (candidate) => state.meals.recipes.some((recipe) => recipe.name.toLowerCase() === candidate.toLowerCase());
+      if (taken(name)) { let n = 2; while (taken(`${name} (${n})`)) n += 1; name = `${name} (${n})`; }
+      state.meals.recipes.push({ id: uniqueId(name), name, ...fields });
+    }
+    recipeImportDraft = null; recipeImportOpen = false; recipeImportUrl = ""; recipeImportCaption = ""; recipeImportImages = []; recipeImportVideo = null; recipeImportAddAnother = false; recipeImportTargetId = "";
+    showToast(target ? `Updated "${name}" with the new video.` : `Added "${name}" to your recipes.`, { type: "info" });
     autosaveState();
     render();
   });
@@ -15449,7 +15505,7 @@ function bindViewEvents() {
     // A click on the dimmed area (the dialog element itself, outside its panel) closes it.
     recipeDetailDialog.addEventListener("click", (event) => { if (event.target === recipeDetailDialog) closeRecipeDetail(); });
     // Use in Meals and Edit act on the recipe: forget the pop-up first (capture phase, before their own handlers redraw) so it does not reopen over the next screen.
-    recipeDetailDialog.addEventListener("click", (event) => { if (event.target.closest("[data-select-recipe], [data-edit-recipe]")) recipeDetailId = ""; }, true);
+    recipeDetailDialog.addEventListener("click", (event) => { if (event.target.closest("[data-select-recipe], [data-edit-recipe], [data-recipe-add-video]")) recipeDetailId = ""; }, true);
     recipeDetailDialog.querySelectorAll("[data-close-recipe-detail]").forEach((button) => button.addEventListener("click", closeRecipeDetail));
     recipeDetailDialog.querySelectorAll("[data-recipe-check]").forEach((box) => box.addEventListener("change", () => {
       if (box.checked) recipeChecked.add(box.dataset.recipeCheck); else recipeChecked.delete(box.dataset.recipeCheck);

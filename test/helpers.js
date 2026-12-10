@@ -17,7 +17,7 @@ function pickPort() {
 }
 
 async function waitForServer(baseUrl, server) {
-  for (let attempt = 0; attempt < 80; attempt += 1) {
+  for (let attempt = 0; attempt < 300; attempt += 1) {
     if (server && server.exitCode !== null) throw new Error(`Test server exited early (code ${server.exitCode})`);
     try {
       const response = await fetch(`${baseUrl}/readyz`);

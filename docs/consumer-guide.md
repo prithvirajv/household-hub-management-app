@@ -667,6 +667,8 @@ The people and what they owe come first. **+ Add a friend**, **Record a debt** a
   household like any other file; select the 📎 icon afterward to view it.
 
 ## Meals and Recipes
+**Several videos of the same recipe.** After a video has been read (the *Check the recipe* screen), press **+ Add another video of this recipe**, give it the next video's link, file or caption, and press **Read it and merge**. You still end up with ONE recipe: your first video's name and steps, every ingredient from every video, tips joined (a tip either video calls Important stays Important), and a **What differs between the videos** list that says, for each extra video, which amounts differ (*Salt: 1 tsp in the first video, 2 tsp in Instagram video 2*), which ingredients only it has or does not use, steps it does that the first video does not, **tips** only it gives or does not mention (and a tip one video marks Important and the other does not), a different name, and different calories or protein. The same amount written two ways (500 g / 500 grams) is not a difference. Repeat for as many videos as you like. The same button, **+ Add another video**, is in a saved recipe's pop-up: the recipe is updated in place, so meal plans that use it keep working. A recipe made from several videos shows a *N videos* tag on its card, and its pop-up lists every video's link and the differences. Nothing is saved until you check the result and press Add recipe (or Update recipe).
+
 
 1. Save a reusable recipe under **Recipes** with its ingredients and
    nutrition info.
