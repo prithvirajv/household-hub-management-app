@@ -419,3 +419,9 @@ test("Plan: the add-a-task bar and the log are on both the List and the Timeline
   assert.equal((renderDaily.match(/renderPlanQuickAdd\(/g) || []).length, 2);
   assert.ok(app.includes("function renderPlanQuickAdd(") && app.includes('<form id="planTaskForm"'));
 });
+
+test("Meals: the week wraps onto a second row when narrow instead of cutting Sunday off at the card's edge", () => {
+  const rule = css.match(/\.meal-grid \{[^}]*\}/)[0];
+  assert.match(rule, /repeat\(auto-fit, minmax\(min\(100%, \d+px\), 1fr\)\)/);
+  assert.ok(!/overflow-x:\s*auto/.test(rule), "no hidden sideways scrolling");
+});

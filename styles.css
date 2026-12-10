@@ -3670,9 +3670,9 @@ html[data-theme="dark"] .compact-row.overdue {
 
 .meal-grid {
   display: grid;
-  grid-template-columns: repeat(7, minmax(130px, 1fr));
+  /* Seven across when there is room, otherwise the days wrap onto a second row: never a day cut off at the card's edge. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
   gap: 0.55rem;
-  overflow-x: auto;
 }
 
 .meal-day {
