@@ -432,3 +432,10 @@ test("Plan: open items of Notes to-do lists can be added to the day (one, or a w
   assert.ok(app.includes("planTaskFromNoteItem(item, uniqueId(\"plan\"), planSelectedDate"));
   assert.ok(app.includes("applyPlanDoneToNote(state.notes?.entries, task.source"));
 });
+
+test("Notes: a lone pinned note keeps normal card width, a checklist note has no empty text line, the pin and toolbar icons are consistent", () => {
+  assert.ok(app.includes("const count = Math.max(1, notesColumnCount());"), "the full set of columns, even for one note");
+  assert.ok(app.includes("note-body-collapsed") && app.includes("data-note-add-text="));
+  assert.ok(app.includes('aria-pressed="${note.pinned ? "true" : "false"}">📌</button>'));
+  assert.match(css, /\.note-card-toolbar \{ justify-content: start; gap: 0\.3rem; \}/);
+});

@@ -344,6 +344,7 @@ let planDoneOpen = false;
 const planSubtasksOpen = new Set(); // tasks whose subtasks are shown
 let planCalendarOpen = false;
 let planSyncDoneChecked = false;
+const noteBodyOpen = new Set(); // checklist notes whose empty text box was asked for ("Add text above the list")
 let planNotesOpen = false; // the "From your to-do lists" fold
 let planNoteSyncChecked = true; // ticking a note-sourced task here also ticks it in Notes
 // School (Canvas): assignments and announcements read by the server from the links the person connected (the links themselves never reach the browser).
@@ -5115,7 +5116,7 @@ function notesColumnCount() {
   return Math.max(1, Math.min(4, Math.floor((width - 300) / 290)));
 }
 function notesBoardColumnsHtml(cardHtmlList) {
-  const count = Math.max(1, Math.min(notesColumnCount(), cardHtmlList.length || 1));
+  const count = Math.max(1, notesColumnCount()); // always the full set of columns, so a lone pinned note is as wide as the others, not the whole page
   notesColumnCountShown = notesColumnCount();
   const columns = Array.from({ length: count }, () => []);
   cardHtmlList.forEach((html, index) => columns[index % count].push(html));
@@ -5245,7 +5246,7 @@ function renderNoteLabelPicker(note = null, compact = false) {
   const selected = new Set(note?.labels || []);
   const count = selected.size;
   const summary = compact
-    ? `<summary title="Add label" aria-label="${count ? `${count} labels selected` : "Add label"}">◇</summary>`
+    ? `<summary title="Add label" aria-label="${count ? `${count} labels selected` : "Add label"}">🏷️</summary>`
     : `<summary>${count ? `${count} selected` : "No labels"}</summary>`;
   return `<details class="note-label-picker ${compact ? "note-label-picker-compact" : ""}">
     ${summary}
@@ -5333,10 +5334,10 @@ function renderNoteCard(note) {
     <div class="note-card-head">
       ${note.trashed ? "<span></span>" : `<button class="note-drag-handle" data-note-drag-handle="${note.id}" type="button" draggable="true" aria-label="Drag to reorder ${escapeHtml(note.title || "note")}" title="Drag to reorder (or use Move earlier / later in the ⋮ menu)">⠿</button>`}
       <input class="note-title-input" data-note-title="${note.id}" value="${escapeHtml(note.title || "")}" placeholder="Untitled note" aria-label="Note title">
-      <button class="note-icon-button ${note.pinned ? "active" : ""}" data-pin-note="${note.id}" type="button" aria-label="${note.pinned ? "Unpin note" : "Pin note"}" title="${note.pinned ? "Unpin note" : "Pin note"}" aria-pressed="${note.pinned ? "true" : "false"}">⌖</button>
+      <button class="note-icon-button ${note.pinned ? "active" : ""}" data-pin-note="${note.id}" type="button" aria-label="${note.pinned ? "Unpin note" : "Pin note"}" title="${note.pinned ? "Unpin note" : "Pin note"}" aria-pressed="${note.pinned ? "true" : "false"}">📌</button>
     </div>
     <div class="note-match-hint" data-note-match-hint="${note.id}" role="status" ${noteMatchLocations(note, state.notes.search).length ? "" : "hidden"}>${escapeHtml(noteMatchLocations(note, state.notes.search).length ? `Matches: ${noteMatchLocations(note, state.notes.search).join(", ")}` : "")}</div>
-    <textarea class="note-body-input" data-note-body="${note.id}" rows="${note.body ? "2" : "1"}" placeholder="Take a note..." aria-label="Note body">${escapeHtml(note.body || "")}</textarea>
+    <textarea class="note-body-input ${!note.body && note.showChecklist && (note.checklist || []).length && !noteBodyOpen.has(note.id) ? "note-body-collapsed" : ""}" data-note-body="${note.id}" rows="${note.body ? "2" : "1"}" placeholder="Take a note..." aria-label="Note body">${escapeHtml(note.body || "")}</textarea>
     ${note.reminder ? `<div class="note-reminder">Reminder · ${formatDateTime(note.reminder)}</div>` : ""}
     ${linkedBillName(note) ? `<div class="note-reminder note-linked-bill">🧾 Linked to ${escapeHtml(linkedBillName(note))}</div>` : ""}
     ${noteLinkedImages(note.id).length ? `<div class="note-image-gallery">${noteLinkedImages(note.id).map((item) => `<div class="note-image-thumb">
@@ -5353,15 +5354,16 @@ function renderNoteCard(note) {
     ${note.showChecklist && completed.length ? `<details class="note-completed"><summary>${completed.length} completed ${completed.length === 1 ? "item" : "items"}</summary>${completed.map(checklistRow).join("")}</details>` : ""}
     <div class="note-labels" data-note-label-list="${note.id}">${note.labels.map((label) => `<span>${escapeHtml(label)}</span>`).join("")}</div>
     ${note.trashed ? `<div class="note-card-actions"><button data-restore-note="${note.id}" type="button">Restore</button><button class="danger-button" data-delete-note-forever="${note.id}" type="button">Delete permanently</button></div>` : `<div class="note-card-toolbar">
-      <label class="note-color-control" title="Change color"><span aria-hidden="true">◉</span><select data-note-color="${note.id}" aria-label="Change note color"><option value="#ffffff" ${note.color === "#ffffff" ? "selected" : ""}>White</option><option value="#fff7d6" ${note.color === "#fff7d6" ? "selected" : ""}>Yellow</option><option value="#eef7ff" ${note.color === "#eef7ff" ? "selected" : ""}>Blue</option><option value="#eaf8ef" ${note.color === "#eaf8ef" ? "selected" : ""}>Green</option><option value="#fff0ee" ${note.color === "#fff0ee" ? "selected" : ""}>Coral</option></select></label>
-      <details class="note-toolbar-popover"><summary title="Set reminder" aria-label="Set reminder">◷</summary><div class="note-toolbar-popover-panel"><label>Reminder date<input type="date" data-note-reminder-date="${note.id}" value="${escapeHtml((note.reminder || "").slice(0, 10))}"></label><label>Time<input type="text" inputmode="numeric" class="time24-input" placeholder="HH:MM" maxlength="5" data-note-reminder-time="${note.id}" value="${escapeHtml((note.reminder || "").slice(11, 16))}"></label></div></details>
+      <label class="note-color-control" title="Change color"><span aria-hidden="true">🎨</span><select data-note-color="${note.id}" aria-label="Change note color"><option value="#ffffff" ${note.color === "#ffffff" ? "selected" : ""}>White</option><option value="#fff7d6" ${note.color === "#fff7d6" ? "selected" : ""}>Yellow</option><option value="#eef7ff" ${note.color === "#eef7ff" ? "selected" : ""}>Blue</option><option value="#eaf8ef" ${note.color === "#eaf8ef" ? "selected" : ""}>Green</option><option value="#fff0ee" ${note.color === "#fff0ee" ? "selected" : ""}>Coral</option></select></label>
+      <details class="note-toolbar-popover"><summary title="Set reminder" aria-label="Set reminder">🔔</summary><div class="note-toolbar-popover-panel"><label>Reminder date<input type="date" data-note-reminder-date="${note.id}" value="${escapeHtml((note.reminder || "").slice(0, 10))}"></label><label>Time<input type="text" inputmode="numeric" class="time24-input" placeholder="HH:MM" maxlength="5" data-note-reminder-time="${note.id}" value="${escapeHtml((note.reminder || "").slice(11, 16))}"></label></div></details>
       <div class="note-toolbar-labels">${renderNoteLabelPicker(note, true)}</div>
       ${renderNoteBillLinkPicker(note)}
       <label class="note-icon-button note-photo-upload" title="Add a photo" aria-label="Add a photo to this note">📷<input type="file" accept="image/*" data-note-photo-upload="${note.id}" hidden></label>
-      <button data-archive-note="${note.id}" type="button" title="${note.archived ? "Unarchive" : "Archive"}" aria-label="${note.archived ? "Unarchive note" : "Archive note"}">↓</button>
+      <button data-archive-note="${note.id}" type="button" title="${note.archived ? "Unarchive" : "Archive"}" aria-label="${note.archived ? "Unarchive note" : "Archive note"}">${note.archived ? "📤" : "📥"}</button>
       <details class="note-more-menu"><summary title="More actions" aria-label="More actions">⋮</summary><div class="note-more-menu-panel">
         <button data-move-note="${note.id}:-1" type="button">Move earlier</button>
         <button data-move-note="${note.id}:1" type="button">Move later</button>
+        ${!note.body && note.showChecklist ? `<button data-note-add-text="${note.id}" type="button">Add text above the list</button>` : ""}
         <button data-duplicate-note="${note.id}" type="button">Make a copy</button>
         <button data-toggle-note-checklist="${note.id}" type="button">${note.showChecklist ? "Hide checkboxes" : "Show checkboxes"}</button>
         <button data-share-note="${note.id}" type="button">Share</button>
@@ -12985,6 +12987,11 @@ function bindViewEvents() {
   // Reordering: drag a card by its handle onto another card (it lands just before that one), or use Move earlier / later (keyboard and touch).
   const NOTE_DRAG_TYPE = "application/x-familyloop-note";
   const saveNoteOrder = () => { autosaveState(); render(); };
+  document.querySelectorAll("[data-note-add-text]").forEach((button) => button.addEventListener("click", () => {
+    noteBodyOpen.add(button.dataset.noteAddText);
+    render();
+    document.querySelector(`[data-note-body="${button.dataset.noteAddText}"]`)?.focus();
+  }));
   document.querySelectorAll("[data-note-drag-handle]").forEach((handle) => {
     handle.addEventListener("dragstart", (event) => {
       event.dataTransfer.setData(NOTE_DRAG_TYPE, handle.dataset.noteDragHandle);

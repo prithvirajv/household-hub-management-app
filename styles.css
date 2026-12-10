@@ -10793,3 +10793,21 @@ html[data-theme="dark"] .positive { --green: #6ee5be; }
   .plan-task-row-daily .plan-steps-action { display: none; }
   .plan-task-row-daily .plan-steps-meta { display: inline; }
 }
+
+/* Notes, calmer: the toolbar sits together at the left (it was spread across the whole card, so six icons were a card-width apart), a checklist note
+   has no empty "Take a note..." line above its list, the pin is a pin, and the grip dots only show when you point at a note. */
+.note-card-toolbar { justify-content: start; gap: 0.3rem; }
+.note-card-toolbar > button, .note-card-toolbar > label, .note-card-toolbar summary, .note-color-control { color: var(--text); }
+.note-body-collapsed { height: 0; min-height: 0; padding: 0; margin: 0; overflow: hidden; border: 0; }
+.note-body-collapsed:focus { height: auto; min-height: 1.6rem; }
+.note-icon-button:not(.active) { filter: grayscale(1); opacity: 0.55; }
+.note-icon-button:hover, .note-icon-button:focus-visible { filter: none; opacity: 1; }
+@media (hover: hover) {
+  .note-card .note-drag-handle { opacity: 0; }
+  .note-card:hover .note-drag-handle, .note-card:focus-within .note-drag-handle { opacity: 0.7; }
+}
+.note-body-input.note-body-collapsed:placeholder-shown:not(:focus) { height: 0; min-height: 0; margin: 0; }
+.note-card-toolbar { opacity: 0.8; }
+.note-card-toolbar > button, .note-card-toolbar > label, .note-card-toolbar summary, .note-color-control { font-size: 1rem; }
+.note-card-toolbar .note-label-picker summary::after { content: none; }
+.note-body-input { font: inherit; }

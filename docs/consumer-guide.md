@@ -545,7 +545,7 @@ Drag a card by its ⠿ handle onto another card to put it just before that one (
 
 The search box shows how many notes match, and starts empty each time you open Notes.
 
-Notes are a board of cards that pack by height, with your views and labels as a row of pills above it. A card's colour, reminder, labels, photo and archive buttons, and a checklist row's sub-item, add-to-Plan and delete buttons, appear when you point at it or tab into it.
+Notes are a board of cards that pack by height, with your views and labels as a row of pills above it. A card's colour, reminder, labels, photo and archive buttons, and a checklist row's sub-item, add-to-Plan and delete buttons, appear when you point at it or tab into it. A checklist note has no empty text line above its list (open **⋮, Add text above the list** to write a description there), and a lone pinned note is as wide as the others instead of stretching across the page. The row of icons at the bottom of a card sits together at the left: 🎨 colour, 🔔 reminder, 🏷️ labels, 🧾 link to a bill, 📷 photo, 📥 archive and ⋮ more; the grip dots for dragging appear when you point at a note.
 
 
 1. Create a note, give it a label and color, and add a checklist if it
