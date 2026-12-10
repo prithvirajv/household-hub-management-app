@@ -6078,6 +6078,25 @@ function renderPlanFromCalendar() {
   </details>`;
 }
 
+// The add-a-task bar: shown on both tabs (List and Timeline), so a task can be added wherever you are.
+function renderPlanQuickAdd({ editingTask, dayLabel, formDuration, formEndTime }) {
+  return `
+            <form id="planTaskForm" class="plan-task-form plan-task-form-daily plan-quick-add">
+              <input name="title" aria-label="Add a task for ${dayLabel}" placeholder="Add a task for ${dayLabel}…" value="${escapeHtml(editingTask?.title || "")}" required>
+              <input name="startTime" type="text" inputmode="numeric" class="time24-input plan-quick-time" aria-label="Start time (optional, 24-hour, like 16:30)" placeholder="Time" maxlength="5" value="${escapeHtml(editingTask?.startTime || "")}">
+              <button type="submit">${editingTask ? "Save changes" : "Add"}</button>
+              <details class="plan-more-options" ${editingTask ? "open" : ""}>
+                <summary>Repeat, length or reminder</summary>
+              <label>Duration (min)<input name="durationMinutes" type="number" min="5" step="5" value="${formDuration}"></label>
+              <label>End time<input name="endTimeDisplay" type="text" class="time24-input" value="${escapeHtml(formEndTime)}" readonly tabindex="-1"></label>
+              <label>Repeat<select name="recurrence">${Object.entries(planRecurrenceLabels).map(([value, label]) => `<option value="${value}" ${editingTask && editingTask.recurrence === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+              <label>Remind me by email<select name="remind"><option value="">No reminder</option>${[[0, "When it starts"], [10, "10 minutes before"], [60, "1 hour before"], [1440, "The day before"]].map(([minutes, label]) => `<option value="${minutes}" ${editingTask && editingTask.remindMinutes === minutes ? "selected" : ""}>${label}</option>`).join("")}</select><small class="muted">Needs a start time.</small></label>
+              </details>
+              ${editingTask ? `<button class="ghost" id="cancelPlanTaskEditButton" type="button">Cancel</button>` : ""}
+            </form>
+`;
+}
+
 // "Log what actually happened": on both tabs (folded away until needed), so it is never a trip to another screen.
 function renderPlanLogPanel({ editingLog, logsToday, dailyTasks, dayLabel }) {
   return `
@@ -6165,25 +6184,14 @@ function renderDailyPlan() {
           ${renderPlanWeekStrip()}
           ${renderPlanNextTaskBanner(scheduled)}
           ${planTab === "list" ? `<section class="card plan-todo-card" role="tabpanel" aria-labelledby="planTabList">
-            <form id="planTaskForm" class="plan-task-form plan-task-form-daily plan-quick-add">
-              <input name="title" aria-label="Add a task for ${dayLabel}" placeholder="Add a task for ${dayLabel}…" value="${escapeHtml(editingTask?.title || "")}" required>
-              <input name="startTime" type="text" inputmode="numeric" class="time24-input plan-quick-time" aria-label="Start time (optional, 24-hour, like 16:30)" placeholder="Time" maxlength="5" value="${escapeHtml(editingTask?.startTime || "")}">
-              <button type="submit">${editingTask ? "Save changes" : "Add"}</button>
-              <details class="plan-more-options" ${editingTask ? "open" : ""}>
-                <summary>Repeat, length or reminder</summary>
-              <label>Duration (min)<input name="durationMinutes" type="number" min="5" step="5" value="${formDuration}"></label>
-              <label>End time<input name="endTimeDisplay" type="text" class="time24-input" value="${escapeHtml(formEndTime)}" readonly tabindex="-1"></label>
-              <label>Repeat<select name="recurrence">${Object.entries(planRecurrenceLabels).map(([value, label]) => `<option value="${value}" ${editingTask && editingTask.recurrence === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
-              <label>Remind me by email<select name="remind"><option value="">No reminder</option>${[[0, "When it starts"], [10, "10 minutes before"], [60, "1 hour before"], [1440, "The day before"]].map(([minutes, label]) => `<option value="${minutes}" ${editingTask && editingTask.remindMinutes === minutes ? "selected" : ""}>${label}</option>`).join("")}</select><small class="muted">Needs a start time.</small></label>
-              </details>
-              ${editingTask ? `<button class="ghost" id="cancelPlanTaskEditButton" type="button">Cancel</button>` : ""}
-            </form>
+            ${renderPlanQuickAdd({ editingTask, dayLabel, formDuration, formEndTime })}
             ${renderPlanFromCalendar()}
             ${planUnfinished.length ? `<div class="plan-rollover" role="status"><span><b>${planUnfinished.length} unfinished</b> from earlier days: ${escapeHtml(planUnfinished.slice(0, 3).map((task) => task.title).join(", "))}${planUnfinished.length > 3 ? "…" : ""}</span><button type="button" class="pill-button" data-plan-roll-over>Move to today</button></div>` : ""}
             ${planTodoRows.length ? renderPlanTaskGroups(planTodoRows) : `<div class="plan-first-use"><p class="muted">Nothing planned for this day yet. Add a task above${planSuggest && (planSuggest.yesterday.length || planSuggest.note) ? ", or start from:" : "."}</p>${planSuggest && planSuggest.yesterday.length ? `<button type="button" class="ghost" data-plan-copy-yesterday>Repeat yesterday's ${planSuggest.yesterday.length} task${planSuggest.yesterday.length === 1 ? "" : "s"}</button>` : ""}${planSuggest && planSuggest.note ? `<button type="button" class="ghost" data-plan-from-note="${escapeHtml(planSuggest.note.id)}">Add the ${planSuggest.note.items.length} open item${planSuggest.note.items.length === 1 ? "" : "s"} from "${escapeHtml(planSuggest.note.title)}"</button>` : ""}</div>`}
           </section>
           ${renderPlanLogPanel({ editingLog, logsToday, dailyTasks, dayLabel })}` : ""}
           ${planTab === "timeline" ? `<div role="tabpanel" aria-labelledby="planTabTimeline" class="plan-timeline-tab">
+          <section class="card plan-quick-card">${renderPlanQuickAdd({ editingTask, dayLabel, formDuration, formEndTime })}</section>
           ${renderPlanLogPanel({ editingLog, logsToday, dailyTasks, dayLabel })}
           <div class="plan-timeline" style="height:${timelineHeight + 28}px">
             <div class="plan-timeline-hours-label"></div>

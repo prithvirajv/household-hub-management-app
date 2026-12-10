@@ -413,3 +413,9 @@ test("Paycheck/Income: the real pay dates of the month show on each card (not th
   assert.ok(app.includes('<summary>Change dates, repeat or deposit account</summary>') && app.includes('"First pay date"'));
   assert.ok(!app.includes("<summary>${formatShortDate(paycheck.date)} · "), "the summary no longer shows the series' first date");
 });
+
+test("Plan: the add-a-task bar and the log are on both the List and the Timeline tab", () => {
+  const renderDaily = app.slice(app.indexOf("function renderDailyPlan()"));
+  assert.equal((renderDaily.match(/renderPlanQuickAdd\(/g) || []).length, 2);
+  assert.ok(app.includes("function renderPlanQuickAdd(") && app.includes('<form id="planTaskForm"'));
+});
