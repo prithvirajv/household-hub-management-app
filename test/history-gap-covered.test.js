@@ -38,3 +38,31 @@ test("the months still empty are named, for notices that are partly covered", ()
   assert.equal(historyGapMissingMonths({ ...wide, accountId: "" }, rows, []), null, "a notice with no account cannot be judged");
   assert.deepEqual(historyGapMissingMonths({ ...wide, fromMonth: "2025-11", toMonth: "2026-01" }, rows, []), ["2025-11", "2025-12"]);
 });
+
+test("the missing-history summary is one row per account and shrinks as months get records", () => {
+  const { historyGapSummary } = require("../lib/shared-logic");
+  const notices = [
+    { id: "n1", accountId: "dcu", accountName: "DCU", fromMonth: "2026-01", toMonth: "2026-07", oldestReturned: "2026-07-27" },
+    { id: "n2", accountId: "amex", accountName: "AMEX", fromMonth: "2026-01", toMonth: "2026-07", oldestReturned: "2026-08-01" },
+    { id: "n3", accountId: "amex", accountName: "AMEX", fromMonth: "2026-09", toMonth: "2026-10", oldestReturned: "2026-10-21" }
+  ];
+  const row = (date, accountId) => ({ date, accountId });
+  let rows = historyGapSummary(notices, [row("2026-01-05", "dcu"), row("2026-04-02", "dcu")], []);
+  assert.equal(rows.length, 2, "two notices for AMEX are one row");
+  const dcu = rows.find((item) => item.accountId === "dcu");
+  assert.deepEqual(dcu.missing, ["2026-02", "2026-03", "2026-05", "2026-06", "2026-07"]);
+  assert.equal(dcu.total, 7);
+  assert.equal(dcu.covered, 2);
+  const amex = rows.find((item) => item.accountId === "amex");
+  assert.equal(amex.total, 9);
+  assert.deepEqual(amex.noticeIds, ["n2", "n3"]);
+  assert.equal(amex.oldestReturned, "2026-08-01");
+  // import statements: months drop off, and a fully covered account disappears
+  rows = historyGapSummary(notices, ["01", "02", "03", "04", "05", "06", "07"].map((m) => row(`2026-${m}-10`, "dcu")), []);
+  assert.equal(rows.find((item) => item.accountId === "dcu"), undefined);
+  assert.equal(rows.length, 1);
+  rows = historyGapSummary(notices, [...["01", "02", "03", "04", "05", "06", "07"].map((m) => row(`2026-${m}-10`, "dcu")), row("2026-09-03", "amex")], []);
+  assert.deepEqual(rows[0].missing, ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-10"]);
+  assert.equal(rows[0].covered, 1);
+  assert.deepEqual(historyGapSummary([], [], []), []);
+});

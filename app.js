@@ -12292,7 +12292,8 @@ function bindViewEvents() {
   document.querySelectorAll("[data-plan-keep]").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(`plan:${button.dataset.planKeep}`)));
   document.querySelectorAll("[data-home-sync-link]").forEach((button) => button.addEventListener("click", () => syncLinkedAccount(button.dataset.homeSyncLink, addBankStreamRows)));
   document.querySelectorAll("[data-ack-history-gap]").forEach((button) => button.addEventListener("click", () => {
-    state.historyGapNotices = (state.historyGapNotices || []).filter((notice) => notice.id !== button.dataset.ackHistoryGap);
+    const acked = new Set(String(button.dataset.ackHistoryGap).split(","));
+    state.historyGapNotices = (state.historyGapNotices || []).filter((notice) => !acked.has(notice.id));
     autosaveState();
     render();
   }));
@@ -19383,16 +19384,6 @@ function historyGapMonths(gap) {
   return gap.fromMonth === gap.toMonth ? formatMonth(gap.fromMonth) : `${formatMonth(gap.fromMonth)} to ${formatMonth(gap.toMonth)}`;
 }
 
-// " - still empty: Feb, Mar, May, Jun 2026" for a notice whose range has some months already covered by the person's own records; "" for a one-month
-// notice or when nothing in the range is covered (the range already says it).
-function historyGapStillEmpty(notice) {
-  const missing = historyGapMissingMonths(notice, state.transactions, state.transactionInboxDrafts) || [];
-  if (notice.fromMonth === notice.toMonth || !missing.length) return "";
-  const years = [...new Set(missing.map((month) => month.slice(0, 4)))];
-  const label = (year) => `${missing.filter((month) => month.startsWith(year)).map((month) => new Date(Number(year), Number(month.slice(5)) - 1, 1).toLocaleDateString("en-US", { month: "short" })).join(", ")} ${year}`;
-  return ` - still empty: ${years.map(label).join("; ")}`;
-}
-
 function historyGapDialogText(gaps, nameOf) {
   const lines = gaps.map((gap) => `• ${nameOf(gap.remoteId) || gap.name}: ${historyGapMonths(gap)} will NOT be imported (${gap.oldestReturned ? `the bank's rows only start on ${gap.oldestReturned}` : "SimpleFIN did not answer for this period"})`);
   return `The bank did not return all the history you asked for.\n\n${lines.join("\n")}\n\nThose whole months are left out on purpose - half a month would make the ledger wrong and double up when you import it yourself. After this, import those months for ${gaps.length === 1 ? "that account" : "those accounts"} from a bank statement: Transactions, then Import a statement, and pick the account.\n\nImport everything else now?`;
@@ -19413,13 +19404,23 @@ function openGapNotices() {
 }
 
 function renderHistoryGapCard() {
-  const notices = openGapNotices();
-  if (!notices.length) return "";
+  const rows = historyGapSummary(openGapNotices(), state.transactions, state.transactionInboxDrafts);
+  if (!rows.length) return "";
+  const missingTotal = rows.reduce((sum, row) => sum + row.missing.length, 0);
+  // Everything here is worked out from the records as they are now: import a statement and the months it covers drop off, the bar fills, and the
+  // whole card goes away when the last month has a record.
   return `<section class="card history-gap-card" role="alert">
-    <div class="card-label">Action needed</div><h3>Some bank history is missing - import it from a statement</h3>
-    <p class="muted">The bank did not return these months, so they were left out rather than half-filled. For each, go to Transactions, choose Import a statement, and pick the account. A notice disappears by itself once your records cover every month it names; you can also mark it done.</p>
-    ${notices.map((notice) => `<div class="compact-row"><div><strong>${escapeHtml(accountName(notice.accountId) || notice.accountName)}</strong><small>${escapeHtml(historyGapMonths(notice))}${escapeHtml(historyGapStillEmpty(notice))} · ${notice.oldestReturned ? `the bank's rows start on ${escapeHtml(notice.oldestReturned)}` : "SimpleFIN did not answer for this period"}</small></div>
-      <div class="button-row"><button class="pill-button" data-goto-view="transactions" type="button">Import a statement</button><button class="ghost" data-ack-history-gap="${escapeHtml(notice.id)}" type="button">I've imported it</button></div></div>`).join("")}
+    <div class="card-label">Action needed</div><h3>${missingTotal} month${missingTotal === 1 ? "" : "s"} of bank history ${missingTotal === 1 ? "is" : "are"} still missing${rows.length > 1 ? ` across ${rows.length} accounts` : ""}</h3>
+    <p class="muted">The bank did not return these months, so they were left out rather than half-filled. Import a statement for each account: a month leaves this list as soon as it has records.</p>
+    ${rows.map((row) => {
+      const name = accountName(row.accountId) || row.accountName || "Account";
+      const pct = row.total ? Math.round((row.covered / row.total) * 100) : 0;
+      return `<div class="compact-row history-gap-row"><div><strong>${escapeHtml(name)}</strong>
+        <small>Still missing: ${escapeHtml(monthRunsLabel(row.missing))}</small>
+        <div class="history-gap-progress" role="progressbar" aria-label="Months of ${escapeHtml(name)} history filled in" aria-valuemin="0" aria-valuemax="${row.total}" aria-valuenow="${row.covered}"><span style="width:${pct}%"></span></div>
+        <small class="muted">${row.covered} of ${row.total} months have records${row.oldestReturned ? ` · the bank's rows start on ${escapeHtml(row.oldestReturned)}` : ""}</small></div>
+      <div class="button-row">${row.accountId ? `<button class="pill-button" data-statement-gap-import="${escapeHtml(row.accountId)}" type="button">Import a statement</button>` : `<button class="pill-button" data-goto-view="transactions" type="button">Import a statement</button>`}<button class="ghost" data-ack-history-gap="${escapeHtml(row.noticeIds.join(","))}" type="button">I've imported it</button></div></div>`;
+    }).join("")}
   </section>`;
 }
 

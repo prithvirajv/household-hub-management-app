@@ -439,3 +439,10 @@ test("Notes: a lone pinned note keeps normal card width, a checklist note has no
   assert.ok(app.includes('aria-pressed="${note.pinned ? "true" : "false"}">📌</button>'));
   assert.match(css, /\.note-card-toolbar \{ justify-content: start; gap: 0\.3rem; \}/);
 });
+
+test("Home: the missing-bank-history card is worked out from the records now (one row per account, months still missing, a progress bar, a direct import button)", () => {
+  assert.ok(app.includes("historyGapSummary(openGapNotices(), state.transactions, state.transactionInboxDrafts)"));
+  assert.ok(app.includes("Still missing: ${escapeHtml(monthRunsLabel(row.missing))}") && app.includes("history-gap-progress"));
+  assert.ok(app.includes('data-statement-gap-import="${escapeHtml(row.accountId)}"'), "Import a statement opens Transactions on that account");
+  assert.ok(app.includes('split(",")'), "one 'I've imported it' clears all of an account's notices");
+});

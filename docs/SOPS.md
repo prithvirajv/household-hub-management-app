@@ -593,7 +593,7 @@ The Ledger draws `LEDGER_PAGE_SIZE` (200) rows at a time (`ledgerRowLimit`, rese
 account was 830 rows and 3.5 MB of markup (51,000 elements, two menus per row), about 1.2 s per render on a laptop and far worse on a phone. On phones (max-width 760px): the
 top bar's icon buttons sit in one row, the month input cannot exceed the screen (iOS gives it its own minimum width), the bottom tab bar clears the home-indicator strip
 (`viewport-fit=cover` in `index.html` makes `env(safe-area-inset-*)` real; the bar's bottom padding has a 20px floor because a tap in that strip is taken by the system), and a
-file's ⋮ menu is height-capped to the room above the bar. `historyGapMissingMonths` feeds the "still empty" text of history-gap notices.
+file's ⋮ menu is height-capped to the room above the bar. `historyGapMissingMonths` and `historyGapSummary` (one row per account: months still missing, months covered, notice ids) feed Home's missing-history card, which is worked out from the records on every draw.
 
 ### Long lists and lazy menus
 Bank stream enriches (`enrichBankRow`: possible duplicate, refund and transfer matches, confidence, held reason, each a scan of the ledger) only the rows it draws

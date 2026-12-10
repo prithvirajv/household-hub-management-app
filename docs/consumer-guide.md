@@ -1037,6 +1037,7 @@ limit is raised (it is now 4 MB, and the activity log keeps its newest 300 entri
   ledger or waiting in Bank stream are skipped, and rows you removed earlier
   (Clean up) come back. If you're replacing hand-entered history, clean it up
   first so the two don't double up.
+- **The "bank history is still missing" card on Home** has one row per account: the months still missing ("Jan–Feb, Apr–Jul 2026"), a bar showing how many of the months it names already have records, and **Import a statement**, which opens Transactions on that account. It updates itself: import a statement and its months drop off the list and the bar fills; when every month has records the account's row (and finally the whole card) disappears. **I've imported it** clears an account's notices by hand.
 - **Sync or import just some accounts:** when a bank link has more than one
   account, the **▾** beside **Sync now** lets you tick **All
   accounts**, a whole group (**Checking accounts**, **Credit cards**, and

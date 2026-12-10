@@ -10811,3 +10811,9 @@ html[data-theme="dark"] .positive { --green: #6ee5be; }
 .note-card-toolbar > button, .note-card-toolbar > label, .note-card-toolbar summary, .note-color-control { font-size: 1rem; }
 .note-card-toolbar .note-label-picker summary::after { content: none; }
 .note-body-input { font: inherit; }
+
+/* Home, missing bank history: one row per account, with a bar that fills as statements are imported. */
+.history-gap-row .history-gap-progress { height: 8px; margin: 0.4rem 0 0.25rem; border-radius: 999px; background: var(--soft-blue); overflow: hidden; }
+.history-gap-row .history-gap-progress > span { display: block; height: 100%; border-radius: 999px; background: var(--green); }
+.history-gap-row > div:first-child { min-width: 0; flex: 1 1 220px; }
+.history-gap-row .history-gap-progress { display: block; width: 100%; background: var(--line); }
