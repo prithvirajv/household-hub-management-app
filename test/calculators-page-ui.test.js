@@ -10,7 +10,7 @@ const html = read("index.html");
 
 test("Calculators is a page of its own under Personal, with its maths loaded before the page code", () => {
   assert.match(app, /\["calculators", "Calculators", "🧮"\]/);
-  assert.match(app, /\["Personal", \["journal", "plan", "goals", "calculators"\]\]/);
+  assert.match(app, /\["Money", \["budget", "transactions", "wealth", "calculators"\]\]/, "a link of its own in the Money section");
   assert.match(app, /calculators: renderCalculators,/);
   assert.match(app, /currentView === "calculators"\s*\? "Calculators"/, "has its own title");
   assert.match(app, /isHomeView \|\| currentView === "calculators"/, "no month picker or CSV button here");

@@ -34,20 +34,23 @@ const views = [
 // Related pages share one sidebar link and show a row of tabs at the top of the page. Every page keeps its own view key (so #bills, links and
 // bookmarks still open it); the sidebar link is the group's first page. Keyed by that first page.
 const VIEW_GROUPS = {
-  budget: { label: "Budget", icon: "📊", tabs: [["budget", "Plan"], ["bills", "Bills"], ["paychecks", "Income"]] },
-  wealth: { label: "Wealth", icon: "🏦", tabs: [["wealth", "Net worth"], ["investments", "Investments"], ["prices", "Prices"], ["partners", "Partners"]] },
+  budget: { label: "Budget", icon: "📊", tabs: [["budget", "Plan"], ["bills", "Bills"], ["paychecks", "Income"], ["ious", "Shared expenses"]] },
+  transactions: { label: "Activity", icon: "💳", tabs: [["transactions", "Transactions"], ["reports", "Reports"]] },
+  wealth: { label: "Wealth", icon: "🏦", tabs: [["wealth", "Net worth"], ["investments", "Investments"], ["prices", "Prices"], ["partners", "Partners"], ["goals", "Goals"]] },
+  notes: { label: "Notes", icon: "📝", tabs: [["notes", "Notes"], ["documents", "Documents"]] },
   meals: { label: "Meals", icon: "🍲", tabs: [["meals", "Week plan"], ["recipes", "Recipes"]] },
-  ious: { label: "Shared", icon: "💸", tabs: [["ious", "Shared expenses"], ["sharing", "Sharing"]] }
+  plan: { label: "Plan", icon: "📋", tabs: [["plan", "Plan"], ["journal", "Journal"]] },
+  profile: { label: "Profile", icon: "👤", tabs: [["profile", "Profile"], ["sharing", "Sharing"], ["help", "Help"]] }
 };
 // The group a page belongs to ("" for a page on its own).
 const viewGroupOf = (key) => Object.keys(VIEW_GROUPS).find((group) => VIEW_GROUPS[group].tabs.some(([tabKey]) => tabKey === key)) || "";
 
 const NAV_SECTIONS = [
   ["Overview", ["home"]],
-  ["Money", ["budget", "transactions", "wealth", "reports"]],
-  ["Household", ["calendar", "notes", "meals", "documents", "ious"]],
-  ["Personal", ["journal", "plan", "goals", "calculators"]],
-  ["Settings", ["profile", "help", "admin"]]
+  ["Money", ["budget", "transactions", "wealth", "calculators"]],
+  ["Household", ["calendar", "notes", "meals"]],
+  ["Personal", ["plan"]],
+  ["Settings", ["profile", "admin"]]
 ];
 
 let state = null;
@@ -2367,6 +2370,8 @@ function syncHistoryToView() {
 // Scrollable lists inside a page whose position survives a re-render (see render).
 const INNER_SCROLL_SELECTORS = [".ledger-entry-list", ".tag-transaction-list"];
 let lastInnerScrollKey = "";
+let lastRenderedView = "";
+let investmentsLastAutoRefresh = 0;
 
 function render() {
   if (!state) return;
@@ -2405,6 +2410,12 @@ function render() {
   lastInnerScrollKey = innerScrollKey;
   bindViewEvents();
   syncAssistantButton();
+  // Opening the Investments tab (clicking it, or loading straight onto it) fetches fresh prices; redraws within the page don't repeat it.
+  if (currentView === "investments" && lastRenderedView !== "investments" && !investmentsPriceBusy && Date.now() - investmentsLastAutoRefresh > 30000) {
+    investmentsLastAutoRefresh = Date.now();
+    void investmentsRefreshPrices();
+  }
+  lastRenderedView = currentView;
   if (currentView === "admin" && !adminData) loadAdminData();
   if (["documents", "wealth", "notes"].includes(currentView) && !documentsData) loadDocumentsData();
   if (["wealth", "transactions", "home"].includes(currentView) && !linkedAccounts) loadLinkedAccounts();
@@ -9947,18 +9958,18 @@ function netWorthStockGroupCard(group, { account = null, accountIndex = -1, bala
   return `<article class="account-item stock-group-card ${account ? "investment-account-card" : ""}" draggable="true" ${dragAttrs}>
     <span class="net-worth-drag-handle" aria-hidden="true" title="Drag to reorder">⠿</span>
     <div class="stock-group-main">
-      <div class="stock-group-grid">
-        <div class="name-field"><span>Name</span><strong>${escapeHtml(name)}</strong>${account?.closedAt ? `<span class="pill pill-warning" title="No new transactions can be added after ${formatShortDate(account.closedAt)}">Closed ${formatShortDate(account.closedAt)}</span>` : ""}</div>
-        <div class="stock-group-stat"><span>Asset class</span><strong>${account && !group.items.length ? "Investment account" : assetClassLabelForHoldings(group.items)}</strong></div>
-        <div class="stock-group-stat"><span>Holdings</span><strong>${holdingsLabel}</strong>${holdingsAction}</div>
-      </div>
-      <div class="stock-group-foot">
-        <div class="stock-group-chips">${group.items.map((item) => `<span class="stock-chip">${escapeHtml(holdingChipLabel(item))}</span>`).join("")}</div>
+      <div class="stock-group-head">
         <div class="account-edit-actions">
           <button type="button" class="ghost account-edit-toggle" data-toggle-account-edit="${editKey}" aria-expanded="${editing ? "true" : "false"}">${editing ? "Hide account details" : "Edit account"}</button>
           <button class="icon-button danger-button account-remove-button" ${account ? `data-delete-account="${accountIndex}"` : `data-delete-stock-group="${group.groupId}"`} type="button" aria-label="Remove ${escapeHtml(name)}">×</button>
         </div>
       </div>
+      <div class="stock-group-grid">
+        <div class="name-field"><span>Name</span><strong>${escapeHtml(name)}</strong>${account?.closedAt ? `<span class="pill pill-warning" title="No new transactions can be added after ${formatShortDate(account.closedAt)}">Closed ${formatShortDate(account.closedAt)}</span>` : ""}</div>
+        <div class="stock-group-stat"><span>Asset class</span><strong>${account && !group.items.length ? "Investment account" : assetClassLabelForHoldings(group.items)}</strong></div>
+        <div class="stock-group-stat"><span>Holdings</span><strong>${holdingsLabel}</strong>${holdingsAction}</div>
+      </div>
+      <div class="stock-group-chips">${group.items.map((item) => `<span class="stock-chip">${escapeHtml(holdingChipLabel(item))}</span>`).join("")}</div>
     </div>
     ${valuePanel}
     ${editing ? `<div class="account-edit-region">
@@ -19095,6 +19106,11 @@ $("#mobileTabBar").addEventListener("click", (event) => {
 });
 
 $("#mobileSidebarBackdrop").addEventListener("click", () => setMobileDrawer(false));
+
+// Your name at the top opens Profile (which also holds Sharing and Help).
+const openProfileFromChip = () => { if (!state) return; currentView = "profile"; render(); window.scrollTo(0, 0); };
+$("#userChip")?.addEventListener("click", openProfileFromChip);
+$("#userChip")?.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openProfileFromChip(); } });
 
 view.addEventListener("click", (event) => {
   const viewTab = event.target.closest("[data-view-tab]");

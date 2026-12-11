@@ -10898,10 +10898,12 @@ html[data-theme="dark"] .positive { --green: #6ee5be; }
 .notes-is-searching .note-card .note-item-overflow { display: flex; }
 .notes-is-searching .note-items-toggle { display: none; }
 
-/* Investment account cards: Edit account and the remove button sit on the same line as the holding chips instead of a row of their own. */
-.stock-group-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.8rem; margin-top: 0.4rem; }
-.stock-group-foot > .stock-group-chips { flex: 1 1 auto; min-width: 0; }
-.stock-group-foot > .account-edit-actions { flex: 0 0 auto; margin-left: auto; }
+/* Investment account cards: Edit account and the remove button sit at the top right, like the other accounts. */
+.stock-group-card.account-item { position: relative; }
+.stock-group-head { position: absolute; top: 0.6rem; right: 0.7rem; z-index: 1; display: flex; justify-content: flex-end; }
+.stock-group-card .stock-group-main { padding-top: 1.7rem; }
+@media (min-width: 900px) { .stock-group-card .stock-group-value-panel { margin-top: 2.5rem; } }
+.stock-group-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .budget-history-fix h3 { margin: 0.1rem 0 0.2rem; }
 
 /* Calendar: a budget bill on its due day. */
@@ -10919,3 +10921,6 @@ html[data-theme="dark"] .positive { --green: #6ee5be; }
 .view-tab:hover { background: var(--soft-blue); }
 .view-tab.active { background: var(--green); color: #fff; }
 .view-tab .nav-badge { margin-left: 0; }
+.user-chip[role="button"] { cursor: pointer; }
+.user-chip[role="button"]:hover { background: var(--soft-blue); }
+.user-chip[role="button"]:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }

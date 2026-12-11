@@ -107,12 +107,17 @@ Related pages share one link in the sidebar, with tabs across the top of the pag
 
 | Sidebar link | Tabs |
 |---|---|
-| **Budget** | Plan · Bills · Income (the old Paycheck/Income page) |
-| **Wealth** | Net worth · Investments · Prices · Partners |
+| **Budget** | Plan · Bills · Income · Shared expenses |
+| **Activity** | Transactions · Reports |
+| **Wealth** | Net worth · Investments · Prices · Partners · Goals |
+| **Notes** | Notes · Documents |
 | **Meals** | Week plan · Recipes |
-| **Shared** | Shared expenses · Sharing |
+| **Plan** | Plan · Journal |
+| **Profile** | Profile · Sharing · Help |
 
-The Budget link shows the number of unpaid bills, and the Bills tab shows it too. On a phone the bottom bar's Budget and Wealth buttons stay lit while you are on any of their tabs. Old links and bookmarks (`#bills`, `#recipes` and so on) still open the right tab.
+Home, Calendar and Calculators have their own links. Tapping your name at the top opens Profile, and Sharing and Help are tabs there.
+
+The Budget link shows the number of unpaid bills, and the Bills tab shows it too. On a phone the bottom bar's Budget, Activity and Wealth buttons stay lit while you are on any of their tabs. Old links and bookmarks (`#bills`, `#recipes` and so on) still open the right tab.
 
 ## Budget
 
@@ -1465,3 +1470,5 @@ Mail if an expected email doesn't show up.
 **What does Try demo actually give me access to?**
 A temporary account with no reusable credentials and no administrator
 access — safe to explore the whole app without setting anything up first.
+
+*Investments: opening the Investments tab (or loading the app straight onto it) refreshes the share prices automatically, at most once every 30 seconds; the "Refresh prices" button is still there.*

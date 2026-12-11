@@ -490,10 +490,8 @@ test("Budget carry-forward: login opens today's month through switchBudgetMonth,
   assert.ok(app.includes("renderMissingPlanCard()") && app.includes('id="fillAllMissingPlans"'));
 });
 
-test("Wealth: an investment account's Edit account and remove buttons share the line with its holding chips, and the edit region only exists while editing", () => {
-  assert.ok(app.includes('class="stock-group-foot"'));
+test("Wealth: the edit region of an investment account only exists while editing", () => {
   assert.ok(app.includes('${editing ? `<div class="account-edit-region">'));
-  assert.match(css, /\.stock-group-foot > \.account-edit-actions \{ flex: 0 0 auto; margin-left: auto; \}/);
 });
 
 test("Budget and Calendar upgrades: fixed bills are planned from what was paid, earlier $0 months can be filled, Home watches overspending, bills show on the Calendar", () => {
@@ -504,18 +502,27 @@ test("Budget and Calendar upgrades: fixed bills are planned from what was paid, 
   assert.ok(app.includes('id="calendarBillsToggle"'));
 });
 
-test("Navigation: related pages share one sidebar link with tabs on the page (Budget: Plan/Bills/Income, Wealth, Meals, Shared), and no grouped page is listed twice", () => {
+test("Navigation: related pages share one sidebar link with tabs on the page, no grouped page is listed twice, and the name at the top opens Profile", () => {
   assert.ok(app.includes("const VIEW_GROUPS = {") && app.includes("function viewTabsHtml()"));
-  for (const group of ['budget: { label: "Budget"', 'wealth: { label: "Wealth"', 'meals: { label: "Meals"', 'ious: { label: "Shared"', '["prices", "Prices"], ["partners", "Partners"]']) assert.ok(app.includes(group), group);
-  assert.match(app, /\["Money", \["budget", "transactions", "wealth", "reports"\]\]/);
+  for (const group of ['budget: { label: "Budget"', 'transactions: { label: "Activity"', 'wealth: { label: "Wealth"', 'notes: { label: "Notes"', 'meals: { label: "Meals"', 'plan: { label: "Plan"', 'profile: { label: "Profile"', '["budget", "Plan"], ["bills", "Bills"], ["paychecks", "Income"], ["ious", "Shared expenses"]', '["transactions", "Transactions"], ["reports", "Reports"]', '["notes", "Notes"], ["documents", "Documents"]', '["plan", "Plan"], ["journal", "Journal"]', '["profile", "Profile"], ["sharing", "Sharing"], ["help", "Help"]']) assert.ok(app.includes(group), group);
+  assert.match(app, /\["Money", \["budget", "transactions", "wealth", "calculators"\]\]/);
+  assert.match(app, /\["Household", \["calendar", "notes", "meals"\]\]/);
   assert.ok(app.includes("group.tabs.map(([key]) => key))]);"), "a grouped page is not repeated under More");
   assert.ok(app.includes("const activeKey = viewGroupOf(currentView) || currentView;"), "the phone bottom bar lights the group");
   assert.ok(app.includes("[data-view-tab]") && css.includes(".view-tabs {"));
+  assert.ok(fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8").includes('id="userChip"') && app.includes('$("#userChip")?.addEventListener("click", openProfileFromChip);'));
 });
+
 
 test("Decisions is out of the sidebar, search and Home's activity, but its page and data are kept", () => {
   assert.ok(!app.includes('["decisions", "Decisions"'), "no sidebar entry");
   assert.ok(!app.includes('"documents", "decisions"'));
   assert.ok(!app.includes("decisionsActivity") && !app.includes('type: "Decision"'));
   assert.ok(app.includes("decisions: renderDecisions,") && app.includes("function ensureDecisionsData()"), "the page and its data stay");
+});
+
+test("Investments: opening the tab fetches fresh prices once; account cards keep Edit and remove at the top right", () => {
+  assert.ok(app.includes('currentView === "investments" && lastRenderedView !== "investments"') && app.includes("void investmentsRefreshPrices();"));
+  assert.ok(app.includes('<div class="stock-group-head">') && !app.includes('<div class="stock-group-foot">'));
+  assert.ok(css.includes(".stock-group-head { display: flex; justify-content: flex-end;") || css.includes(".stock-group-head { position: absolute;"));
 });
