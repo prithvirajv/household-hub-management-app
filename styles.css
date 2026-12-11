@@ -10943,3 +10943,12 @@ html[data-theme="dark"] .positive { --green: #6ee5be; }
 .note-got-it > summary { color: var(--text); }
 .note-got-it .note-check-row { opacity: 0.6; }
 .note-got-it .note-check-row .note-check-text { text-decoration: line-through; }
+
+/* Transactions side panel, grouped by what it is for: Import & sync, Organize, Housekeeping. */
+.tx-tool-group { display: grid; gap: 0.6rem; align-content: start; }
+.tx-tool-label { margin: 0 0 0.1rem; padding-bottom: 0.35rem; border-bottom: 2px solid var(--line); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+html[data-theme="dark"] .tx-tool-label { color: var(--text); }
+.tx-tool-group #bankStreamCard .section-head { flex-wrap: wrap; gap: 0.5rem; }
+
+.receipt-link-pick { margin-top: 0.7rem; }
+.receipt-link-pick > summary { cursor: pointer; font-weight: 800; font-size: 0.85rem; }

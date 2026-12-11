@@ -1474,3 +1474,7 @@ access — safe to explore the whole app without setting anything up first.
 *Investments: opening the Investments tab (or loading the app straight onto it) refreshes the share prices automatically, at most once every 30 seconds; the "Refresh prices" button is still there.*
 
 *Notes: a checklist note can be marked as a buying list (the ⋮ menu → "Make this a buying list"). It shows a 🛒 tag, and what you already got stays open under the open items as "Got it · N", greyed and still tickable, instead of being folded away.*
+
+*Transactions: the tools beside the ledger are grouped by what they are for. **Import & sync** (Bank stream, Connected accounts, Pending at your banks, Check against the bank), **Organize** (Tags, what FamilyLoop has learned, Manage subcategories) and **Housekeeping** (Clean up old transactions).*
+
+*Receipts: a receipt links itself only to a row with exactly its total. If you split the bill with friends, the ledger keeps just your share, so open the receipt and use "Split with friends, or a different amount? Pick the transaction yourself": it lists nearby rows from the same shop (or smaller ones) and "Link" attaches the receipt to the one you choose. (A bill split entirely with friends leaves no ledger row; use Create a transaction there only if you want your own cost recorded.)*

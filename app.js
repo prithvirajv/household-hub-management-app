@@ -3672,6 +3672,18 @@ function receiptLinkHtml() {
       return `<div class="receipt-link-row"><span>${escapeHtml(row.payee)} · ${exactMoney.format(Math.abs(Number(row.amount)))} · ${escapeHtml(formatShortDate(row.date))}${candidate.merchantMatch ? "" : ` <small class="muted">(a different name, the same total)</small>`}</span><button type="button" data-receipt-link="${candidate.index}">Attach to this</button></div>`;
     }).join("") : `<p class="muted">${pending ? `Its charge is still pending at ${escapeHtml(pending.accountName)}. The receipt links by itself once the bank posts it.` : (hasTotal ? "No matching transaction yet. When the charge arrives with the same total the receipt links by itself, or you can add the transaction now." : (receiptData.status === "read" ? "The receipt has no readable total, so it cannot be matched. Enter the total below to match it." : "Read the items first so the total can be matched."))}</p>`}
     ${hasTotal ? `<div class="receipt-row-actions"><button type="button" class="ghost" id="receiptCreateTransaction">Create a transaction from this receipt</button></div>` : ""}
+    ${(() => {
+      // A bill split with friends leaves only your share in the ledger, so its total never matches: pick the row yourself.
+      const nearby = receiptMatchNearby(summary, state.transactions, 8);
+      if (!nearby.length) return "";
+      return `<details class="receipt-link-pick" data-keep-open ${suggestions.length ? "" : "open"}><summary>Split with friends, or a different amount? Pick the transaction yourself</summary>
+        <p class="muted">When you split a bill with friends, the ledger keeps only your share, so the total here is higher than the row. Choose the row this receipt belongs to.</p>
+        ${nearby.map((candidate) => {
+          const row = state.transactions[candidate.index];
+          return `<div class="receipt-link-row"><span>${escapeHtml(row.payee)} · ${exactMoney.format(Math.abs(Number(row.amount)))} · ${escapeHtml(formatShortDate(row.date))}${candidate.share ? ` <small class="muted">(could be your share)</small>` : ""}</span><button type="button" data-receipt-link="${candidate.index}">Link</button></div>`;
+        }).join("")}
+      </details>`;
+    })()}
   </div>`;
 }
 
@@ -4644,33 +4656,11 @@ function renderTransactions() {
         </section>
       </div>
       <div class="side-stack">
-        ${connectedAccountsCardHtml()}
-        ${(() => {
-          const tagGroups = groupTransactionsByTag(state.transactions);
-          const selectedGroup = tagGroups.find((group) => group.key === selectedTransactionTag) || null;
-          return `<section class="card">
-            <div class="card-label">Transactions</div><h3>Tags</h3>
-            ${tagGroups.length ? `<label>Group by tag<select id="transactionTagFilter">
-              <option value="">All tags</option>
-              ${tagGroups.map((group) => `<option value="${escapeHtml(group.key)}" ${group.key === selectedTransactionTag ? "selected" : ""}>${escapeHtml(group.label)} (${money.format(group.total)})</option>`).join("")}
-            </select></label>` : `<div class="empty-inline">No tagged transactions yet — add a tag like "Florida trip" to a transaction to group it here.</div>`}
-            ${selectedGroup ? `
-              <div class="tag-summary-total"><span>${escapeHtml(selectedGroup.label)} total</span><b>${money.format(selectedGroup.total)}</b></div>
-              <div class="tag-transaction-list">${[...selectedGroup.transactions].sort((a, b) => (b.date || "").localeCompare(a.date || "")).map((transaction) => `
-                <div class="tag-transaction-row">
-                  <span>${escapeHtml(transaction.payee)}</span>
-                  <small>${formatShortDate(transaction.date)}</small>
-                  <b>${money.format(transaction.amount)}</b>
-                </div>
-              `).join("")}</div>
-            ` : ""}
-          </section>`;
-        })()}
-        ${bankCheckCardHtml()}
-        ${pendingAtBanksCard()}
+        <div class="tx-tool-group" aria-label="Import and sync">
+          <h4 class="tx-tool-label">Import &amp; sync</h4>
         <section class="card ${allImported.length || bankImportFeedback ? "" : "bank-stream-idle"}" id="bankStreamCard">
           <div class="section-head">
-            <div><span class="card-label">Bank expense</span><h3>Bank stream</h3></div>
+            <div><h3>Bank stream</h3></div>
             <div class="button-row">
               <label class="documents-upload-button">+ Import CSV/PDF<input type="file" id="bankStreamCsvInput" accept=".csv,text/csv,.pdf,application/pdf"></label>
               <label class="documents-upload-button secondary-upload" title="For rows you imported earlier from a card file that has both a Transaction Date and a Post Date: move them to the post date, as a linked bank dates them.">Re-date from a CSV<input type="file" id="postDateFixInput" accept=".csv,text/csv"></label>
@@ -4753,6 +4743,33 @@ function renderTransactions() {
           `).join("") || `<div class="empty-inline">No bank stream items waiting</div>`}
           ${importedTotal > imported.length ? `<div class="ledger-show-more"><span class="muted">Showing ${imported.length} of ${importedTotal}</span><button type="button" class="ghost" id="bankStreamShowMore">Show ${Math.min(BANK_STREAM_PAGE_SIZE, importedTotal - imported.length)} more</button></div>` : ""}
         </section>
+        ${connectedAccountsCardHtml()}
+        ${pendingAtBanksCard()}
+        ${bankCheckCardHtml()}
+        </div>
+        <div class="tx-tool-group" aria-label="Organize">
+          <h4 class="tx-tool-label">Organize</h4>
+        ${(() => {
+          const tagGroups = groupTransactionsByTag(state.transactions);
+          const selectedGroup = tagGroups.find((group) => group.key === selectedTransactionTag) || null;
+          return `<section class="card">
+            <h3>Tags</h3>
+            ${tagGroups.length ? `<label>Group by tag<select id="transactionTagFilter">
+              <option value="">All tags</option>
+              ${tagGroups.map((group) => `<option value="${escapeHtml(group.key)}" ${group.key === selectedTransactionTag ? "selected" : ""}>${escapeHtml(group.label)} (${money.format(group.total)})</option>`).join("")}
+            </select></label>` : `<div class="empty-inline">No tagged transactions yet — add a tag like "Florida trip" to a transaction to group it here.</div>`}
+            ${selectedGroup ? `
+              <div class="tag-summary-total"><span>${escapeHtml(selectedGroup.label)} total</span><b>${money.format(selectedGroup.total)}</b></div>
+              <div class="tag-transaction-list">${[...selectedGroup.transactions].sort((a, b) => (b.date || "").localeCompare(a.date || "")).map((transaction) => `
+                <div class="tag-transaction-row">
+                  <span>${escapeHtml(transaction.payee)}</span>
+                  <small>${formatShortDate(transaction.date)}</small>
+                  <b>${money.format(transaction.amount)}</b>
+                </div>
+              `).join("")}</div>
+            ` : ""}
+          </section>`;
+        })()}
         ${categorizationRuleEntries().length || (state.removalRules || []).length ? `<section class="card learned-rules-pointer"><span class="card-label">Learning</span><p class="muted">FamilyLoop has learned ${categorizationRuleEntries().length} category rule${categorizationRuleEntries().length === 1 ? "" : "s"}${(state.removalRules || []).length ? ` and ${(state.removalRules || []).length} rule${(state.removalRules || []).length === 1 ? "" : "s"} from rows you removed` : ""}. </p><button type="button" class="ghost" data-open-learned-rules>Manage in Profile</button></section>` : ""}
         <details class="card manage-subcategories" id="manageSubcategories" data-keep-open ${manageSubcategoriesOpen ? "open" : ""}>
           <summary><b>Manage subcategories</b> <span class="muted">add or delete budget lines</span></summary>
@@ -4768,8 +4785,11 @@ function renderTransactions() {
             <button id="deleteTransactionSubcategoryButton" class="danger-button" type="button">Delete selected</button>
           </div>
         </details>
+        </div>
+        <div class="tx-tool-group" aria-label="Housekeeping">
+          <h4 class="tx-tool-label">Housekeeping</h4>
         <details class="card cleanup-card" id="cleanupPanel" data-keep-open ${cleanupPanelOpen ? "open" : ""}>
-          <summary><span class="card-label">Housekeeping</span><b>Clean up old transactions</b><span class="muted">remove old rows for good</span></summary>
+          <summary><b>Clean up old transactions</b><span class="muted">remove old rows for good</span></summary>
           <p class="muted">Permanently remove ledger transactions and/or waiting Bank stream rows from before a date. A CSV backup of exactly what is removed can download first. Linked accounts re-match their bank balance afterwards.</p>
           <label>Remove everything dated before<input type="date" id="cleanupBefore" value="${escapeHtml(cleanupOptions.before)}" ${cleanupOptions.all ? "disabled" : ""}></label>
           <label class="ai-import-toggle"><input type="checkbox" id="cleanupAll" ${cleanupOptions.all ? "checked" : ""}> <span>Every date (remove them all)</span></label>
@@ -4779,6 +4799,7 @@ function renderTransactions() {
           <p class="muted" id="cleanupPreview" role="status"></p>
           <button type="button" class="danger-button" id="cleanupButton">Review and remove…</button>
         </details>
+        </div>
       </div>
       ${receiptDialogHtml()}
     </section>`;
@@ -19324,8 +19345,8 @@ function pendingAtBanksAccounts() {
 // The Transactions page's "Connected accounts" card: what each linked bank last did, instead of always saying "Connect a bank".
 function connectedAccountsCardHtml() {
   const links = (linkedAccounts?.links || []).filter((link) => link.status === "active" || link.status === "needs_reconnect");
-  if (!links.length) return `<section class="card soft-card"><div class="card-label">Transactions</div><h3>Connected accounts</h3><div class="sync-empty">Connect a bank to import transactions</div><div class="button-row"><button class="pill-button" data-goto-view="wealth" type="button">Link a bank</button></div></section>`;
-  return `<section class="card soft-card"><div class="card-label">Transactions</div><h3>Connected accounts</h3>
+  if (!links.length) return `<section class="card soft-card"><h3>Connected accounts</h3><div class="sync-empty">Connect a bank to import transactions</div><div class="button-row"><button class="pill-button" data-goto-view="wealth" type="button">Link a bank</button></div></section>`;
+  return `<section class="card soft-card"><h3>Connected accounts</h3>
     ${links.map((link) => {
       const run = link.lastRun || {};
       const when = link.lastSyncAt ? `last synced ${new Date(link.lastSyncAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "not synced yet";

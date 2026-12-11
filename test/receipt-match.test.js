@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { receiptMatchTokens, receiptMatchSimilar, receiptMatchDays, receiptMatchCandidates, receiptMatchPlan, receiptMatchPending } = require("../lib/receipt-match");
+const { receiptMatchTokens, receiptMatchSimilar, receiptMatchDays, receiptMatchCandidates, receiptMatchNearby, receiptMatchPlan, receiptMatchPending } = require("../lib/receipt-match");
 
 const tx = (payee, amount, date, extra = {}) => ({ payee, amount, date, ...extra });
 
@@ -88,4 +88,21 @@ test("a match the person undid is still suggested but never linked again by itse
   assert.deepEqual([plan.certain.length, plan.suggestions.r1.map((c) => c.index)], [0, [0]], "offered, not linked");
   const other = receiptMatchPlan([{ ...receipt, id: "r2" }], [undone]);
   assert.deepEqual(other.certain, [{ receiptId: "r2", index: 0 }], "the decline is only about that receipt");
+});
+
+test("a bill split with friends: the receipt's total never matches, but the same shop (your share) can be picked by hand", () => {
+  const receipt = { merchant: "Luciano's Ristorante Italiano", date: "2026-11-27", total: 282.19 };
+  const rows = [
+    tx("LUCIANOS RISTORANTE", 70.55, "2026-11-27"),                       // 0: your share, same shop
+    tx("Costco", 40, "2026-11-26"),                                      // 1: smaller, other shop: offered after
+    tx("Luciano's Ristorante Italiano", 282.19, "2026-11-27"),           // 2: exact total: that is the normal match, not listed here
+    tx("Gas", 300, "2026-11-27"),                                        // 3: bigger, other shop: no
+    tx("LUCIANOS RISTORANTE", 55, "2026-10-01"),                         // 4: too long ago
+    tx("LUCIANOS RISTORANTE", 20, "2026-11-28", { receiptIds: ["r9"] })  // 5: already has a receipt
+  ];
+  const nearby = receiptMatchNearby(receipt, rows, 8);
+  assert.deepEqual(nearby.map((item) => item.index), [0, 1]);
+  assert.equal(nearby[0].share, true);
+  assert.equal(nearby[1].share, false);
+  assert.deepEqual(receiptMatchPlan([{ id: "r1", ...receipt }], rows.slice(0, 2)).suggestions, {}, "still never linked by itself");
 });

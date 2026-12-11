@@ -538,3 +538,20 @@ test("Notes: a note can be a buying list, which keeps its completed items open a
   assert.ok(app.includes('note.buyingList ? "note-got-it" : ""') && app.includes('${note.buyingList ? "open data-keep-open" : ""}'));
   assert.ok(css.includes(".note-got-it .note-check-row { opacity: 0.6; }"));
 });
+
+test("Transactions side panel is grouped by purpose: Import & sync (Bank stream, Connected accounts, Pending, Check), Organize (Tags, Learning, Subcategories), Housekeeping", () => {
+  const i = app.indexOf('<h4 class="tx-tool-label">Import &amp; sync</h4>');
+  const j = app.indexOf('<h4 class="tx-tool-label">Organize</h4>');
+  const k = app.indexOf('<h4 class="tx-tool-label">Housekeeping</h4>');
+  assert.ok(i > 0 && j > i && k > j);
+  const imp = app.slice(i, j), org = app.slice(j, k), house = app.slice(k, k + 1500);
+  for (const part of ['id="bankStreamCard"', "${connectedAccountsCardHtml()}", "${pendingAtBanksCard()}", "${bankCheckCardHtml()}"]) assert.ok(imp.includes(part), part);
+  for (const part of ["const tagGroups = groupTransactionsByTag", "learned-rules-pointer", 'id="manageSubcategories"']) assert.ok(org.includes(part), part);
+  assert.ok(house.includes('id="cleanupPanel"'));
+});
+
+test("Receipts: when nothing has the exact total (a bill split with friends), the pop-up lets you pick the row yourself", () => {
+  assert.ok(app.includes("receiptMatchNearby(summary, state.transactions, 8)"));
+  assert.ok(app.includes("Split with friends, or a different amount? Pick the transaction yourself"));
+  assert.ok(app.includes('<details class="receipt-link-pick" data-keep-open'));
+});
