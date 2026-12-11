@@ -103,6 +103,10 @@ button on every screen. People with view-only access don't see it.
 
 ## Budget
 
+**Lines paid the same every month are planned for you.** A bill such as a mortgage EMI that was paid the same amount (within 5%) in each of the last three months, but sits at $0 this month, is planned at that amount (the "still at $0" card on Home says "paid every month lately"). If earlier months were saved with such a bill at $0 although you paid it, a card at the top of Budget, **"N bills were paid but planned at $0"**, offers **Plan N months as paid**; it fills those months at what you paid, with an **Undo**.
+
+**Home watches overspending.** A card **"N lines are over plan"** (or "Spending is running ahead of the month") lists lines over their plan, plus everyday lines already at 80% of their plan with less than two thirds of the month gone. A bill paid in full is never flagged. **Got it** hides a line for the month.
+
 **"This month so far"** sits at the top: how much is left to spend (or how far over you are), a bar of what's spent against what you planned with a tick for today, the days left, and the lines that are over their plan.
 
 ![A Housing category with planned/spent totals and two subcategory rows with progress bars](../assets/mockup-budget.svg)
@@ -507,6 +511,8 @@ Each entry shows its name, amount and the budget lines it feeds. Its date, repea
   due, so you always see what needs assigning next first.
 
 ## Calendar
+
+**Bills on the Calendar:** every budget bill with a due day shows on that day, in the month and agenda layouts: "Mortgage due $2,259", or "Mortgage paid" with a tick once the line has spending (the same signal as the Bills page). Press a bill to open Bills. The **🧾 Bills** button above the calendar hides them; they are also hidden while the calendar is filtered to one person.
 
 **Month or Agenda:** the **Month / Agenda** switch above the calendar changes the layout. Agenda lists only the days that have something, each with its chips in full, and is the default on a phone; the Month grid is the default on a wide screen.
 

@@ -495,3 +495,11 @@ test("Wealth: an investment account's Edit account and remove buttons share the 
   assert.ok(app.includes('${editing ? `<div class="account-edit-region">'));
   assert.match(css, /\.stock-group-foot > \.account-edit-actions \{ flex: 0 0 auto; margin-left: auto; \}/);
 });
+
+test("Budget and Calendar upgrades: fixed bills are planned from what was paid, earlier $0 months can be filled, Home watches overspending, bills show on the Calendar", () => {
+  assert.ok(app.includes("function planFillRows(month)") && app.includes("fixedBillLines(state.transactions, state.budget.categories, month)"));
+  assert.ok(app.includes("function budgetHistoryFixHtml") && app.includes("${budgetHistoryFixHtml()}") && app.includes("data-fix-history="));
+  assert.ok(app.includes("function renderBudgetWatchCard") && app.includes("${renderBudgetWatchCard()}") && app.includes("budgetWatchRows(state.budget.categories, state.transactions"));
+  assert.ok(app.includes("function calendarBillItems") && app.includes("...calendarBillItems()") && app.includes('startsWith("bill:")'));
+  assert.ok(app.includes('id="calendarBillsToggle"'));
+});

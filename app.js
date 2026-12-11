@@ -63,6 +63,7 @@ let googleSignInInitialized = false;
 let googleMapsApiKey = "";
 let googleMapsLoadPromise = null;
 let calendarFilterOwner = "";
+let calendarShowBills = true; // budget bills on their due days; the Bills switch above the calendar turns them off
 let calendarLayout = ""; // "month" | "agenda"; empty means the default: a month grid on a wide screen, an agenda list on a phone
 const calendarIsAgenda = () => (calendarLayout || (window.matchMedia?.("(max-width: 640px)").matches ? "agenda" : "month")) === "agenda";
 // Recent transactions defaults to newest-first regardless of the order rows
@@ -2625,7 +2626,7 @@ function maybeOpenCurrentMonth() {
     state.budget.carryChecked ||= {};
     if (state.budget.carryChecked[month]) return;
     state.budget.carryChecked[month] = true;
-    const rows = linesMissingPlan(state.budget.categories, state.budgetHistory, month);
+    const rows = planFillRows(month);
     setTimeout(() => {
       if (rows.length) {
         rows.forEach((row) => state.budget.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id) line.planned = row.planned; })));
@@ -2663,11 +2664,20 @@ function budgetPlanSuggestions() {
     .slice(0, 5);
 }
 
+// Lines at $0 in `month` that should have a plan: ones an earlier month had planned (a mortgage, a utility), and ones with no earlier plan at all
+// that were paid the same amount in each of the last three months.
+function planFillRows(month) {
+  const earlier = linesMissingPlan(state.budget.categories, state.budgetHistory, month);
+  const seen = new Set(earlier.map((row) => row.id));
+  const paid = fixedBillLines(state.transactions, state.budget.categories, month).filter((row) => !seen.has(row.id)).map((row) => ({ ...row, paidEvery: true }));
+  return [...earlier, ...paid].sort((a, b) => b.planned - a.planned);
+}
+
 // Lines at $0 this month that an earlier month had planned (a mortgage, a utility): the usual sign that the month was opened without copying.
 function budgetMissingPlanLines() {
   if (state.budget.month !== currentMonthKey()) return [];
   const dismissed = state.budget.dismissedReminders?.[state.budget.month] || [];
-  return linesMissingPlan(state.budget.categories, state.budgetHistory, state.budget.month).filter((row) => !dismissed.includes(`fill:${row.id}`));
+  return planFillRows(state.budget.month).filter((row) => !dismissed.includes(`fill:${row.id}`));
 }
 
 function renderMissingPlanCard() {
@@ -2676,9 +2686,23 @@ function renderMissingPlanCard() {
   return `<section class="card home-plan-card home-missing-plan-card">
     <div class="card-label">Budget</div><h3>${rows.length} line${rows.length === 1 ? "" : "s"} still at $0 this month</h3>
     <p class="muted">These had a plan in an earlier month but nothing is planned for ${escapeHtml(monthLabel())} yet.</p>
-    ${rows.slice(0, 8).map((row) => `<div class="compact-row"><div><strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.category)} · ${money.format(row.planned)} in ${escapeHtml(formatMonth(row.month))}</small></div>
+    ${rows.slice(0, 8).map((row) => `<div class="compact-row"><div><strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.category)} · ${row.paidEvery ? `${money.format(row.planned)} paid every month lately` : `${money.format(row.planned)} in ${escapeHtml(formatMonth(row.month))}`}</small></div>
       <div class="button-row"><button class="pill-button" data-fill-plan="${escapeHtml(row.id)}" type="button">Plan ${money.format(row.planned)}</button><button class="ghost" data-fill-plan-skip="${escapeHtml(row.id)}" type="button">Leave at $0</button></div></div>`).join("")}
     ${rows.length > 1 ? `<div class="button-row"><button type="button" id="fillAllMissingPlans">Plan all ${rows.length} the same as before</button></div>` : ""}
+  </section>`;
+}
+
+// Home: lines that are over plan or running ahead of the month, so a surprise is seen while there is still time to slow down.
+function renderBudgetWatchCard() {
+  const dismissed = state.budget.dismissedReminders?.[state.budget.month] || [];
+  const rows = budgetWatchRows(state.budget.categories, state.transactions, state.budget.month, dateKey(new Date())).filter((row) => !dismissed.includes(`watch:${row.id}`));
+  if (!rows.length) return "";
+  const over = rows.filter((row) => row.kind === "over").length;
+  return `<section class="card home-budget-watch">
+    <div class="card-label">Budget</div><h3>${over ? `${over} line${over === 1 ? " is" : "s are"} over plan` : "Spending is running ahead of the month"}</h3>
+    ${rows.slice(0, 5).map((row) => `<div class="compact-row"><div><strong>${escapeHtml(row.name)}</strong><small>${row.kind === "over" ? `${money.format(row.spent)} spent of ${money.format(row.planned)} · ${money.format(row.over)} over` : `${money.format(row.spent)} of ${money.format(row.planned)} spent (${Math.round(row.share * 100)}%)`}</small>
+      <div class="budget-so-far-bar" role="progressbar" aria-label="${escapeHtml(row.name)} spent against plan" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round(row.share * 100))}"><i class="${row.kind === "over" ? "over" : ""}" style="width:${Math.min(100, Math.round(row.share * 100))}%"></i></div></div>
+      <div class="button-row"><button class="ghost" data-watch-dismiss="${escapeHtml(row.id)}" type="button">Got it</button></div></div>`).join("")}
   </section>`;
 }
 
@@ -3070,6 +3094,7 @@ function renderHome() {
         ${renderStatementGapCard()}
         ${renderDetectedSalaryCard()}
         ${renderMissingPlanCard()}
+        ${renderBudgetWatchCard()}
         ${renderPlanSuggestionsCard()}
         <section class="card quick-add-card">
           <div class="quick-add-row">
@@ -3239,6 +3264,24 @@ function budgetSoFarHtml() {
   </section>`;
 }
 
+// Earlier months saved with a bill at $0 although it was paid the same amount in other months (a mortgage left unplanned in two months). One tap
+// plans those months at what was paid, so Reports and the carry-forward both see the real plan.
+function budgetHistoryFixRows() {
+  const dismissed = state.budget.historyFixDismissed || [];
+  return fixedBillHistoryGaps(state.budgetHistory, state.transactions, state.budget.month).filter((row) => !dismissed.includes(row.id));
+}
+
+function budgetHistoryFixHtml() {
+  const rows = budgetHistoryFixRows();
+  if (!rows.length) return "";
+  return `<section class="card budget-history-fix" aria-label="Earlier months planned at $0">
+    <div class="card-label">Earlier months</div><h3>${rows.length} bill${rows.length === 1 ? " was" : "s were"} paid but planned at $0</h3>
+    <p class="muted">These were paid about the same amount in other months, so a plan of $0 is probably a gap. Fill them so your history matches what you paid.</p>
+    ${rows.slice(0, 6).map((row) => `<div class="compact-row"><div><strong>${escapeHtml(row.name)}</strong><small>${row.months.map((item) => `${escapeHtml(formatMonth(item.month))} (${money.format(item.spent)})`).join(", ")}</small></div>
+      <div class="button-row"><button class="pill-button" data-fix-history="${escapeHtml(row.id)}" type="button">Plan ${row.months.length} month${row.months.length === 1 ? "" : "s"} as paid</button><button class="ghost" data-fix-history-skip="${escapeHtml(row.id)}" type="button">Leave</button></div></div>`).join("")}
+  </section>`;
+}
+
 function budgetEnvelopeFlowHtml() {
   const unallocated = state.budget.income - plannedTotal();
   const categories = state.budget.categories
@@ -3292,6 +3335,7 @@ function renderBudget() {
     <section class="work-grid transactions-grid">
       <div class="main-stack">
         ${budgetSoFarHtml()}
+        ${budgetHistoryFixHtml()}
         ${budgetEnvelopeFlowHtml()}
         <section class="budget-ledger-card card">
           <div class="budget-ledger-head ${state.accounts.length ? "has-accounts" : ""}">
@@ -4994,9 +5038,12 @@ function renderCalendar() {
           </form>
           <div class="button-row"><button type="button" class="ghost" data-calendar-hide-form>Hide the form</button></div>
           </details>
+          <div class="calendar-layout-row">
           <div class="calendar-layout-tabs" role="group" aria-label="Calendar layout">
             <button type="button" class="${calendarIsAgenda() ? "" : "active"}" data-calendar-layout="month" aria-pressed="${!calendarIsAgenda()}">Month</button>
             <button type="button" class="${calendarIsAgenda() ? "active" : ""}" data-calendar-layout="agenda" aria-pressed="${calendarIsAgenda()}">Agenda</button>
+          </div>
+          <button type="button" class="member-chip ${calendarShowBills ? "active" : ""}" id="calendarBillsToggle" aria-pressed="${calendarShowBills}" title="Show or hide your budget bills on their due days">🧾 Bills</button>
           </div>
           ${calendarIsAgenda() ? `<div class="calendar-agenda">${(() => {
             const days = calendarCells().filter((cell) => cell.currentMonth && cell.items.length);
@@ -11727,9 +11774,22 @@ function upcomingScheduleItems() {
     .slice(0, DAILY_PLANNER_LIST_LIMIT);
 }
 
+// Budget lines with a due day show on the Calendar (grid and agenda) in the month they fall due: "Mortgage due $2,259", or "Mortgage paid" once the
+// line has spending. Same paid signal as the Bills page (billsRows). Hidden when the calendar is filtered to one person, since bills belong to everyone.
+function calendarBillItems() {
+  if (calendarFilterOwner || !calendarShowBills) return [];
+  return billsRows()
+    .filter((row) => row.planned > 0 && Number(row.dueDay) >= 1)
+    .map((row) => ({
+      title: row.paid ? `${row.name} paid` : `${row.name} due ${money.format(row.planned)}`,
+      date: `${state.budget.month.slice(5)}-${String(Math.min(31, Number(row.dueDay))).padStart(2, "0")}`,
+      type: "Bill", eventType: row.paid ? "bill bill-paid" : "bill", sourceKind: "bill", sourceId: row.id, assignees: [], recurring: false
+    }));
+}
+
 function calendarCells() {
   const eventMap = new Map();
-  visibleScheduleItems().forEach((item) => {
+  [...visibleScheduleItems(), ...calendarBillItems()].forEach((item) => {
     const day = Number(item.date.split("-")[1]);
     eventMap.set(day, [...(eventMap.get(day) || []), item]);
   });
@@ -12419,6 +12479,26 @@ function bindViewEvents() {
     render();
     offerUndo(`Planned ${rows.length} line${rows.length === 1 ? "" : "s"} for ${monthLabel()}.`, () => rows.forEach((row) => state.budget.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id) line.planned = 0; }))), autosaveState);
   };
+  document.querySelectorAll("[data-watch-dismiss]").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(`watch:${button.dataset.watchDismiss}`)));
+  document.querySelectorAll("[data-fix-history]").forEach((button) => button.addEventListener("click", () => {
+    const row = budgetHistoryFixRows().find((item) => item.id === button.dataset.fixHistory);
+    if (!row) return;
+    const changed = [];
+    row.months.forEach((item) => {
+      const snapshot = (state.budgetHistory || []).find((budget) => budget.month === item.month);
+      snapshot?.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id && !(Number(line.planned) > 0)) { line.planned = item.spent; changed.push({ month: item.month }); } }));
+    });
+    if (!changed.length) return;
+    state.household.activity.unshift(`Planned ${row.name} as paid in ${changed.length} earlier month${changed.length === 1 ? "" : "s"}`);
+    autosaveState();
+    render();
+    offerUndo(`${row.name} planned as paid in ${changed.length} earlier month${changed.length === 1 ? "" : "s"}.`, () => changed.forEach(({ month }) => (state.budgetHistory || []).find((budget) => budget.month === month)?.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id) line.planned = 0; }))), autosaveState);
+  }));
+  document.querySelectorAll("[data-fix-history-skip]").forEach((button) => button.addEventListener("click", () => {
+    state.budget.historyFixDismissed = [...new Set([...(state.budget.historyFixDismissed || []), button.dataset.fixHistorySkip])];
+    autosaveState();
+    render();
+  }));
   document.querySelectorAll("[data-fill-plan]").forEach((button) => button.addEventListener("click", () => fillMissingPlans([button.dataset.fillPlan])));
   $("#fillAllMissingPlans")?.addEventListener("click", () => fillMissingPlans(budgetMissingPlanLines().map((row) => row.id)));
   document.querySelectorAll("[data-fill-plan-skip]").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(`fill:${button.dataset.fillPlanSkip}`)));
@@ -17672,6 +17752,7 @@ function bindViewEvents() {
     render();
   });
 
+  $("#calendarBillsToggle")?.addEventListener("click", () => { calendarShowBills = !calendarShowBills; render(); });
   document.querySelectorAll("[data-calendar-layout]").forEach((button) => button.addEventListener("click", () => { calendarLayout = button.dataset.calendarLayout; render(); }));
   document.querySelectorAll("[data-calendar-filter-owner]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -18665,6 +18746,8 @@ function focusCalendarType(type) {
 }
 
 function editCalendarItem(reference) {
+  // A bill chip opens the Bills page (a bill is edited there, with its budget line), not the calendar form.
+  if (String(reference || "").startsWith("bill:")) { currentView = "bills"; render(); window.scrollTo(0, 0); return; }
   const form = $("#calendarQuickAdd");
   if (!form || !reference) return;
   openCalendarForm();

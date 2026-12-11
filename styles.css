@@ -10902,3 +10902,12 @@ html[data-theme="dark"] .positive { --green: #6ee5be; }
 .stock-group-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.8rem; margin-top: 0.4rem; }
 .stock-group-foot > .stock-group-chips { flex: 1 1 auto; min-width: 0; }
 .stock-group-foot > .account-edit-actions { flex: 0 0 auto; margin-left: auto; }
+.budget-history-fix h3 { margin: 0.1rem 0 0.2rem; }
+
+/* Calendar: a budget bill on its due day. */
+.event.bill { background: color-mix(in srgb, var(--gold) 22%, var(--panel)); color: var(--text); }
+.event.bill-paid { background: var(--green-soft); color: var(--green); }
+.event.bill-paid::before { content: "✓ "; }
+.calendar-layout-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin: 0.6rem 0; }
+.calendar-layout-row > .calendar-layout-tabs { margin: 0; }
+.calendar-layout-row > #calendarBillsToggle { width: fit-content; min-height: 36px; }
