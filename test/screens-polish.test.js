@@ -475,3 +475,10 @@ test("Calendar: Month / Agenda switch, agenda by default on a phone, one chip re
   assert.ok(app.includes("const calendarItemChip = (item) =>") && app.includes("cell.items.map(calendarItemChip)"));
   assert.ok(app.includes('data-calendar-layout="agenda"') && app.includes('max-width: 640px'));
 });
+
+test("Notes: long checklists fold after six open items (search reveals them) and the card toolbar stays one quiet colour until hover", () => {
+  assert.ok(app.includes("const NOTE_ITEMS_SHOWN = 6") && app.includes("data-note-items-toggle"));
+  assert.ok(app.includes("note-item-overflow") && app.includes('classList.toggle("notes-is-searching"'));
+  assert.match(css, /\.notes-is-searching \.note-card \.note-item-overflow \{ display: flex; \}/);
+  assert.match(css, /\.note-card-toolbar > button[^{]*\{ filter: grayscale\(1\); opacity: 0\.6;/);
+});

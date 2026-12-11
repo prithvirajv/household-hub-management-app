@@ -10875,3 +10875,25 @@ html[data-theme="dark"] .positive { --green: #6ee5be; }
 .calendar-agenda-day > h4 > em { display: block; color: var(--green); font-size: 0.7rem; font-style: normal; }
 .calendar-agenda-day > div { display: grid; gap: 0.3rem; min-width: 0; }
 .calendar-agenda-day .event { display: block; width: 100%; text-align: left; white-space: normal; }
+
+/* Notes, denser and calmer: checklist rows sit close together, the toolbar is one quiet colour until the card is hovered or focused, and a long
+   checklist folds after its first few items. */
+.note-card { gap: 0.2rem; padding: 0.85rem 0.95rem 0.7rem; }
+.note-card > .note-card-head { margin-bottom: 0.3rem; }
+.note-card > .note-body-input { margin-bottom: 0.2rem; }
+.note-card > .note-labels { margin-top: 0.35rem; }
+.note-card > .note-progress { margin-bottom: 0.3rem; }
+.note-card > .note-completed { margin-top: 0.3rem; }
+.note-card > .note-card-toolbar { margin-top: 0.4rem; opacity: 1; }
+.note-card-toolbar > button, .note-card-toolbar > label, .note-card-toolbar summary, .note-card-toolbar .note-color-control, .note-card-toolbar > details > summary { filter: grayscale(1); opacity: 0.6; transition: opacity 120ms ease, filter 120ms ease; }
+.note-card-toolbar .note-icon-button.active { filter: none; opacity: 1; }
+.note-card:hover .note-card-toolbar > button, .note-card:focus-within .note-card-toolbar > button,
+.note-card:hover .note-card-toolbar > label, .note-card:focus-within .note-card-toolbar > label,
+.note-card:hover .note-card-toolbar summary, .note-card:focus-within .note-card-toolbar summary,
+.note-card:hover .note-card-toolbar .note-color-control, .note-card:focus-within .note-card-toolbar .note-color-control { filter: none; opacity: 0.95; }
+@media (hover: none) { .note-card-toolbar > button, .note-card-toolbar > label, .note-card-toolbar summary, .note-card-toolbar .note-color-control { opacity: 0.75; } }
+.note-items-toggle { justify-self: start; margin: 0.1rem 0 0.2rem 1.9rem; padding: 0.2rem 0.6rem; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); font-size: 0.8rem; font-weight: 800; cursor: pointer; }
+.note-items-toggle:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.note-card .note-item-overflow { display: none; }
+.notes-is-searching .note-card .note-item-overflow { display: flex; }
+.notes-is-searching .note-items-toggle { display: none; }

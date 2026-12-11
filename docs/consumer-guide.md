@@ -548,7 +548,7 @@ Each entry shows its name, amount and the budget lines it feeds. Its date, repea
 
 ## Notes
 
-**New note:** the box that opens when you tap *Take a note...* uses the same look as the cards: pick a colour from the round swatches, tap the pin to pin it, then **Add note**. In the top row, **More** holds Archive, Trash and Edit labels. A checklist card shows a "3 of 5 done" bar, and its ⋮ menu has **Send open items to today's Plan** (items already in Plan are skipped, and you get an Undo).
+**New note:** the box that opens when you tap *Take a note...* uses the same look as the cards: pick a colour from the round swatches, tap the pin to pin it, then **Add note**. In the top row, **More** holds Archive, Trash and Edit labels. A checklist card shows a "3 of 5 done" bar, and its ⋮ menu has **Send open items to today's Plan** (items already in Plan are skipped, and you get an Undo). A checklist with more than six open items shows the first six and a **Show N more items** button (**Show fewer** folds it again); searching shows every item. Card buttons are one quiet grey until you point at or tap into the card.
 Drag a card by its ⠿ handle onto another card to put it just before that one (pinned and unpinned notes keep to their own group); on a phone, or from the keyboard, use **Move earlier** / **Move later** in the card's ⋮ menu. A note you have not placed by hand, such as a new one or a copy, shows at the top. While you search, each matching card says where the match is (title, note text, a label or a checklist item).
 
 The search box shows how many notes match, and starts empty each time you open Notes.

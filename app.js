@@ -347,6 +347,8 @@ let planDoneOpen = false;
 const planSubtasksOpen = new Set(); // tasks whose subtasks are shown
 let planCalendarOpen = false;
 let planSyncDoneChecked = false;
+const noteItemsExpanded = new Set(); // long checklists show their first NOTE_ITEMS_SHOWN open items until "Show N more" is pressed
+const NOTE_ITEMS_SHOWN = 6;
 const noteBodyOpen = new Set(); // checklist notes whose empty text box was asked for ("Add text above the list")
 let planNotesOpen = false; // the "From your to-do lists" fold
 let planNoteSyncChecked = true; // ticking a note-sourced task here also ticks it in Notes
@@ -5196,7 +5198,7 @@ function renderNotes() {
       ? "Trash is empty."
       : "No notes match this view.";
   return `
-    <section class="notes-layout">
+    <section class="notes-layout ${String(state.notes.search || "").trim() ? "notes-is-searching" : ""}">
       <div class="notes-filter-panel" role="group" aria-label="Notes views and labels">
         <button class="${state.notes.activeView === "notes" ? "active" : ""}" data-notes-view="notes" type="button">Notes</button>
         <button class="${state.notes.activeView === "reminders" ? "active" : ""}" data-notes-view="reminders" type="button">Reminders</button>
@@ -5407,7 +5409,16 @@ function renderNoteCard(note) {
       <button type="button" class="note-image-remove danger-button" data-note-image-remove="${item.id}" aria-label="Remove photo">×</button>
     </div>`).join("")}</div>` : ""}
     ${note.showChecklist && completed.length ? `<div class="note-progress" role="progressbar" aria-label="Checklist progress" aria-valuemin="0" aria-valuemax="${open.length + completed.length}" aria-valuenow="${completed.length}"><span><i style="width:${Math.round(completed.length / (open.length + completed.length) * 100)}%"></i></span><small>${completed.length} of ${open.length + completed.length} done</small></div>` : ""}
-    ${note.showChecklist ? open.map(checklistRow).join("") : ""}
+    ${(() => {
+      if (!note.showChecklist) return "";
+      // A twenty-item list should not make one card taller than the screen: show the first few and fold the rest. A search shows everything.
+      const searching = Boolean(String(state.notes.search || "").trim());
+      const expanded = searching || noteItemsExpanded.has(note.id);
+      const hidden = expanded ? 0 : Math.max(0, open.length - NOTE_ITEMS_SHOWN);
+      // The folded rows stay in the page (hidden by CSS) so typing in the search box can reveal them without redrawing.
+      const rows = open.map((item, index) => (!expanded && index >= NOTE_ITEMS_SHOWN ? checklistRow(item).replace('class="note-check-row', 'class="note-item-overflow note-check-row') : checklistRow(item))).join("");
+      return `${rows}${hidden ? `<button type="button" class="note-items-toggle" data-note-items-toggle="${note.id}">Show ${hidden} more item${hidden === 1 ? "" : "s"}</button>` : (!searching && open.length > NOTE_ITEMS_SHOWN ? `<button type="button" class="note-items-toggle" data-note-items-toggle="${note.id}">Show fewer</button>` : "")}`;
+    })()}
     ${note.showChecklist ? `<form class="note-add-item-form" data-add-note-item="${note.id}">
       <div class="note-item-combobox">
         <input name="item" data-note-item-input="${note.id}" role="combobox" placeholder="Add checklist item" aria-label="Add checklist item" aria-autocomplete="list" aria-expanded="false" autocomplete="off">
@@ -12444,6 +12455,7 @@ function bindViewEvents() {
   $("#notesSearch")?.addEventListener("input", (event) => {
     const query = event.currentTarget.value.trim().toLowerCase();
     state.notes.search = event.currentTarget.value;
+    document.querySelector(".notes-layout")?.classList.toggle("notes-is-searching", Boolean(query));
     document.querySelectorAll(".note-card[data-note-id]").forEach((card) => {
       const note = state.notes.entries.find((item) => item.id === card.dataset.noteId);
       const searchable = note
@@ -13042,6 +13054,11 @@ function bindViewEvents() {
   // Reordering: drag a card by its handle onto another card (it lands just before that one), or use Move earlier / later (keyboard and touch).
   const NOTE_DRAG_TYPE = "application/x-familyloop-note";
   const saveNoteOrder = () => { autosaveState(); render(); };
+  document.querySelectorAll("[data-note-items-toggle]").forEach((button) => button.addEventListener("click", () => {
+    const id = button.dataset.noteItemsToggle;
+    if (noteItemsExpanded.has(id)) noteItemsExpanded.delete(id); else noteItemsExpanded.add(id);
+    render();
+  }));
   document.querySelectorAll("[data-note-all-to-plan]").forEach((button) => button.addEventListener("click", () => {
     const noteId = button.dataset.noteAllToPlan;
     const wanted = planNoteItems(state.notes.entries, privateData.plans.tasks).filter((item) => item.noteId === noteId);
