@@ -1472,3 +1472,5 @@ A temporary account with no reusable credentials and no administrator
 access — safe to explore the whole app without setting anything up first.
 
 *Investments: opening the Investments tab (or loading the app straight onto it) refreshes the share prices automatically, at most once every 30 seconds; the "Refresh prices" button is still there.*
+
+*Notes: a checklist note can be marked as a buying list (the ⋮ menu → "Make this a buying list"). It shows a 🛒 tag, and what you already got stays open under the open items as "Got it · N", greyed and still tickable, instead of being folded away.*

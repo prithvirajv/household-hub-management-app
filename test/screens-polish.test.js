@@ -531,3 +531,10 @@ test("Shared expenses: a friend's name, email field and remove button share one 
   assert.ok(app.includes('<div class="compact-row friend-row">'));
   assert.ok(css.includes(".friend-row > div:first-child { flex: 0 1 11rem;"));
 });
+
+test("Notes: a note can be a buying list, which keeps its completed items open and in view", () => {
+  assert.ok(app.includes("note.buyingList = Boolean(note.buyingList);"));
+  assert.ok(app.includes('data-toggle-buying-list="${note.id}"') && app.includes("Make this a buying list"));
+  assert.ok(app.includes('note.buyingList ? "note-got-it" : ""') && app.includes('${note.buyingList ? "open data-keep-open" : ""}'));
+  assert.ok(css.includes(".note-got-it .note-check-row { opacity: 0.6; }"));
+});

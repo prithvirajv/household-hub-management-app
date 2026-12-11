@@ -5211,6 +5211,7 @@ function ensureNotesData() {
     });
     note.labels ||= [];
     note.pinned = Boolean(note.pinned);
+    note.buyingList = Boolean(note.buyingList);
     note.archived = Boolean(note.archived);
     note.trashed = Boolean(note.trashed);
     if (note.trashed && !note.trashedAt) note.trashedAt = new Date().toISOString();
@@ -5541,6 +5542,7 @@ function renderNoteCard(note) {
       <button type="button" class="note-image-open" data-documents-open-file="${item.id}" aria-label="Open photo">${documentThumbnailHtml(item)}</button>
       <button type="button" class="note-image-remove danger-button" data-note-image-remove="${item.id}" aria-label="Remove photo">×</button>
     </div>`).join("")}</div>` : ""}
+    ${note.buyingList && note.showChecklist ? `<span class="note-kind-pill" title="A buying list: what you already got stays in view">🛒 Buying list</span>` : ""}
     ${note.showChecklist && completed.length ? `<div class="note-progress" role="progressbar" aria-label="Checklist progress" aria-valuemin="0" aria-valuemax="${open.length + completed.length}" aria-valuenow="${completed.length}"><span><i style="width:${Math.round(completed.length / (open.length + completed.length) * 100)}%"></i></span><small>${completed.length} of ${open.length + completed.length} done</small></div>` : ""}
     ${(() => {
       if (!note.showChecklist) return "";
@@ -5558,7 +5560,7 @@ function renderNoteCard(note) {
         <div class="note-item-suggestions" data-note-item-suggestions="${note.id}" role="listbox" hidden></div>
       </div>
     </form>` : ""}
-    ${note.showChecklist && completed.length ? `<details class="note-completed"><summary>${completed.length} completed ${completed.length === 1 ? "item" : "items"}</summary>${completed.map(checklistRow).join("")}</details>` : ""}
+    ${note.showChecklist && completed.length ? `<details class="note-completed ${note.buyingList ? "note-got-it" : ""}" ${note.buyingList ? "open data-keep-open" : ""}><summary>${note.buyingList ? `Got it · ${completed.length}` : `${completed.length} completed ${completed.length === 1 ? "item" : "items"}`}</summary>${completed.map(checklistRow).join("")}</details>` : ""}
     <div class="note-labels" data-note-label-list="${note.id}">${note.labels.map((label) => `<span>${escapeHtml(label)}</span>`).join("")}</div>
     ${note.trashed ? `<div class="note-card-actions"><button data-restore-note="${note.id}" type="button">Restore</button><button class="danger-button" data-delete-note-forever="${note.id}" type="button">Delete permanently</button></div>` : `<div class="note-card-toolbar">
       <label class="note-color-control" title="Change color"><span aria-hidden="true">🎨</span><select data-note-color="${note.id}" aria-label="Change note color"><option value="#ffffff" ${note.color === "#ffffff" ? "selected" : ""}>White</option><option value="#fff7d6" ${note.color === "#fff7d6" ? "selected" : ""}>Yellow</option><option value="#eef7ff" ${note.color === "#eef7ff" ? "selected" : ""}>Blue</option><option value="#eaf8ef" ${note.color === "#eaf8ef" ? "selected" : ""}>Green</option><option value="#fff0ee" ${note.color === "#fff0ee" ? "selected" : ""}>Coral</option></select></label>
@@ -5574,6 +5576,7 @@ function renderNoteCard(note) {
         ${!note.body && note.showChecklist ? `<button data-note-add-text="${note.id}" type="button">Add text above the list</button>` : ""}
         <button data-duplicate-note="${note.id}" type="button">Make a copy</button>
         <button data-toggle-note-checklist="${note.id}" type="button">${note.showChecklist ? "Hide checkboxes" : "Show checkboxes"}</button>
+        ${note.showChecklist ? `<button data-toggle-buying-list="${note.id}" type="button">${note.buyingList ? "Not a buying list" : "🛒 Make this a buying list"}</button>` : ""}
         <button data-share-note="${note.id}" type="button">Share</button>
         <button class="danger-button" data-trash-note="${note.id}" type="button">Delete note</button>
       </div></details>
@@ -13324,6 +13327,14 @@ function bindViewEvents() {
     });
   });
 
+  // A buying list keeps what you already got in view (greyed, still tickable) instead of folding it away, so the list can be reused trip after trip.
+  document.querySelectorAll("[data-toggle-buying-list]").forEach((button) => button.addEventListener("click", () => {
+    const note = state.notes.entries.find((item) => item.id === button.dataset.toggleBuyingList);
+    if (!note) return;
+    note.buyingList = !note.buyingList;
+    autosaveState();
+    render();
+  }));
   document.querySelectorAll("[data-toggle-note-checklist]").forEach((button) => {
     button.addEventListener("click", () => {
       const note = state.notes.entries.find((item) => item.id === button.dataset.toggleNoteChecklist);

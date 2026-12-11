@@ -10937,3 +10937,9 @@ html[data-theme="dark"] .positive { --green: #6ee5be; }
 .home-calc-links { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .home-calc-links .ghost { min-height: 36px; }
 .calcs-back { margin-bottom: 0.5rem; }
+
+/* Buying lists: what you already got stays in view under the open items, greyed but still tickable. */
+.note-kind-pill { justify-self: start; display: inline-block; padding: 0.1rem 0.55rem; border-radius: 999px; background: color-mix(in srgb, var(--green) 12%, transparent); color: var(--text); font-size: 0.75rem; font-weight: 800; }
+.note-got-it > summary { color: var(--text); }
+.note-got-it .note-check-row { opacity: 0.6; }
+.note-got-it .note-check-row .note-check-text { text-decoration: line-through; }
