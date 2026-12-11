@@ -83,3 +83,10 @@ test("a source whose Calendar item was deleted is ignored quietly", () => {
   assert.equal(applyPlanDoneToCalendar({ chores: [], events: [] }, source, true, "a@x.com"), false);
   assert.equal(applyPlanDoneToCalendar(null, source, true, "a@x.com"), false);
 });
+
+test("a birthday or anniversary copied into Plan takes 10 minutes (a quick wish); other calendar items keep the 30-minute default", () => {
+  const base = { sourceKind: "event", sourceId: "e1", date: "2026-12-12", title: "Mimi birthday", label: "Birthday", startTime: "", syncable: false };
+  assert.equal(planTaskFromCalendarItem({ ...base, durationMinutes: 10 }, "t1", "2026-12-11T00:00:00Z").durationMinutes, 10);
+  assert.equal(planTaskFromCalendarItem(base, "t2", "2026-12-11T00:00:00Z").durationMinutes, 30);
+  assert.equal(planTaskFromCalendarItem({ ...base, durationMinutes: 0 }, "t3", "2026-12-11T00:00:00Z").durationMinutes, 30);
+});

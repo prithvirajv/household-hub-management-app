@@ -556,3 +556,7 @@ test("Receipts: when nothing has the exact total (a bill split with friends), th
   assert.ok(app.includes("Split with friends, or a different amount? Pick the transaction yourself"));
   assert.ok(app.includes('<details class="receipt-link-pick" data-keep-open'));
 });
+
+test("Plan: birthdays and anniversaries pulled in from the Calendar are offered with durationMinutes 10", () => {
+  assert.ok(app.includes('ANNUAL_EVENT_TYPES.includes(item.type) ? { durationMinutes: 10 } : {}'));
+});

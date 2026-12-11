@@ -1477,3 +1477,5 @@ access — safe to explore the whole app without setting anything up first.
 *Transactions: beside the ledger there are two cards. **Bank stream** (import a CSV/PDF; "⋯ More" holds Re-date from a CSV) and **Bank connection** (the linked-bank sync, what is still pending at your banks, and Check against the bank). Tags are a "Tag" filter above the ledger; **Manage subcategories** is on the Budget page; **Clean up old transactions** and the learned rules are in Profile.*
 
 *Receipts: a receipt links itself only to a row with exactly its total. If you split the bill with friends, the ledger keeps just your share, so open the receipt and use "Split with friends, or a different amount? Pick the transaction yourself": it lists nearby rows from the same shop (or smaller ones) and "Link" attaches the receipt to the one you choose. (A bill split entirely with friends leaves no ledger row; use Create a transaction there only if you want your own cost recorded.)*
+
+*Plan: a birthday or anniversary you add from the Calendar takes 10 minutes (a quick wish) instead of the usual 30.*

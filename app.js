@@ -6039,7 +6039,7 @@ function planCalendarItems(fromDate, days = 7) {
         if (item.sourceKind === "event" && ANNUAL_EVENT_TYPES.includes(item.type) && !(event && isAnnualEventYearPendingFor(event, year, viewerKey))) return;
         if (item.sourceKind === "event" && item.type === "reminder" && !(event && isReminderPendingFor(event, viewerKey))) return;
         const startTime = event?.dateTime ? String(event.dateTime).slice(11, 16) : "";
-        found.push({ sourceKind: item.sourceKind, sourceId: item.sourceId, date, title: item.title, label: item.label || item.type || "Calendar", startTime: /^\d\d:\d\d$/.test(startTime) ? startTime : "", syncable: calendarItemCanSyncDone(item, event) });
+        found.push({ sourceKind: item.sourceKind, sourceId: item.sourceId, date, title: item.title, label: item.label || item.type || "Calendar", startTime: /^\d\d:\d\d$/.test(startTime) ? startTime : "", syncable: calendarItemCanSyncDone(item, event), ...(item.sourceKind === "event" && ANNUAL_EVENT_TYPES.includes(item.type) ? { durationMinutes: 10 } : {}) });
       });
     });
   } finally {
