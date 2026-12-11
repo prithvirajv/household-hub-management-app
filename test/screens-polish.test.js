@@ -579,3 +579,8 @@ test("Friends: an invite email goes out only on the Invite button or Enter (neve
   assert.ok(app.includes("if (isOwnEmail(trimmedEmail)) { showToast(") && app.includes("if (isOwnEmail(trimmedEmail)) { showToast(\"That is your own email, so no invite was sent.\", { type: \"info\" }); trimmedEmail = \"\"; }"));
   assert.ok(app.includes("stored.email = \"\"; stored.invitedAt = \"\";"));
 });
+
+test("Reports, Transactions and Sharing have their own page titles instead of 'December 2026 plan'", () => {
+  assert.ok(app.includes('currentView === "reports"\n                              ? `Reports · ${monthLabel()}`'));
+  assert.ok(app.includes('? `Transactions · ${monthLabel()}`') && app.includes('? "Sharing"'));
+});

@@ -2220,6 +2220,12 @@ function renderShell() {
                           ? "Your profile"
                           : isHomeView
                             ? "Home"
+                            : currentView === "reports"
+                              ? `Reports · ${monthLabel()}`
+                              : currentView === "transactions"
+                                ? `Transactions · ${monthLabel()}`
+                                : currentView === "sharing"
+                                  ? "Sharing"
           : `${monthLabel()} plan`;
   $("#householdName").textContent = title.toUpperCase();
   $("#homeStatusLine").hidden = !isHomeView;

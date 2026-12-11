@@ -1487,3 +1487,5 @@ access — safe to explore the whole app without setting anything up first.
 *Profile: the page is two columns: your account and password on the left, the learned rules and the clean-up tool on the right.*
 
 *Shared expenses → Friends: friends are small tiles, and an invite email is sent only when you press **Invite** (or Enter) beside a friend's email, never by tabbing past the box or a browser autofilling it. An invite to your own email address is refused. To remove a wrong email, empty the box and press the button. "Record a debt" and "Split a bill" sit side by side, and people who are all settled up shrink to one small line below the ones with a balance.*
+
+*Page titles: Reports and Transactions now say so in the heading ("Reports · December 2026"); before, they borrowed Budget's "December 2026 plan". Budget, Bills and Income still show the month's plan, since they are that month's plan.*
