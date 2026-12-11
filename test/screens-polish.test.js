@@ -389,7 +389,7 @@ test("accessibility audit (axe-core): scripted as npm run check:a11y and run in 
   assert.ok(fs.readFileSync(path.join(__dirname, "..", "scripts", "check-layout.js"), "utf8").includes('violations.forEach((item) => failures.push(`${where}: accessibility ${item}`));'));
   // invalid ARIA on checklist boxes: aria-expanded only on real inputs, which now say they are comboboxes
   assert.ok(!/<textarea class="note-check-text"[^>]*aria-expanded/.test(app));
-  assert.ok(app.includes('role="combobox" placeholder="Add checklist item"'));
+  assert.ok(app.includes('role="combobox" placeholder="${noteAddAsSub.has(note.id) ? "Add a sub-item" : "Add checklist item"}"'));
   assert.ok(app.includes('if (input.tagName === "INPUT") input.setAttribute("aria-expanded"'));
   // side panels are plain containers (an aside inside main is a nested landmark); the notes filters are a labelled group
   assert.equal((app.match(/<aside class="side-stack">/g) || []).length, 0);
@@ -559,4 +559,15 @@ test("Receipts: when nothing has the exact total (a bill split with friends), th
 
 test("Plan: birthdays and anniversaries pulled in from the Calendar are offered with durationMinutes 10", () => {
   assert.ok(app.includes('ANNUAL_EVENT_TYPES.includes(item.type) ? { durationMinutes: 10 } : {}'));
+});
+
+test("Notes checklist: the add box keeps focus for the next item, Tab/↳ adds sub-items, Enter/Tab/Backspace work inside an item, and pasted lines become items", () => {
+  for (const part of ["let pendingNoteFocus = null;", "const noteAddAsSub = new Set();", "function addNoteChecklistFromBox(note, text)", "function noteIndentItem(note, item, outdent)", "function noteInsertIndexAfter(note, item)", 'data-note-add-sub-toggle="${note.id}"', 'input.addEventListener("paste"']) assert.ok(app.includes(part), part);
+  assert.ok(app.includes('event.key === "Enter" && !event.shiftKey && item') && app.includes('event.key === "Backspace" && item && input.value === ""') && app.includes('event.key === "Tab" && item && noteIndentItem(note, item, event.shiftKey)'));
+  assert.ok(app.includes("An item left empty (a new line you did not fill in) disappears when you move away from it."));
+});
+
+test("Profile: two columns (Account and Security | learned rules and clean-up) that stack on a narrow screen", () => {
+  assert.ok(app.includes('<section class="profile-layout">\n    <div class="profile-col">'));
+  assert.match(css, /\.profile-layout \{\s*display: grid;\s*grid-template-columns: minmax\(300px, 480px\) minmax\(0, 1fr\);/);
 });

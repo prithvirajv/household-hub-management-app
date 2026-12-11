@@ -98,7 +98,7 @@ test("the bank-link mapping offers a Partners-only choice and the Partners page 
   assert.match(app, /Partners page only \(not in Wealth\)/);
   assert.match(app, /partnersRows\(data\)/);
   assert.match(app, /state\.partnerTransactions = partnersMergeBankRows/);
-  assert.match(app, /Every transaction in the shared account/);
+  assert.match(app, /Transactions in the shared account/);
 });
 
 test("the Sync account picker names the Partners-page account instead of showing it as a plain Account", () => {
@@ -164,10 +164,13 @@ test("the Partners page tracks tenant deposits: tenant and lease end in Setup, a
   assert.match(app, /<div class="partners-statement-wrap" \$\{hasRows \? "" : "hidden"\}>/);
 });
 
-test("the Partners transaction list has one column each for amount, category, property and partner", () => {
+test("the Partners transaction list is one readable line per row (date, description, amount, counted as); the property, partner and amount controls open with the pencil", () => {
   assert.match(app, /class="partners-table partners-entries-table"/);
-  assert.match(app, /<th>Money in \/ out<\/th><th>Counted as<\/th><th>Property<\/th><th>Partner<\/th>/);
-  assert.match(app, /<td class="partners-cell"><select data-partners-entry-property=/);
+  assert.match(app, /<th>Date<\/th><th>Description<\/th><th>Amount<\/th><th>Counted as<\/th><th><\/th>/);
+  assert.match(app, /data-partners-entry-edit="\$\{escapeHtml\(entry\.rowId\)\}"/);
+  assert.match(app, /<label>Property<select data-partners-entry-property=/);
+  assert.ok(!app.includes('<div class="card-label">Needs a rule</div><h3>'), "the separate Needs a rule card is folded into the list");
+  assert.ok(app.includes('id="partnersEntriesUnmatched"') && app.includes('id="partnersAiButton"'));
 });
 
 test("checkboxes are always small squares, and the Linked accounts rows share one control height", () => {

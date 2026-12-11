@@ -1479,3 +1479,9 @@ access — safe to explore the whole app without setting anything up first.
 *Receipts: a receipt links itself only to a row with exactly its total. If you split the bill with friends, the ledger keeps just your share, so open the receipt and use "Split with friends, or a different amount? Pick the transaction yourself": it lists nearby rows from the same shop (or smaller ones) and "Link" attaches the receipt to the one you choose. (A bill split entirely with friends leaves no ledger row; use Create a transaction there only if you want your own cost recorded.)*
 
 *Plan: a birthday or anniversary you add from the Calendar takes 10 minutes (a quick wish) instead of the usual 30.*
+
+*Notes checklists: type an item and press Enter and the box stays ready for the next one. Tab (or the ↳ button beside the box) switches it to adding sub-items; Shift+Tab goes back. Inside an item, Enter starts the next item below it (on an empty sub-item it steps back out), Tab makes it a sub-item, Shift+Tab brings it back out, and Backspace on an empty item removes it. Pasting several lines into the add box makes one item per line, and an empty item you leave behind disappears.*
+
+*Partners: "Transactions in the shared account" is open by default and shows one line per row: date, description, amount and how it is counted ("Rent received · Maple House"). Tap ✎ on a row to change what it is, its property, its partner or its amount, or to make a rule. "Needs a rule (N)" filters to the rows no rule matches, and "Assign with AI" sits beside it. The separate "Needs a rule" card is gone.*
+
+*Profile: the page is two columns: your account and password on the left, the learned rules and the clean-up tool on the right.*

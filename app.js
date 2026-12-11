@@ -2373,6 +2373,11 @@ function syncHistoryToView() {
 const INNER_SCROLL_SELECTORS = [".ledger-entry-list", ".tag-transaction-list"];
 let lastInnerScrollKey = "";
 let lastRenderedView = "";
+// Where the cursor should land after the next redraw of Notes (so adding items can go on without clicking the box again):
+// { noteId, itemId } puts it in that checklist item; { noteId } puts it in the note's "Add checklist item" box.
+let pendingNoteFocus = null;
+// Notes whose "Add checklist item" box is adding sub-items (Tab, or the ↳ button) instead of top-level items.
+const noteAddAsSub = new Set();
 let investmentsLastAutoRefresh = 0;
 
 function render() {
@@ -2418,6 +2423,15 @@ function render() {
     void investmentsRefreshPrices();
   }
   lastRenderedView = currentView;
+  if (pendingNoteFocus) {
+    const wanted = pendingNoteFocus;
+    pendingNoteFocus = null;
+    const field = wanted.itemId ? view.querySelector(`[data-note-check-text="${wanted.noteId}:${wanted.itemId}"]`) : view.querySelector(`[data-note-item-input="${wanted.noteId}"]`);
+    if (field) {
+      field.focus({ preventScroll: false });
+      try { field.setSelectionRange(field.value.length, field.value.length); } catch (_error) { /* not a text field */ }
+    }
+  }
   // On a narrow screen the tab row scrolls sideways; keep the current tab in sight.
   const activeViewTab = view.querySelector(".view-tab.active");
   if (activeViewTab && activeViewTab.parentElement) activeViewTab.parentElement.scrollLeft = Math.max(0, activeViewTab.offsetLeft - 12);
@@ -5294,6 +5308,33 @@ function matchingChecklistSuggestions(query, limit = 6) {
     .slice(0, limit);
 }
 
+// The top-level item a new sub-item goes under: the last top-level item in the list.
+function noteLastTopLevelItem(note) {
+  return [...(note?.checklist || [])].reverse().find((item) => !item.parentId) || null;
+}
+
+// Where a new item goes right after `item`: below its sub-items when it has any, so the list order stays parent, children, next parent.
+function noteInsertIndexAfter(note, item) {
+  const index = note.checklist.indexOf(item);
+  let at = index + 1;
+  if (!item.parentId) while (at < note.checklist.length && note.checklist[at].parentId === item.id) at += 1;
+  return at;
+}
+
+// Indent (make the item a sub-item of the top-level item above it) or outdent it; false when that is not possible.
+function noteIndentItem(note, item, outdent) {
+  if (outdent) {
+    if (!item.parentId) return false;
+    item.parentId = "";
+    return true;
+  }
+  if (item.parentId || note.checklist.some((other) => other.parentId === item.id)) return false;
+  const parent = [...note.checklist.slice(0, note.checklist.indexOf(item))].reverse().find((candidate) => !candidate.parentId);
+  if (!parent) return false;
+  item.parentId = parent.id;
+  return true;
+}
+
 function addOrRestoreChecklistItem(note, text, parentId = "") {
   const normalized = String(text || "").trim().toLowerCase();
   if (!note || !normalized) return false;
@@ -5304,6 +5345,17 @@ function addOrRestoreChecklistItem(note, text, parentId = "") {
   }
   const canonical = noteChecklistSuggestions().find((item) => item.toLowerCase() === normalized) || String(text).trim();
   note.checklist.push({ id: uniqueId("item"), text: canonical, done: false, parentId: parentId || "" });
+  return true;
+}
+
+// Adds what was typed in a note's "Add checklist item" box (as a sub-item while that mode is on) and keeps the cursor in the box for the next one.
+function addNoteChecklistFromBox(note, text) {
+  if (!note) return false;
+  const parent = noteAddAsSub.has(note.id) ? noteLastTopLevelItem(note) : null;
+  if (!addOrRestoreChecklistItem(note, text, parent ? parent.id : "")) return false;
+  const open = note.checklist.filter((item) => !item.done).length;
+  if (open > NOTE_ITEMS_SHOWN) noteItemsExpanded.add(note.id);
+  pendingNoteFocus = { noteId: note.id };
   return true;
 }
 
@@ -5562,11 +5614,13 @@ function renderNoteCard(note) {
       const rows = open.map((item, index) => (!expanded && index >= NOTE_ITEMS_SHOWN ? checklistRow(item).replace('class="note-check-row', 'class="note-item-overflow note-check-row') : checklistRow(item))).join("");
       return `${rows}${hidden ? `<button type="button" class="note-items-toggle" data-note-items-toggle="${note.id}">Show ${hidden} more item${hidden === 1 ? "" : "s"}</button>` : (!searching && open.length > NOTE_ITEMS_SHOWN ? `<button type="button" class="note-items-toggle" data-note-items-toggle="${note.id}">Show fewer</button>` : "")}`;
     })()}
-    ${note.showChecklist ? `<form class="note-add-item-form" data-add-note-item="${note.id}">
+    ${note.showChecklist ? `<form class="note-add-item-form ${noteAddAsSub.has(note.id) ? "adding-sub" : ""}" data-add-note-item="${note.id}">
+      <span class="note-add-plus" aria-hidden="true">+</span>
       <div class="note-item-combobox">
-        <input name="item" data-note-item-input="${note.id}" role="combobox" placeholder="Add checklist item" aria-label="Add checklist item" aria-autocomplete="list" aria-expanded="false" autocomplete="off">
+        <input name="item" data-note-item-input="${note.id}" role="combobox" placeholder="${noteAddAsSub.has(note.id) ? "Add a sub-item" : "Add checklist item"}" aria-label="Add checklist item" aria-autocomplete="list" aria-expanded="false" autocomplete="off">
         <div class="note-item-suggestions" data-note-item-suggestions="${note.id}" role="listbox" hidden></div>
       </div>
+      <button type="button" class="note-add-sub-toggle ${noteAddAsSub.has(note.id) ? "active" : ""}" data-note-add-sub-toggle="${note.id}" aria-pressed="${noteAddAsSub.has(note.id) ? "true" : "false"}" aria-label="Add as a sub-item" title="Add as a sub-item (or press Tab)">↳</button>
     </form>` : ""}
     ${note.showChecklist && completed.length ? `<details class="note-completed ${note.buyingList ? "note-got-it" : ""}" ${note.buyingList ? "open data-keep-open" : ""}><summary>${note.buyingList ? `Got it · ${completed.length}` : `${completed.length} completed ${completed.length === 1 ? "item" : "items"}`}</summary>${completed.map(checklistRow).join("")}</details>` : ""}
     <div class="note-labels" data-note-label-list="${note.id}">${note.labels.map((label) => `<span>${escapeHtml(label)}</span>`).join("")}</div>
@@ -7878,7 +7932,10 @@ let partnersSaveChain = Promise.resolve();
 let partnersBusy = false;
 let partnersShare = null; // the read-only report link of the open group (owner only): { shared, token, showTransactions }
 // Which folded sections the person has open, so a re-render after an edit does not fold them again (that shifts the page under them).
-let partnersEntriesOpen = false;
+let partnersEntriesOpen = true;
+// Rows whose edit panel is open (by row id) and whether the list shows only the rows that still need a rule.
+const partnersEditingRows = new Set();
+let partnersEntriesOnlyUnmatched = false;
 let partnersSetupOpen = false;
 // How much of the "every transaction" list is shown, and the search typed above it.
 let partnersEntriesLimit = 200;
@@ -8081,7 +8138,6 @@ function renderPartnersGroupPage() {
   const propertyRows = statement.properties.map((row) => `<tr><th>${escapeHtml(row.name)}</th><td>${exactMoney.format(row.income)}</td><td>${exactMoney.format(row.loan)}</td><td>${exactMoney.format(row.hoa)}</td><td>${exactMoney.format(row.repair + row.expense)}</td><td>${partnersSigned(row.net)}</td></tr>`).join("");
   const partnerRows = statement.partners.map((row) => `<tr><th>${escapeHtml(row.name)}</th><td>${row.effectivePct.toFixed(0)}%</td><td>${exactMoney.format(row.contributed)}</td><td>${exactMoney.format(row.withdrawn)}</td><td>${partnersSigned(row.share)}</td><td>${partnersSigned(row.balance)}</td><td>${row.toSquare > 0.005 ? `<b>send ${exactMoney.format(row.toSquare)}</b>` : row.toSquare < -0.005 ? `receive ${exactMoney.format(-row.toSquare)}` : "even"}</td><td>${statement.averageShortfall > 0 ? exactMoney.format(row.suggested) : "-"}</td></tr>`).join("");
   const monthRows = statement.months.slice().reverse().map((row) => `<tr><th>${escapeHtml(formatMonth(row.month))}</th><td>${exactMoney.format(row.income)}</td><td>${exactMoney.format(row.expenses)}</td><td>${partnersSigned(row.net)}</td><td>${exactMoney.format(row.contributions)}</td><td>${exactMoney.format(row.withdrawals)}</td></tr>`).join("");
-  const unclassifiedRows = statement.unclassified.slice(0, 15).map((row, index) => `<tr><td>${escapeHtml(formatShortDate(row.date))}</td><td class="partners-payee">${escapeHtml(String(row.payee || "").slice(0, 70))}</td><td>${exactMoney.format(-Number(row.amount))}</td><td><button type="button" class="ghost" data-partners-make-rule="${index}">Make a rule</button></td></tr>`).join("");
   const rulesHtml = data.rules.map((rule, index) => `<div class="partners-rule">
       <input data-partners-rule-match="${index}" value="${escapeHtml(rule.match)}" aria-label="Payee contains" placeholder="Payee contains…">
       <select data-partners-rule-kind="${index}" aria-label="What it is">${kindOptions(rule.kind)}</select>
@@ -8141,17 +8197,26 @@ function renderPartnersGroupPage() {
   const propertyName = (id) => data.properties.find((property) => property.id === id)?.name || "";
   const partnerName = (id) => data.partners.find((partner) => partner.id === id)?.name || "";
   const needle = partnersEntriesFilter.trim().toLowerCase();
-  const matching = statement.entries.map((entry, index) => ({ entry, index })).filter(({ entry }) => !needle || `${entry.payee} ${kindLabel(entry.kind)} ${propertyName(entry.propertyId)} ${partnerName(entry.partnerId)}`.toLowerCase().includes(needle));
+  const matching = statement.entries.map((entry, index) => ({ entry, index })).filter(({ entry }) => !partnersEntriesOnlyUnmatched || !entry.kind).filter(({ entry }) => !needle || `${entry.payee} ${kindLabel(entry.kind)} ${propertyName(entry.propertyId)} ${partnerName(entry.partnerId)}`.toLowerCase().includes(needle));
   const entryRows = matching.slice(0, partnersEntriesLimit).map(({ entry, index }) => {
     const editable = entry.kind && entry.kind !== "personal";
-    return `<tr${entry.overridden || entry.edited ? ' class="partners-overridden"' : ""}>
+    const editing = partnersEditingRows.has(entry.rowId);
+    const countedAs = entry.kind
+      ? `<b>${escapeHtml(kindLabel(entry.kind))}</b>${propertyName(entry.propertyId) ? ` · ${escapeHtml(propertyName(entry.propertyId))}` : ""}${partnerName(entry.partnerId) ? ` · ${escapeHtml(partnerName(entry.partnerId))}` : ""}`
+      : `<span class="pill pill-warning">Needs a rule</span>`;
+    return `<tr class="partners-entry-line${entry.overridden || entry.edited ? " partners-overridden" : ""}${entry.kind ? "" : " partners-unmatched"}">
       <td class="partners-date">${escapeHtml(formatShortDate(entry.date))}</td>
-      <td class="partners-payee">${escapeHtml(String(entry.payee || "").slice(0, 80))}${entry.manual ? ` <span class="pill pill-info">added by hand</span>${canEdit ? ` <button type="button" class="icon-button danger-button" data-partners-row-delete="${escapeHtml(entry.rowRef)}" aria-label="Delete this row" title="Delete this row">×</button>` : ""}` : ""}</td>
-      <td class="partners-amount">${canEdit ? `<input type="number" step="0.01" class="money-input" data-partners-entry-amount="${index}" value="${entry.money}" aria-label="Money in (negative for money out)" title="Money in is positive, money out negative">${entry.edited ? ` <button type="button" class="icon-button" data-partners-entry-amount-reset="${index}" title="Back to the bank's figure, ${escapeHtml(exactMoney.format(entry.originalMoney))}" aria-label="Reset the amount">↺</button>` : ""}` : partnersSigned(entry.money)}</td>
-      <td class="partners-cell"><select data-partners-entry-kind="${index}" aria-label="Counted as"><option value="">Needs a rule</option>${partnersKindList(data).map((kind) => `<option value="${kind.id}" ${kind.id === entry.kind ? "selected" : ""}>${escapeHtml(kind.label)}</option>`).join("")}</select></td>
-      <td class="partners-cell"><select data-partners-entry-property="${index}" aria-label="Property" ${editable ? "" : "disabled"}>${propertyOptions(entry.propertyId)}</select></td>
-      <td class="partners-cell"><select data-partners-entry-partner="${index}" aria-label="Partner" ${editable ? "" : "disabled"}>${partnerOptions(entry.partnerId)}</select></td>
-      <td class="partners-actions">${entry.overridden ? `<button type="button" class="icon-button" data-partners-entry-reset="${index}" title="Go back to what the rules say" aria-label="Reset this row">↺</button> ` : ""}<button type="button" class="ghost" data-partners-entry-rule="${index}" title="Count every row like this one the same way">Make a rule</button></td></tr>`;
+      <td class="partners-payee">${escapeHtml(String(entry.payee || "").slice(0, 80))}${entry.manual ? ` <span class="pill pill-info">added by hand</span>` : ""}</td>
+      <td class="partners-amount ${entry.money < 0 ? "partners-out" : "partners-in"}">${partnersSigned(entry.money)}</td>
+      <td class="partners-counted">${countedAs}</td>
+      <td class="partners-actions"><button type="button" class="icon-button" data-partners-entry-edit="${escapeHtml(entry.rowId)}" aria-expanded="${editing ? "true" : "false"}" aria-label="Change how this row is counted" title="Change how this row is counted">✎</button></td></tr>
+    <tr class="partners-entry-edit" data-partners-entry-panel="${escapeHtml(entry.rowId)}" ${editing ? "" : "hidden"}><td colspan="5"><div class="partners-edit-grid">
+      <label>Counted as<select data-partners-entry-kind="${index}" aria-label="Counted as"><option value="">Needs a rule</option>${partnersKindList(data).map((kind) => `<option value="${kind.id}" ${kind.id === entry.kind ? "selected" : ""}>${escapeHtml(kind.label)}</option>`).join("")}</select></label>
+      <label>Property<select data-partners-entry-property="${index}" aria-label="Property" ${editable ? "" : "disabled"}>${propertyOptions(entry.propertyId)}</select></label>
+      <label>Partner<select data-partners-entry-partner="${index}" aria-label="Partner" ${editable ? "" : "disabled"}>${partnerOptions(entry.partnerId)}</select></label>
+      ${canEdit ? `<label>Amount (in is +, out is −)<input type="number" step="0.01" class="money-input" data-partners-entry-amount="${index}" value="${entry.money}" aria-label="Money in (negative for money out)" title="Money in is positive, money out negative">${entry.edited ? ` <button type="button" class="icon-button" data-partners-entry-amount-reset="${index}" title="Back to the bank's figure, ${escapeHtml(exactMoney.format(entry.originalMoney))}" aria-label="Reset the amount">↺</button>` : ""}</label>` : ""}
+      <div class="partners-edit-actions">${entry.overridden ? `<button type="button" class="icon-button" data-partners-entry-reset="${index}" title="Go back to what the rules say" aria-label="Reset this row">↺</button> ` : ""}<button type="button" class="ghost" data-partners-entry-rule="${index}" title="Count every row like this one the same way">Make a rule</button>${entry.manual && canEdit ? ` <button type="button" class="icon-button danger-button" data-partners-row-delete="${escapeHtml(entry.rowRef)}" aria-label="Delete this row" title="Delete this row">×</button>` : ""}</div>
+    </div></td></tr>`;
   }).join("");
   const shareCard = isOwner ? `<div class="card partners-share">
       <div class="card-label">Partners</div><h3>Share a read-only report</h3>
@@ -8187,20 +8252,17 @@ function renderPartnersGroupPage() {
       ${statement.byKind.length ? `<h4>By category</h4><div class="partners-scroll"><table class="partners-table"><thead><tr><th>Category</th><th>Type</th><th>Total</th></tr></thead><tbody>${statement.byKind.map((row) => `<tr><th>${escapeHtml(row.label)}</th><td>${row.group === "income" ? "Income" : row.group === "cost" ? "Cost" : row.group === "deposit" ? "Tenant deposit" : "Partner money"}</td><td>${exactMoney.format(row.total)}</td></tr>`).join("")}</tbody></table></div>` : ""}
       ${statement.months.length ? `<h4>Month by month</h4><div class="partners-scroll"><table class="partners-table"><thead><tr><th></th><th>Income</th><th>Costs</th><th>Result</th><th>Sent in</th><th>Withdrawn</th></tr></thead><tbody>${monthRows}</tbody></table></div>` : `<p class="muted">Nothing in this period matches a rule yet. Add rules below, or check the pool accounts.</p>`}
     </div>
-    <details class="card partners-entries" ${partnersEntriesOpen ? "open" : ""}>
-      <summary><span class="card-label">Partners</span> <b>Every transaction in the shared account (${statement.entries.length})</b></summary>
-      <p class="muted">Each row of the account in this period and how it is counted. Change what a row is, which property it belongs to or which partner sent it right here; <b>Make a rule</b> then applies that to every similar row, now and as new ones arrive.</p>
-      <label class="partners-range">Search these rows<input type="search" id="partnersEntriesSearch" value="${escapeHtml(partnersEntriesFilter)}" placeholder="Payee, kind, property or partner (press Enter)"></label>
-      <fieldset class="partners-fieldset" ${canEdit ? "" : "disabled"}><div class="partners-scroll"><table class="partners-table partners-entries-table"><thead><tr><th>Date</th><th>Description</th><th>Money in / out</th><th>Counted as</th><th>Property</th><th>Partner</th><th></th></tr></thead><tbody>${entryRows}</tbody></table></div></fieldset>
-      <p class="muted">${needle ? `${matching.length} of ${statement.entries.length} rows match. ` : ""}Showing ${Math.min(partnersEntriesLimit, matching.length)} of ${matching.length}, newest first.${matching.length > partnersEntriesLimit ? ` <button type="button" class="ghost" id="partnersEntriesMore">Show ${Math.min(200, matching.length - partnersEntriesLimit)} more</button> <button type="button" class="ghost" id="partnersEntriesAll">Show all ${matching.length}</button>` : ""}</p>
+    <details class="card partners-entries" data-keep-open ${partnersEntriesOpen ? "open" : ""}>
+      <summary><span class="card-label">Partners</span> <b>Transactions in the shared account (${statement.entries.length})</b></summary>
+      <p class="muted">Each row of the account and how it is counted. Tap ✎ to change a row; <b>Make a rule</b> applies that choice to every similar row, now and as new ones arrive.</p>
+      <div class="partners-entries-toolbar">
+        <label class="partners-range">Search<input type="search" id="partnersEntriesSearch" value="${escapeHtml(partnersEntriesFilter)}" placeholder="Payee, kind, property or partner"></label>
+        ${statement.unclassified.length ? `<button type="button" class="pill-button ${partnersEntriesOnlyUnmatched ? "active" : ""}" id="partnersEntriesUnmatched" aria-pressed="${partnersEntriesOnlyUnmatched ? "true" : "false"}">Needs a rule (${statement.unclassified.length})</button>` : ""}
+        ${canEdit && statement.unclassified.length ? `<button type="button" id="partnersAiButton" title="Only acts when the payee makes it clear; every row it assigns can be changed or reset here">✨ Assign with AI</button>` : ""}
+      </div>
+      <fieldset class="partners-fieldset" ${canEdit ? "" : "disabled"}><div class="partners-scroll"><table class="partners-table partners-entries-table"><thead><tr><th>Date</th><th>Description</th><th>Amount</th><th>Counted as</th><th></th></tr></thead><tbody>${entryRows}</tbody></table></div></fieldset>
+      <p class="muted">${needle || partnersEntriesOnlyUnmatched ? `${matching.length} of ${statement.entries.length} rows match. ` : ""}Showing ${Math.min(partnersEntriesLimit, matching.length)} of ${matching.length}, newest first.${matching.length > partnersEntriesLimit ? ` <button type="button" class="ghost" id="partnersEntriesMore">Show ${Math.min(200, matching.length - partnersEntriesLimit)} more</button> <button type="button" class="ghost" id="partnersEntriesAll">Show all ${matching.length}</button>` : ""}</p>
     </details>
-    ${statement.unclassified.length ? `<div class="card">
-      <div class="card-label">Needs a rule</div><h3>${statement.unclassified.length} row${statement.unclassified.length === 1 ? "" : "s"} not matched</h3>
-      <p class="muted">These rows in the pool account match no rule, so they are not in the numbers above. Make a rule from one and every row like it is read the same way, now and as new rows arrive, or let the AI assign them: it only acts when the payee makes it clear, follows the choices already made here, and every row it assigns can be changed or reset in the list above.</p>
-      ${canEdit ? `<div class="partners-toolbar"><button type="button" id="partnersAiButton">✨ Assign with AI</button></div>` : ""}
-      <div class="partners-scroll"><table class="partners-table"><thead><tr><th>Date</th><th>Payee</th><th>Money in (out is negative)</th><th></th></tr></thead><tbody>${unclassifiedRows}</tbody></table></div>
-      ${statement.unclassified.length > 15 ? `<p class="muted">Showing 15 of ${statement.unclassified.length}.</p>` : ""}
-    </div>` : ""}
 
     </div>
     <details class="card partners-setup" ${partnersSetupOpen || !data.rules.length ? "open" : ""}>
@@ -8271,6 +8333,17 @@ function bindPartnersEvents() {
   document.querySelector(".partners-entries")?.addEventListener("toggle", (event) => { partnersEntriesOpen = event.currentTarget.open; });
   $("#partnersEntriesMore")?.addEventListener("click", () => { partnersEntriesLimit += 200; partnersEntriesOpen = true; render(); });
   $("#partnersEntriesAll")?.addEventListener("click", () => { partnersEntriesLimit = Infinity; partnersEntriesOpen = true; render(); });
+  // ✎ opens or closes a row's edit panel in place (no redraw); which rows are open survives a redraw.
+  document.querySelectorAll("[data-partners-entry-edit]").forEach((button) => button.addEventListener("click", () => {
+    const id = button.dataset.partnersEntryEdit;
+    const panel = document.querySelector(`[data-partners-entry-panel="${id}"]`);
+    if (!panel) return;
+    const open = panel.hidden;
+    panel.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+    if (open) partnersEditingRows.add(id); else partnersEditingRows.delete(id);
+  }));
+  $("#partnersEntriesUnmatched")?.addEventListener("click", () => { partnersEntriesOnlyUnmatched = !partnersEntriesOnlyUnmatched; partnersEntriesLimit = 200; render(); });
   $("#partnersEntriesSearch")?.addEventListener("change", (event) => { partnersEntriesFilter = event.target.value; partnersEntriesLimit = 200; partnersEntriesOpen = true; render(); });
   document.querySelector(".partners-setup")?.addEventListener("toggle", (event) => { partnersSetupOpen = event.currentTarget.open; });
   $("#partnersGroupSelect")?.addEventListener("change", (event) => { void openPartnersGroup(event.target.value); });
@@ -10559,6 +10632,7 @@ function cleanupCardHtml() {
 function renderProfile() {
   const isDemo = sessionUser?.email === "demo@familyloop.net";
   return `<section class="profile-layout">
+    <div class="profile-col">
     <div class="card">
       <div class="card-label">Account</div>
       <h3>Your profile</h3>
@@ -10587,8 +10661,11 @@ function renderProfile() {
         <p class="form-message ${profilePasswordFeedbackIsError ? "" : "success"}" data-profile-password-message>${escapeHtml(profilePasswordFeedback)}</p>
       </form>
     </div>`}
+    </div>
+    <div class="profile-col">
     ${learnedRulesCardHtml()}
     ${cleanupCardHtml()}
+    </div>
   </section>`;
 }
 
@@ -12867,14 +12944,56 @@ function bindViewEvents() {
       });
       autosaveState();
     });
+    // An item left empty (a new line you did not fill in) disappears when you move away from it.
+    input.addEventListener("blur", () => {
+      if (pendingNoteFocus || input.value.trim()) return;
+      const [noteId, itemId] = input.dataset.noteCheckText.split(":");
+      const note = state.notes.entries.find((entry) => entry.id === noteId);
+      const item = note?.checklist.find((entry) => entry.id === itemId);
+      if (!item || note.checklist.some((entry) => entry.parentId === item.id)) return;
+      note.checklist = note.checklist.filter((entry) => entry !== item);
+      autosaveState();
+      input.closest(".note-check-row")?.remove();
+    });
     input.addEventListener("keydown", (event) => {
       // A checklist item is conceptually one line that may wrap visually
       // once it no longer fits an <input> (see autoGrowNoteCheckText) - Enter
       // shouldn't insert a literal newline into it the way it would in a
       // real multi-line textarea, so this just moves focus away instead.
-      if (event.key === "Enter") {
+      const [noteId, itemId] = input.dataset.noteCheckText.split(":");
+      const note = state.notes.entries.find((entry) => entry.id === noteId);
+      const item = note?.checklist.find((entry) => entry.id === itemId);
+      const done = () => { autosaveState(); render(); };
+      // Enter starts the next item right below (like any list app); on an empty sub-item it steps back out to the top level, on an empty item it just leaves.
+      if (event.key === "Enter" && !event.shiftKey && item) {
         event.preventDefault();
-        input.blur();
+        if (!input.value.trim()) {
+          if (item.parentId) { item.parentId = ""; pendingNoteFocus = { noteId, itemId }; done(); } else { input.blur(); }
+          return;
+        }
+        const fresh = { id: uniqueId("item"), text: "", done: false, parentId: item.parentId || "" };
+        note.checklist.splice(noteInsertIndexAfter(note, item), 0, fresh);
+        if (note.checklist.filter((entry) => !entry.done).length > NOTE_ITEMS_SHOWN) noteItemsExpanded.add(noteId);
+        pendingNoteFocus = { noteId, itemId: fresh.id };
+        done();
+        return;
+      }
+      if (event.key === "Enter") { event.preventDefault(); input.blur(); return; }
+      // Tab makes it a sub-item of the item above, Shift+Tab brings it back out.
+      if (event.key === "Tab" && item && noteIndentItem(note, item, event.shiftKey)) {
+        event.preventDefault();
+        pendingNoteFocus = { noteId, itemId };
+        done();
+        return;
+      }
+      // Backspace in an empty item removes it and goes back to the one above.
+      if (event.key === "Backspace" && item && input.value === "" && !note.checklist.some((entry) => entry.parentId === item.id)) {
+        event.preventDefault();
+        const at = note.checklist.indexOf(item);
+        const before = note.checklist.slice(0, at).reverse().find((entry) => !entry.done);
+        note.checklist.splice(at, 1);
+        pendingNoteFocus = before ? { noteId, itemId: before.id } : { noteId };
+        done();
         return;
       }
       if (event.key !== "Escape") return;
@@ -13014,11 +13133,18 @@ function bindViewEvents() {
       event.preventDefault();
       const note = state.notes.entries.find((item) => item.id === form.dataset.addNoteItem);
       const text = String(new FormData(form).get("item") || "").trim();
-      if (!addOrRestoreChecklistItem(note, text)) return;
+      if (!addNoteChecklistFromBox(note, text)) return;
       autosaveState();
       render();
     });
   });
+  // The ↳ button beside the box: the next items are added as sub-items of the last top-level item.
+  document.querySelectorAll("[data-note-add-sub-toggle]").forEach((button) => button.addEventListener("click", () => {
+    const noteId = button.dataset.noteAddSubToggle;
+    if (noteAddAsSub.has(noteId)) noteAddAsSub.delete(noteId); else noteAddAsSub.add(noteId);
+    pendingNoteFocus = { noteId };
+    render();
+  }));
 
   document.querySelectorAll("[data-note-item-input]").forEach((input) => {
     const suggestions = document.querySelector(`[data-note-item-suggestions="${input.dataset.noteItemInput}"]`);
@@ -13041,11 +13167,35 @@ function bindViewEvents() {
         });
       });
     });
+    // Several lines pasted at once become several items.
+    input.addEventListener("paste", (event) => {
+      const text = event.clipboardData ? event.clipboardData.getData("text") : "";
+      if (!/\r?\n/.test(text.trim())) return;
+      event.preventDefault();
+      const note = state.notes.entries.find((item) => item.id === input.dataset.noteItemInput);
+      const lines = text.split(/\r?\n/).map((line) => line.replace(/^\s*(?:[-*•]|\[[ xX]?\])\s*/, "").trim()).filter(Boolean);
+      let added = 0;
+      lines.forEach((line) => { if (addNoteChecklistFromBox(note, line)) added += 1; });
+      if (added) { autosaveState(); render(); }
+    });
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
         event.preventDefault();
         const note = state.notes.entries.find((item) => item.id === input.dataset.noteItemInput);
-        if (addOrRestoreChecklistItem(note, input.value)) { autosaveState(); render(); }
+        if (addNoteChecklistFromBox(note, input.value)) { autosaveState(); render(); }
+        return;
+      }
+      // Tab (with something typed) switches between adding items and adding sub-items; an empty box leaves Tab alone so the keyboard still moves on.
+      if (event.key === "Tab" && (input.value.trim() || (event.shiftKey && noteAddAsSub.has(input.dataset.noteItemInput)))) {
+        const noteId = input.dataset.noteItemInput;
+        if (event.shiftKey ? !noteAddAsSub.has(noteId) : false) return;
+        event.preventDefault();
+        if (event.shiftKey) noteAddAsSub.delete(noteId); else noteAddAsSub.add(noteId);
+        const keep = input.value;
+        pendingNoteFocus = { noteId };
+        render();
+        const again = document.querySelector(`[data-note-item-input="${noteId}"]`);
+        if (again) again.value = keep;
         return;
       }
       if (event.key === "Escape") {

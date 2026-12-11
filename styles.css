@@ -9117,9 +9117,12 @@ html[data-theme="dark"] .note-check-delete {
 
 .profile-layout {
   display: grid;
+  grid-template-columns: minmax(300px, 480px) minmax(0, 1fr);
   gap: 0.9rem;
-  max-width: 480px;
+  align-items: start;
 }
+.profile-col { display: grid; gap: 0.9rem; align-content: start; min-width: 0; }
+@media (max-width: 900px) { .profile-layout { grid-template-columns: minmax(0, 1fr); } }
 
 .profile-form {
   display: grid;
@@ -10966,3 +10969,34 @@ html[data-theme="dark"] .tx-tool-label { color: var(--text); }
 .bank-stream-more > summary { list-style: none; cursor: pointer; }
 .bank-stream-more > summary::-webkit-details-marker { display: none; }
 .bank-stream-more-panel { position: absolute; right: 0; top: calc(100% + 0.3rem); z-index: 5; min-width: 12rem; padding: 0.5rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 8px 24px rgba(0,0,0,0.12); }
+
+/* Notes checklist: adding items and sub-items is quick. The add row has a + before it and a ↳ button after it (Tab does the same). */
+.note-add-item-form { display: flex; align-items: center; gap: 0.35rem; }
+.note-add-item-form .note-item-combobox { flex: 1 1 auto; }
+.note-add-plus { flex: 0 0 auto; width: 1.1rem; text-align: center; font-weight: 800; color: var(--green); }
+.note-add-sub-toggle { flex: 0 0 auto; width: 32px; min-width: 32px; min-height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); font-size: 1rem; cursor: pointer; }
+.note-add-sub-toggle.active { background: var(--green); border-color: var(--green); color: #fff; }
+.note-add-item-form.adding-sub .note-item-combobox { margin-left: 1.4rem; }
+.note-check-level { min-width: 30px; font-size: 1rem; font-weight: 800; color: var(--text); opacity: 0.75; }
+.note-check-level:hover, .note-check-level:focus-visible { opacity: 1; background: var(--soft-blue); border-radius: 6px; }
+
+/* Partners: the transaction list is one readable line per row (date, description, amount, how it is counted); ✎ opens the editing controls. */
+.partners-entries-table { min-width: 0 !important; }
+.partners-entries-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem 0.8rem; margin: 0.4rem 0 0.6rem; }
+.partners-entries-toolbar .partners-range { flex: 1 1 14rem; }
+.partners-entry-line.partners-unmatched { background: color-mix(in srgb, var(--gold) 12%, transparent); }
+.partners-entry-line .partners-payee { min-width: 0 !important; max-width: none !important; }
+.partners-entry-line .partners-counted { text-align: left; font-size: 0.9rem; }
+.partners-amount.partners-in { color: var(--green); font-weight: 800; }
+.partners-amount.partners-out { color: var(--text); }
+.partners-entry-edit td { padding: 0.5rem 0.7rem 0.8rem; background: var(--soft-blue); }
+.partners-edit-grid { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem 0.9rem; }
+.partners-edit-grid label { display: grid; gap: 0.2rem; font-size: 0.78rem; font-weight: 800; min-width: 9rem; }
+.partners-edit-grid .money-input { width: 8.5rem; text-align: right; }
+.partners-edit-actions { display: flex; align-items: center; gap: 0.4rem; margin-left: auto; }
+@media (max-width: 760px) { .partners-entry-line .partners-counted { grid-column: 1 / -1; } .partners-entries-table td { padding: 0.35rem 0.4rem; } }
+.partners-entries-table th { text-align: left; }
+.partners-entries-table th:nth-child(3) { text-align: right; }
+.partners-entry-line .icon-button { width: 32px; min-width: 32px; min-height: 32px; height: 32px; background: transparent; border: 1px solid var(--line); color: var(--text); }
+.partners-entry-line .icon-button[aria-expanded="true"] { background: var(--green); color: #fff; border-color: var(--green); }
+.partners-edit-grid .money-input { min-height: 36px; padding: 0.3rem 0.5rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
