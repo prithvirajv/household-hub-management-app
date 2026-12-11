@@ -11000,3 +11000,27 @@ html[data-theme="dark"] .tx-tool-label { color: var(--text); }
 .partners-entry-line .icon-button { width: 32px; min-width: 32px; min-height: 32px; height: 32px; background: transparent; border: 1px solid var(--line); color: var(--text); }
 .partners-entry-line .icon-button[aria-expanded="true"] { background: var(--green); color: #fff; border-color: var(--green); }
 .partners-edit-grid .money-input { min-height: 36px; padding: 0.3rem 0.5rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+
+/* Shared expenses: friends as compact tiles (the email field is no longer a page wide), the two ways to add side by side, and people as a grid with settled ones small. */
+.ious-intro { margin: 0; }
+#friendListRows { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0.5rem; margin-top: 0.5rem; }
+#friendListRows .friend-row { padding: 0.5rem 0.65rem; align-content: start; }
+#friendListRows .friend-row > div:first-child { flex: 1 1 100%; display: flex; align-items: baseline; gap: 0.5rem; }
+#friendListRows .friend-row > div:first-child small { display: inline; }
+#friendListRows .friend-row .compact-row-line { flex: 1 1 100%; }
+#friendListRows .friend-row .compact-row-line input { max-width: 100%; }
+.ious-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.9rem; align-items: start; }
+.ious-actions > .card { margin: 0; }
+.ious-actions > .card[open] { grid-column: 1 / -1; }
+.ious-actions > .card > summary { flex-direction: column; align-items: flex-start; gap: 0.15rem; }
+@media (max-width: 760px) { .ious-actions { grid-template-columns: minmax(0, 1fr); } }
+.ious-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0.7rem; align-items: start; }
+.ious-people > .card { margin: 0; }
+.iou-person-settled { padding: 0.6rem 0.85rem; }
+.iou-person-settled h3 { font-size: 0.9rem; font-weight: 600; color: var(--muted); margin: 0; }
+.iou-person-settled .iou-person-records > summary { font-size: 0.8rem; }
+.ious-friends-head { margin-bottom: 0.2rem; }
+.ious-friends-head h3 { margin: 0; }
+.ious-layout .ious-fold { margin: 0.3rem 0; }
+.ious-layout .ious-fold > summary { min-height: 36px; display: flex; align-items: center; padding: 0.2rem 0; }
+#friendListRows .friend-invite-button { min-height: 36px; padding: 0 0.7rem; flex: 0 0 auto; }

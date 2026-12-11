@@ -571,3 +571,11 @@ test("Profile: two columns (Account and Security | learned rules and clean-up) t
   assert.ok(app.includes('<section class="profile-layout">\n    <div class="profile-col">'));
   assert.match(css, /\.profile-layout \{\s*display: grid;\s*grid-template-columns: minmax\(300px, 480px\) minmax\(0, 1fr\);/);
 });
+
+test("Friends: an invite email goes out only on the Invite button or Enter (never on change or autofill), never to your own address, and an emptied box clears the email", () => {
+  assert.ok(app.includes("function isOwnEmail(email)") && app.includes('data-friend-invite="${index}"'));
+  assert.ok(!app.includes('document.querySelectorAll("[data-friend-list-email]").forEach((input) => {\n    input.addEventListener("change"'), "no more inviting on change");
+  assert.ok(app.includes('autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore name="friend-invite-${index}"'));
+  assert.ok(app.includes("if (isOwnEmail(trimmedEmail)) { showToast(") && app.includes("if (isOwnEmail(trimmedEmail)) { showToast(\"That is your own email, so no invite was sent.\", { type: \"info\" }); trimmedEmail = \"\"; }"));
+  assert.ok(app.includes("stored.email = \"\"; stored.invitedAt = \"\";"));
+});

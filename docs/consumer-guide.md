@@ -1485,3 +1485,5 @@ access — safe to explore the whole app without setting anything up first.
 *Partners: "Transactions in the shared account" is open by default and shows one line per row: date, description, amount and how it is counted ("Rent received · Maple House"). Tap ✎ on a row to change what it is, its property, its partner or its amount, or to make a rule. "Needs a rule (N)" filters to the rows no rule matches, and "Assign with AI" sits beside it. The separate "Needs a rule" card is gone.*
 
 *Profile: the page is two columns: your account and password on the left, the learned rules and the clean-up tool on the right.*
+
+*Shared expenses → Friends: friends are small tiles, and an invite email is sent only when you press **Invite** (or Enter) beside a friend's email, never by tabbing past the box or a browser autofilling it. An invite to your own email address is refused. To remove a wrong email, empty the box and press the button. "Record a debt" and "Split a bill" sit side by side, and people who are all settled up shrink to one small line below the ones with a balance.*

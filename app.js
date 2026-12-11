@@ -7694,9 +7694,17 @@ async function sendFriendInviteAndMark(friend) {
   }
 }
 
+// An invite to your own address is never what you meant (a browser can autofill your saved email into
+// any email box), so it is refused everywhere a friend's email is saved.
+function isOwnEmail(email) {
+  const own = String(sessionUser?.email || "").trim().toLowerCase();
+  return Boolean(own) && String(email || "").trim().toLowerCase() === own;
+}
+
 async function inviteFriendIfNew(name, email) {
   const trimmedEmail = String(email || "").trim();
   if (!trimmedEmail) return null;
+  if (isOwnEmail(trimmedEmail)) { showToast("That is your own email, so no invite was sent.", { type: "info" }); return null; }
   ensureFriendsData();
   const normalizedEmail = trimmedEmail.toLowerCase();
   const existing = state.friends.find((friend) => friend.email.toLowerCase() === normalizedEmail);
@@ -7716,8 +7724,9 @@ async function inviteFriendIfNew(name, email) {
 async function upsertFriend(name, email) {
   ensureFriendsData();
   const trimmedName = String(name || "").trim();
-  const trimmedEmail = String(email || "").trim();
+  let trimmedEmail = String(email || "").trim();
   if (!trimmedName) return null;
+  if (isOwnEmail(trimmedEmail)) { showToast("That is your own email, so no invite was sent.", { type: "info" }); trimmedEmail = ""; }
   const key = trimmedName.toLowerCase();
   let friend = state.friends.find((item) => item.name.trim().toLowerCase() === key);
   if (!friend) {
@@ -7763,7 +7772,8 @@ function friendListRow(friend, index) {
   return `<div class="compact-row friend-row">
     <div><strong>${escapeHtml(friend.name)}</strong>${statusNote}</div>
     <div class="compact-row-line">
-      <input type="email" placeholder="Add email to invite" value="${escapeHtml(friend.email)}" data-friend-list-email="${index}">
+      <input type="text" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore name="friend-invite-${index}" placeholder="Add email to invite" value="${escapeHtml(friend.email)}" aria-label="Email for ${escapeHtml(friend.name)}" data-friend-list-email="${index}">
+      <button class="ghost friend-invite-button" type="button" data-friend-invite="${index}" title="${friend.email ? "Save a changed email, or clear this one by emptying the box" : "Send them an invite"}">${friend.invitedAt ? "Update" : "Invite"}</button>
       ${friend.isVirtual ? "" : `<button class="icon-button danger-button" data-delete-friend="${friend.id}" type="button" aria-label="Remove ${escapeHtml(friend.name)}">×</button>`}
     </div>
   </div>`;
@@ -7794,7 +7804,7 @@ function personBalanceCard(group) {
     : group.direction === "owed_to_me"
       ? `${escapeHtml(group.label)} owes you ${money.format(Math.abs(group.net))}`
       : `You owe ${escapeHtml(group.label)} ${money.format(Math.abs(group.net))}`;
-  return `<div class="card iou-person-card">
+  return `<div class="card iou-person-card ${isSettled ? "iou-person-settled" : ""}">
     <div class="iou-person-head">
       <div><span class="card-label">${escapeHtml(group.label)}</span><h3 class="${isSettled ? "" : group.direction === "owed_to_me" ? "positive" : "danger"}">${headline}</h3></div>
       ${isSettled ? "" : `<button class="ghost" type="button" data-settle-up-person="${escapeHtml(group.key)}">Settle up</button>`}
@@ -8688,20 +8698,20 @@ function renderIOUs() {
   const friendsList = friendsListForDisplay();
   return `
     <section class="ious-layout">
-      <p class="muted">Track money you've borrowed from people, and split a shared expense you already paid so friends can pay you back.</p>
+      <p class="muted ious-intro">Track money you've borrowed from people, and split a shared expense you already paid so friends can pay you back.</p>
       <div class="card">
-        <div class="card-label">Shared Expenses</div><h3>Friends</h3>
-        <p class="muted">Everyone you've split a debt or expense with - add an email any time to send them an invite.</p>
+        <div class="section-head ious-friends-head"><div><h3>Friends</h3><small class="muted">Add an email any time to send them an invite.</small></div></div>
         <details class="ious-fold" data-ious-fold="friend" data-keep-open ${iousOpenPanels.has("friend") ? "open" : ""}>
           <summary>+ Add a friend</summary>
         <form id="addFriendForm" class="mini-form">
           <label>Name<input name="name" placeholder="Jordan" required></label>
-          <label>Email (optional)<input name="email" type="email" placeholder="jordan@example.com"></label>
+          <label>Email (optional)<input name="email" type="email" autocomplete="off" placeholder="jordan@example.com"></label>
           <button type="submit" class="form-row-full">Add friend</button>
         </form>
         </details>
         ${friendsList.length ? `<div id="friendListRows">${friendsList.map((friend, index) => friendListRow(friend, index)).join("")}</div>` : `<div class="empty-inline">No friends yet</div>`}
       </div>
+      <div class="ious-actions">
       <details class="card ious-fold-card" data-ious-fold="debt" data-keep-open ${iousOpenPanels.has("debt") ? "open" : ""}>
         <summary><span class="card-label">Add</span><b>Record a debt</b><span class="muted">a one-off: you owe them, or they owe you</span></summary>
         <form id="iouForm" class="mini-form iou-form">
@@ -8711,7 +8721,7 @@ function renderIOUs() {
               <div class="combo-menu" data-friend-menu="0" hidden></div>
             </div>
           </label>
-          <label>Email (optional, invites new friends)<input type="email" name="email" data-friend-email="0" placeholder="sam@example.com"></label>
+          <label>Email (optional, invites new friends)<input type="email" name="email" autocomplete="off" data-friend-email="0" placeholder="sam@example.com"></label>
           <label>Amount<input name="amount" type="number" step="0.01" min="0.01" placeholder="20" required></label>
           <label>Direction<select name="direction">
             <option value="i_owe">I owe them</option>
@@ -8744,7 +8754,8 @@ function renderIOUs() {
           <button type="submit" class="form-row-full">Split and add</button>
         </form>
       </details>
-      ${balances.length ? balances.map(personBalanceCard).join("") : `<div class="card"><div class="empty-inline">No shared expenses yet</div></div>`}
+      </div>
+      ${balances.length ? `<div class="ious-people">${[...balances].sort((a, b) => Number(a.direction === "settled") - Number(b.direction === "settled")).map(personBalanceCard).join("")}</div>` : `<div class="card"><div class="empty-inline">No shared expenses yet</div></div>`}
       ${settled.length ? `<details class="card ious-settled-details">
         <summary>Settled (${settled.length})</summary>
         ${settled.map((iou) => iouRow(iou)).join("")}
@@ -18573,17 +18584,30 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-friend-list-email]").forEach((input) => {
-    input.addEventListener("change", async () => {
-      const friend = friendsListForDisplay()[Number(input.dataset.friendListEmail)];
-      if (!friend) return;
-      const newEmail = input.value.trim();
-      if (!newEmail || newEmail.toLowerCase() === friend.email.toLowerCase()) return;
-      await upsertFriend(friend.name, newEmail);
-      autosaveState();
-      render();
-    });
-  });
+  // An invite email goes out only when you press Invite (or Enter in the box): a browser autofilling the box, or
+  // tabbing past it, must never send anything.
+  const friendEmailAction = async (index) => {
+    const friend = friendsListForDisplay()[Number(index)];
+    const input = document.querySelector(`[data-friend-list-email="${index}"]`);
+    if (!friend || !input) return;
+    const newEmail = input.value.trim();
+    if (!newEmail) {
+      if (friend.email && !friend.isVirtual) {
+        const stored = state.friends.find((item) => item.id === friend.id);
+        if (stored) { stored.email = ""; stored.invitedAt = ""; autosaveState(); render(); showToast(`Removed the email for ${friend.name}.`, { type: "info" }); }
+      } else showToast("Type their email first.", { type: "info" });
+      return;
+    }
+    if (newEmail.toLowerCase() === friend.email.toLowerCase()) { showToast(friend.invitedAt ? `${friend.name} was already invited.` : "That email is already saved.", { type: "info" }); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) { showToast("That does not look like an email address.", { type: "error" }); return; }
+    await upsertFriend(friend.name, newEmail);
+    autosaveState();
+    render();
+  };
+  document.querySelectorAll("[data-friend-invite]").forEach((button) => button.addEventListener("click", () => friendEmailAction(button.dataset.friendInvite)));
+  document.querySelectorAll("[data-friend-list-email]").forEach((input) => input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") { event.preventDefault(); friendEmailAction(input.dataset.friendListEmail); }
+  }));
 
   document.querySelectorAll("[data-delete-friend]").forEach((button) => {
     button.addEventListener("click", () => {
