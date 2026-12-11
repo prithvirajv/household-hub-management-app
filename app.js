@@ -35,9 +35,9 @@ const views = [
 // bookmarks still open it); the sidebar link is the group's first page. Keyed by that first page.
 const VIEW_GROUPS = {
   budget: { label: "Budget", icon: "📊", tabs: [["budget", "Plan"], ["bills", "Bills"], ["paychecks", "Income"]] },
-  wealth: { label: "Wealth", icon: "🏦", tabs: [["wealth", "Net worth"], ["investments", "Investments"], ["prices", "Prices"]] },
+  wealth: { label: "Wealth", icon: "🏦", tabs: [["wealth", "Net worth"], ["investments", "Investments"], ["prices", "Prices"], ["partners", "Partners"]] },
   meals: { label: "Meals", icon: "🍲", tabs: [["meals", "Week plan"], ["recipes", "Recipes"]] },
-  ious: { label: "Shared", icon: "💸", tabs: [["ious", "Shared expenses"], ["partners", "Partners"], ["sharing", "Sharing"]] }
+  ious: { label: "Shared", icon: "💸", tabs: [["ious", "Shared expenses"], ["sharing", "Sharing"]] }
 };
 // The group a page belongs to ("" for a page on its own).
 const viewGroupOf = (key) => Object.keys(VIEW_GROUPS).find((group) => VIEW_GROUPS[group].tabs.some(([tabKey]) => tabKey === key)) || "";

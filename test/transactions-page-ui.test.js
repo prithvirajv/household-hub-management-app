@@ -88,7 +88,7 @@ test("the Partners page is in the Money navigation and loads its own logic file"
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   assert.match(html, /<script src="\/lib\/partners-logic\.js\?v=[^"]+"><\/script>/);
   assert.match(app, /\["partners", "Partners", "🏘️"\]/);
-  assert.match(app, /ious: \{ label: "Shared", icon: "💸", tabs: \[\["ious", "Shared expenses"\], \["partners", "Partners"\], \["sharing", "Sharing"\]\] \}/, "a tab of the Shared link");
+  assert.match(app, /\["prices", "Prices"\], \["partners", "Partners"\]\] \}/, "a tab of the Wealth link");
   assert.match(app, /partners: renderPartners,/);
   assert.match(app, /buildPartnersStatement\(\{ \.\.\.data, accountIds: \[\.\.\.data\.accountIds, PARTNERS_POOL_ID\] \}, partnersRows\(data\), partnersRange\(\)\)/);
 });

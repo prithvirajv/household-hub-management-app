@@ -108,9 +108,9 @@ Related pages share one link in the sidebar, with tabs across the top of the pag
 | Sidebar link | Tabs |
 |---|---|
 | **Budget** | Plan · Bills · Income (the old Paycheck/Income page) |
-| **Wealth** | Net worth · Investments · Prices |
+| **Wealth** | Net worth · Investments · Prices · Partners |
 | **Meals** | Week plan · Recipes |
-| **Shared** | Shared expenses · Partners · Sharing |
+| **Shared** | Shared expenses · Sharing |
 
 The Budget link shows the number of unpaid bills, and the Bills tab shows it too. On a phone the bottom bar's Budget and Wealth buttons stay lit while you are on any of their tabs. Old links and bookmarks (`#bills`, `#recipes` and so on) still open the right tab.
 
