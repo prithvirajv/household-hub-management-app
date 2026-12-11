@@ -125,6 +125,7 @@ they filter the budget by owner.
 6. Starting a new month? Use **Use previous budget** at the top of
    Categories and subcategories to copy last month's categories and amounts
    instead of rebuilding from scratch.
+   **Automatic copy:** you don't have to do this by hand. The first time you open the app in a new month (or move to a new month with the month picker), every line starts with the amount from the newest earlier month that has that line, so a mortgage or a utility carries forward even if last month's plan was never saved. If today's month is open with nothing planned at all, the app fills it from the earlier plan and shows an **Undo**. Any line still at $0 that had a plan before shows on Home under **"N lines still at $0 this month"**, with **Plan $X** for each (or **Plan all**) and **Leave at $0**.
 7. The **Flow** card shows this month's income split into an Unallocated
    envelope plus one envelope per category with something planned in it — a
    quick visual for where every dollar is headed, alongside the detailed

@@ -482,3 +482,10 @@ test("Notes: long checklists fold after six open items (search reveals them) and
   assert.match(css, /\.notes-is-searching \.note-card \.note-item-overflow \{ display: flex; \}/);
   assert.match(css, /\.note-card-toolbar > button[^{]*\{ filter: grayscale\(1\); opacity: 0\.6;/);
 });
+
+test("Budget carry-forward: login opens today's month through switchBudgetMonth, a new month carries from the newest month that lists each line, an empty month is filled with Undo, and Home offers lines still at $0", () => {
+  assert.ok(app.includes("switchBudgetMonth(loginMonth)"), "login no longer sets the month directly");
+  assert.ok(app.includes("plannedCarryByLine(state.budgetHistory, newMonth)"));
+  assert.ok(app.includes("plannedTotal() === 0") && app.includes("linesMissingPlan(state.budget.categories, state.budgetHistory, month)"));
+  assert.ok(app.includes("renderMissingPlanCard()") && app.includes('id="fillAllMissingPlans"'));
+});

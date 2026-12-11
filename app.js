@@ -1821,6 +1821,9 @@ function switchBudgetMonth(newMonth) {
   const existing = (state.budgetHistory || []).find((budget) => budget.month === newMonth);
   const carryForwardSource = existing || availablePreviousBudgets()[0];
   const plannedByLineId = plannedByLineIdFromSnapshot(carryForwardSource);
+  // A month opened for the first time starts from the newest earlier month that lists each line (not only the one right before it), so a line
+  // missing from last month's saved plan still carries its amount forward. A month that was already saved keeps exactly what it had.
+  const carryByLine = existing ? null : plannedCarryByLine(state.budgetHistory, newMonth);
   // Rollover only applies the first time a new month is actually opened
   // (no snapshot yet, i.e. this isn't just re-visiting a month whose plan
   // was already saved/edited) - otherwise switching away and back would
@@ -1829,7 +1832,7 @@ function switchBudgetMonth(newMonth) {
   state.budget.categories = state.budget.categories.map((category) => ({
     ...category,
     lines: category.lines.map((line) => {
-      const carriedPlanned = plannedByLineId.get(line.id) ?? 0;
+      const carriedPlanned = carryByLine ? (carryByLine.get(line.id)?.planned ?? 0) : (plannedByLineId.get(line.id) ?? 0);
       if (!isFreshMonth || !line.rolloverEnabled) return { ...line, planned: carriedPlanned, rolloverAmount: 0 };
       const previousPlanned = Number(carryForwardSource.categories.flatMap((c) => c.lines).find((l) => l.id === line.id)?.planned || 0);
       const previousSpent = spentByLineInMonth(state.transactions, line.id, previousMonth);
@@ -2614,6 +2617,22 @@ function maybeOpenCurrentMonth() {
   if (currentMonthOpened || !sessionUser || sessionUser.accessLevel === "view" || !state?.budget) return;
   currentMonthOpened = true;
   const month = currentMonthKey();
+  // Today's month is open but nothing at all is planned in it, while earlier months had plans: the copy was missed (opened from another device, an
+  // older version, a month saved empty). Fill it from the earlier plan, say so, and offer Undo. A month with any amount planned is left alone.
+  if (state.budget.month === month && plannedTotal() === 0) {
+    const rows = linesMissingPlan(state.budget.categories, state.budgetHistory, month);
+    if (rows.length) {
+      setTimeout(() => {
+        if (plannedTotal() !== 0) return;
+        rows.forEach((row) => state.budget.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id) line.planned = row.planned; })));
+        state.household.activity.unshift(`Opened ${formatMonth(month)} with the plan from before (${rows.length} line${rows.length === 1 ? "" : "s"})`);
+        autosaveState();
+        render();
+        offerUndo(`${monthLabel()} was empty, so it now has the plan from before (${rows.length} line${rows.length === 1 ? "" : "s"}).`, () => rows.forEach((row) => state.budget.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id) line.planned = 0; }))), autosaveState);
+      }, 0);
+    }
+    return;
+  }
   if (!state.budget.month || state.budget.month >= month) return;
   setTimeout(() => {
     switchBudgetMonth(month);
@@ -2638,6 +2657,25 @@ function budgetPlanSuggestions() {
     .map((row) => ({ ...row, suggested: Math.ceil(row.actual / 5) * 5, previous }))
     .sort((a, b) => Math.abs(b.actual - b.planned) - Math.abs(a.actual - a.planned))
     .slice(0, 5);
+}
+
+// Lines at $0 this month that an earlier month had planned (a mortgage, a utility): the usual sign that the month was opened without copying.
+function budgetMissingPlanLines() {
+  if (state.budget.month !== currentMonthKey()) return [];
+  const dismissed = state.budget.dismissedReminders?.[state.budget.month] || [];
+  return linesMissingPlan(state.budget.categories, state.budgetHistory, state.budget.month).filter((row) => !dismissed.includes(`fill:${row.id}`));
+}
+
+function renderMissingPlanCard() {
+  const rows = budgetMissingPlanLines();
+  if (!rows.length) return "";
+  return `<section class="card home-plan-card home-missing-plan-card">
+    <div class="card-label">Budget</div><h3>${rows.length} line${rows.length === 1 ? "" : "s"} still at $0 this month</h3>
+    <p class="muted">These had a plan in an earlier month but nothing is planned for ${escapeHtml(monthLabel())} yet.</p>
+    ${rows.slice(0, 8).map((row) => `<div class="compact-row"><div><strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.category)} · ${money.format(row.planned)} in ${escapeHtml(formatMonth(row.month))}</small></div>
+      <div class="button-row"><button class="pill-button" data-fill-plan="${escapeHtml(row.id)}" type="button">Plan ${money.format(row.planned)}</button><button class="ghost" data-fill-plan-skip="${escapeHtml(row.id)}" type="button">Leave at $0</button></div></div>`).join("")}
+    ${rows.length > 1 ? `<div class="button-row"><button type="button" id="fillAllMissingPlans">Plan all ${rows.length} the same as before</button></div>` : ""}
+  </section>`;
 }
 
 function renderPlanSuggestionsCard() {
@@ -3027,6 +3065,7 @@ function renderHome() {
         ${renderHistoryGapCard()}
         ${renderStatementGapCard()}
         ${renderDetectedSalaryCard()}
+        ${renderMissingPlanCard()}
         ${renderPlanSuggestionsCard()}
         <section class="card quick-add-card">
           <div class="quick-add-row">
@@ -12364,6 +12403,19 @@ function bindViewEvents() {
     state.budget.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === lineId) line.planned = Number(amount); }));
     dismissBudgetReminder(`plan:${lineId}`);
   }));
+  const fillMissingPlans = (ids) => {
+    const wanted = new Set(ids);
+    const rows = budgetMissingPlanLines().filter((row) => wanted.has(row.id));
+    if (!rows.length) return;
+    rows.forEach((row) => state.budget.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id) line.planned = row.planned; })));
+    state.household.activity.unshift(`Planned ${rows.length} line${rows.length === 1 ? "" : "s"} the same as before in ${monthLabel()}`);
+    autosaveState();
+    render();
+    offerUndo(`Planned ${rows.length} line${rows.length === 1 ? "" : "s"} for ${monthLabel()}.`, () => rows.forEach((row) => state.budget.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id) line.planned = 0; }))), autosaveState);
+  };
+  document.querySelectorAll("[data-fill-plan]").forEach((button) => button.addEventListener("click", () => fillMissingPlans([button.dataset.fillPlan])));
+  $("#fillAllMissingPlans")?.addEventListener("click", () => fillMissingPlans(budgetMissingPlanLines().map((row) => row.id)));
+  document.querySelectorAll("[data-fill-plan-skip]").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(`fill:${button.dataset.fillPlanSkip}`)));
   document.querySelectorAll("[data-plan-keep]").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(`plan:${button.dataset.planKeep}`)));
   document.querySelectorAll("[data-home-sync-link]").forEach((button) => button.addEventListener("click", () => syncLinkedAccount(button.dataset.homeSyncLink, addBankStreamRows)));
   document.querySelectorAll("[data-ack-history-gap]").forEach((button) => button.addEventListener("click", () => {
@@ -21928,8 +21980,13 @@ async function loadApp() {
   const loginMonth = currentMonthKey();
   const shouldForceCurrentMonth = state?.budget && state.budget.month !== loginMonth;
   const migrated = migrateInitialMonth();
-  if (shouldForceCurrentMonth) {
-    state.budget.month = loginMonth;
+  if (shouldForceCurrentMonth && state.budget.month !== loginMonth) {
+    // Go through the same path as the month picker, so the month being left is saved to the history and today's month opens with its plan.
+    // (Setting the month directly skipped that: last month was never saved and nothing said the new month had been opened.)
+    const leaving = state.budget.month;
+    switchBudgetMonth(loginMonth);
+    if (leaving < loginMonth) state.household.activity.unshift(`Opened ${formatMonth(loginMonth)} with last month's plan`);
+  } else if (shouldForceCurrentMonth) {
     state.budget.monthPreferenceSet = true;
   }
   // Same "a fresh login always lands on today" principle, applied one level
