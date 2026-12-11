@@ -94,7 +94,7 @@ test("the pop-up works before a receipt has a transaction: attach to a suggestio
 });
 
 test("a receipt is linked the moment a matching transaction is on the page, whichever way it arrived, and reading is the default", () => {
-  assert.match(app, /if \(currentView === "transactions" && receiptInbox\) receiptsLinkWaiting\(\);\s*view\.innerHTML = \(renderers\[currentView\] \|\| renderers\.budget\)\(\);/, "linked before the page is drawn, on every redraw of Transactions");
+  assert.match(app, /if \(currentView === "transactions" && receiptInbox\) receiptsLinkWaiting\(\);\s*view\.innerHTML = viewTabsHtml\(\) \+ \(renderers\[currentView\] \|\| renderers\.budget\)\(\);/, "linked before the page is drawn, on every redraw of Transactions");
   const link = app.slice(app.indexOf("function receiptsLinkWaiting("), app.indexOf("async function receiptRefreshInbox("));
   assert.doesNotMatch(link, /\brender\(\)/, "the shared linker never redraws, so it is safe inside render()");
   assert.match(app, /receiptsLinkWaiting\(\);\s*if \(currentView === "transactions"\) render\(\);/, "the reload of the list uses the same linker");

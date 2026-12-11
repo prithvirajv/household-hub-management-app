@@ -101,6 +101,19 @@ button on every screen. People with view-only access don't see it.
 - Running two currencies (e.g. a home country and an overseas one)? That's
   exactly what a second household is for.
 
+## Finding your way around
+
+Related pages share one link in the sidebar, with tabs across the top of the page:
+
+| Sidebar link | Tabs |
+|---|---|
+| **Budget** | Plan · Bills · Income (the old Paycheck/Income page) |
+| **Wealth** | Net worth · Investments · Prices |
+| **Meals** | Week plan · Recipes |
+| **Shared** | Shared expenses · Partners · Sharing |
+
+The Budget link shows the number of unpaid bills, and the Bills tab shows it too. On a phone the bottom bar's Budget and Wealth buttons stay lit while you are on any of their tabs. Old links and bookmarks (`#bills`, `#recipes` and so on) still open the right tab.
+
 ## Budget
 
 **Lines paid the same every month are planned for you.** A bill such as a mortgage EMI that was paid the same amount (within 5%) in each of the last three months, but sits at $0 this month, is planned at that amount (the "still at $0" card on Home says "paid every month lately"). If earlier months were saved with such a bill at $0 although you paid it, a card at the top of Budget, **"N bills were paid but planned at $0"**, offers **Plan N months as paid**; it fills those months at what you paid, with an **Undo**.

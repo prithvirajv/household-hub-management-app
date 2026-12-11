@@ -10911,3 +10911,11 @@ html[data-theme="dark"] .positive { --green: #6ee5be; }
 .calendar-layout-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin: 0.6rem 0; }
 .calendar-layout-row > .calendar-layout-tabs { margin: 0; }
 .calendar-layout-row > #calendarBillsToggle { width: fit-content; min-height: 36px; }
+
+/* Grouped pages: one row of tabs at the top (Budget: Plan, Bills, Income; Wealth: Net worth, Investments, Prices; Meals; Shared). */
+.view-tabs { display: flex; flex-wrap: nowrap; gap: 0.35rem; margin: 0 0 0.9rem; padding: 0.2rem; overflow-x: auto; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); width: fit-content; max-width: 100%; scrollbar-width: none; }
+.view-tabs::-webkit-scrollbar { display: none; }
+.view-tab { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 36px; padding: 0 1rem; border: 0; border-radius: 999px; background: transparent; color: var(--text); font-weight: 800; white-space: nowrap; cursor: pointer; }
+.view-tab:hover { background: var(--soft-blue); }
+.view-tab.active { background: var(--green); color: #fff; }
+.view-tab .nav-badge { margin-left: 0; }

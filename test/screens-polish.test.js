@@ -503,3 +503,12 @@ test("Budget and Calendar upgrades: fixed bills are planned from what was paid, 
   assert.ok(app.includes("function calendarBillItems") && app.includes("...calendarBillItems()") && app.includes('startsWith("bill:")'));
   assert.ok(app.includes('id="calendarBillsToggle"'));
 });
+
+test("Navigation: related pages share one sidebar link with tabs on the page (Budget: Plan/Bills/Income, Wealth, Meals, Shared), and no grouped page is listed twice", () => {
+  assert.ok(app.includes("const VIEW_GROUPS = {") && app.includes("function viewTabsHtml()"));
+  for (const group of ['budget: { label: "Budget"', 'wealth: { label: "Wealth"', 'meals: { label: "Meals"', 'ious: { label: "Shared"']) assert.ok(app.includes(group), group);
+  assert.match(app, /\["Money", \["budget", "transactions", "wealth", "reports"\]\]/);
+  assert.ok(app.includes("group.tabs.map(([key]) => key))]);"), "a grouped page is not repeated under More");
+  assert.ok(app.includes("const activeKey = viewGroupOf(currentView) || currentView;"), "the phone bottom bar lights the group");
+  assert.ok(app.includes("[data-view-tab]") && css.includes(".view-tabs {"));
+});

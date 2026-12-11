@@ -10,7 +10,7 @@ const html = read("index.html");
 
 test("Prices is a page of its own in the Money menu, with its analysis loaded before the page code", () => {
   assert.match(app, /\["investments", "Investments", "📊"\],\s*\["prices", "Prices", "🏷️"\]/);
-  assert.match(app, /"wealth", "investments", "prices", "reports", "partners"\]/);
+  assert.match(app, /\["investments", "Investments"\], \["prices", "Prices"\]/, "a tab of the Wealth link");
   assert.match(app, /prices: renderPrices,/);
   assert.match(app, /currentView === "prices"\s*\? "Item prices"/, "has its own title");
   assert.match(app, /currentView === "investments" \|\| currentView === "prices" \|\| isProfileView/, "no month picker or CSV button here");

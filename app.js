@@ -32,10 +32,21 @@ const views = [
 // to a trailing "More" section for anything ungrouped) so a future
 // addition to `views` can never silently vanish from the nav just because
 // this list wasn't updated alongside it.
+// Related pages share one sidebar link and show a row of tabs at the top of the page. Every page keeps its own view key (so #bills, links and
+// bookmarks still open it); the sidebar link is the group's first page. Keyed by that first page.
+const VIEW_GROUPS = {
+  budget: { label: "Budget", icon: "📊", tabs: [["budget", "Plan"], ["bills", "Bills"], ["paychecks", "Income"]] },
+  wealth: { label: "Wealth", icon: "🏦", tabs: [["wealth", "Net worth"], ["investments", "Investments"], ["prices", "Prices"]] },
+  meals: { label: "Meals", icon: "🍲", tabs: [["meals", "Week plan"], ["recipes", "Recipes"]] },
+  ious: { label: "Shared", icon: "💸", tabs: [["ious", "Shared expenses"], ["partners", "Partners"], ["sharing", "Sharing"]] }
+};
+// The group a page belongs to ("" for a page on its own).
+const viewGroupOf = (key) => Object.keys(VIEW_GROUPS).find((group) => VIEW_GROUPS[group].tabs.some(([tabKey]) => tabKey === key)) || "";
+
 const NAV_SECTIONS = [
   ["Overview", ["home"]],
-  ["Money", ["budget", "bills", "transactions", "paychecks", "wealth", "investments", "prices", "reports", "partners"]],
-  ["Household", ["calendar", "notes", "meals", "recipes", "documents", "decisions", "ious", "sharing"]],
+  ["Money", ["budget", "transactions", "wealth", "reports"]],
+  ["Household", ["calendar", "notes", "meals", "documents", "decisions", "ious"]],
   ["Personal", ["journal", "plan", "goals", "calculators"]],
   ["Settings", ["profile", "help", "admin"]]
 ];
@@ -2097,6 +2108,17 @@ function renderNotificationBell() {
   `;
 }
 
+// The row of tabs above a page that belongs to a group (see VIEW_GROUPS); empty for a page on its own.
+function viewTabsHtml() {
+  const group = VIEW_GROUPS[viewGroupOf(currentView)];
+  if (!group) return "";
+  const badgeCounts = navBadgeCounts();
+  return `<nav class="view-tabs" aria-label="${escapeHtml(group.label)} sections">${group.tabs.map(([key, label]) => {
+    const count = badgeCounts[key] || 0;
+    return `<button type="button" class="view-tab ${key === currentView ? "active" : ""}" data-view-tab="${key}" ${key === currentView ? 'aria-current="page"' : ""}>${escapeHtml(label)}${count ? `<span class="nav-badge">${count > 99 ? "99+" : count}</span>` : ""}</button>`;
+  }).join("")}</nav>`;
+}
+
 function renderNav() {
   const badgeCounts = navBadgeCounts();
   const visibleViews = views.filter(([key]) => key !== "admin" || sessionUser?.isAdmin);
@@ -2105,14 +2127,19 @@ function renderNav() {
     // coral/red treatment; transactions' count is just "items to review" -
     // informational, not a problem - so it gets a neutral gray badge instead
     // of reading as an alarm.
-    const badge = badgeCounts[key] ? `<span class="nav-badge${key === "transactions" ? " nav-badge-neutral" : ""}">${badgeCounts[key] > 99 ? "99+" : badgeCounts[key]}</span>` : "";
+    const group = VIEW_GROUPS[key];
+    // A grouped link carries its pages' counts (Budget shows the unpaid bills) and lights up for any page in the group.
+    const count = group ? group.tabs.reduce((sum, [tabKey]) => sum + (badgeCounts[tabKey] || 0), 0) : (badgeCounts[key] || 0);
+    const badge = count ? `<span class="nav-badge${key === "transactions" ? " nav-badge-neutral" : ""}">${count > 99 ? "99+" : count}</span>` : "";
+    const active = group ? viewGroupOf(currentView) === key : key === currentView;
     return `
-    <button class="nav-button ${key === currentView ? "active" : ""}" data-view="${key}" type="button">
-      <span>${key === "calendar" ? calendarNavIconHtml() : icon}</span>${label}${badge}
+    <button class="nav-button ${active ? "active" : ""}" data-view="${key}" type="button">
+      <span>${key === "calendar" ? calendarNavIconHtml() : (group ? group.icon : icon)}</span>${group ? group.label : label}${badge}
     </button>
   `;
   };
-  const grouped = new Set(NAV_SECTIONS.flatMap(([, keys]) => keys));
+  // A page inside a group is reached through its group's link and tabs, so it is never listed again as a leftover.
+  const grouped = new Set([...NAV_SECTIONS.flatMap(([, keys]) => keys), ...Object.values(VIEW_GROUPS).flatMap((group) => group.tabs.map(([key]) => key))]);
   const sections = NAV_SECTIONS.map(([sectionLabel, keys]) => [sectionLabel, keys.map((key) => visibleViews.find(([viewKey]) => viewKey === key)).filter(Boolean)]);
   const leftover = visibleViews.filter(([key]) => !grouped.has(key));
   if (leftover.length) sections.push(["More", leftover]);
@@ -2131,10 +2158,12 @@ function renderMobileTabBar() {
   const tabBar = $("#mobileTabBar");
   tabBar.hidden = false;
   const primaryViews = ["home", "budget", "transactions", "wealth"];
+  // A page inside a group (Bills, Investments...) lights its group's tab.
+  const activeKey = viewGroupOf(currentView) || currentView;
   tabBar.querySelectorAll("[data-view]").forEach((button) => {
-    button.classList.toggle("active", button.dataset.view === currentView);
+    button.classList.toggle("active", button.dataset.view === activeKey);
   });
-  $("#mobileMoreButton").classList.toggle("active", !primaryViews.includes(currentView));
+  $("#mobileMoreButton").classList.toggle("active", !primaryViews.includes(activeKey));
 }
 
 function renderShell() {
@@ -2370,7 +2399,7 @@ function render() {
   // A transaction may have just arrived by any route (typed in, imported, accepted from Bank stream, synced, or brought in overnight): they all end
   // up in state.transactions and redraw this page, so a waiting receipt that now certainly matches one is linked before the page is drawn.
   if (currentView === "transactions" && receiptInbox) receiptsLinkWaiting();
-  view.innerHTML = (renderers[currentView] || renderers.budget)();
+  view.innerHTML = viewTabsHtml() + (renderers[currentView] || renderers.budget)();
   if (pageScroll !== null) window.scrollTo(0, pageScroll);
   innerScroll.forEach(([selector, top]) => { const el = top ? view.querySelector(selector) : null; if (el) el.scrollTop = top; });
   lastInnerScrollKey = innerScrollKey;
@@ -19080,6 +19109,13 @@ $("#mobileTabBar").addEventListener("click", (event) => {
 $("#mobileSidebarBackdrop").addEventListener("click", () => setMobileDrawer(false));
 
 view.addEventListener("click", (event) => {
+  const viewTab = event.target.closest("[data-view-tab]");
+  if (viewTab) {
+    currentView = viewTab.dataset.viewTab;
+    render();
+    window.scrollTo(0, 0);
+    return;
+  }
   const helpJumpButton = event.target.closest("[data-help-jump]");
   if (helpJumpButton) {
     scrollToHelpTopic(helpJumpButton.dataset.helpJump);
