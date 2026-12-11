@@ -504,7 +504,7 @@ test("Budget and Calendar upgrades: fixed bills are planned from what was paid, 
 
 test("Navigation: related pages share one sidebar link with tabs on the page, no grouped page is listed twice, and the name at the top opens Profile", () => {
   assert.ok(app.includes("const VIEW_GROUPS = {") && app.includes("function viewTabsHtml()"));
-  for (const group of ['budget: { label: "Budget"', 'transactions: { label: "Activity"', 'wealth: { label: "Wealth"', 'notes: { label: "Notes"', 'meals: { label: "Meals"', 'plan: { label: "Plan"', 'profile: { label: "Profile"', '["budget", "Plan"], ["bills", "Bills"], ["paychecks", "Income"]]', '["transactions", "Transactions"], ["reports", "Reports"], ["ious", "Shared expenses"]', '["notes", "Notes"], ["documents", "Documents"]', '["plan", "Plan"], ["journal", "Journal"]', '["profile", "Profile"], ["sharing", "Sharing"], ["help", "Help"]']) assert.ok(app.includes(group), group);
+  for (const group of ['budget: { label: "Budget"', 'transactions: { label: "Activity"', 'wealth: { label: "Wealth"', 'notes: { label: "Notes"', 'meals: { label: "Meals"', 'plan: { label: "Plan"', 'profile: { label: "Profile"', '["budget", "Plan"], ["bills", "Bills"], ["paychecks", "Income"]]', '["transactions", "Transactions"], ["reports", "Reports"], ["ious", "Shared expenses"]', '["notes", "Notes"], ["documents", "Documents"]', '["plan", "Plan"], ["journal", "Journal"]', '["profile", "Profile"], ["sharing", "Sharing"]']) assert.ok(app.includes(group), group);
   assert.match(app, /\["Money", \["budget", "transactions", "wealth"\]\]/);
   assert.match(app, /\["Household", \["calendar", "notes", "meals"\]\]/);
   assert.ok(app.includes("group.tabs.map(([key]) => key))]);"), "a grouped page is not repeated under More");
@@ -583,4 +583,17 @@ test("Friends: an invite email goes out only on the Invite button or Enter (neve
 test("Reports, Transactions and Sharing have their own page titles instead of 'December 2026 plan'", () => {
   assert.ok(app.includes('currentView === "reports"\n                              ? `Reports · ${monthLabel()}`'));
   assert.ok(app.includes('? `Transactions · ${monthLabel()}`') && app.includes('? "Sharing"'));
+});
+
+test("Help is a ? button in the top bar (not a Profile tab); the rarely used Partners panels fold away", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  assert.ok(html.includes('id="helpButton"') && html.includes('aria-label="Help"'));
+  assert.ok(app.includes('$("#helpButton")?.addEventListener("click", () => { currentView = "help"; render();'));
+  assert.ok(!app.includes('["sharing", "Sharing"], ["help", "Help"]'));
+  for (const part of ['data-partners-panel="pool"', 'data-partners-panel="share"', 'data-partners-panel="bycat"', 'data-partners-panel="bymonth"', 'const partnersPanelState = new Map();', 'partnersPanelState.set(panel.dataset.partnersPanel, panel.open)']) assert.ok(app.includes(part), part);
+  assert.ok(app.includes('${hasRows ? poolPicker : ""}\n    ${shareCard}'), "once rows exist, the import panel sits below the statement and list");
+});
+
+test("Help has no sidebar link (the ? button is its entry); it is not a leftover under More", () => {
+  assert.ok(app.includes('const HEADER_BUTTON_VIEWS = ["help"];') && app.includes("!HEADER_BUTTON_VIEWS.includes(key));"));
 });

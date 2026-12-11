@@ -10297,19 +10297,20 @@ div.household-size-ok > .household-size-detail > summary { cursor: pointer; }
 
 @media (max-width: 760px) {
   /* Row 1: the page title and Sign out. Row 2: the month and four icon buttons. The user chip and the export button are left out here (the name is in Profile). */
-  .topbar { display: grid; grid-template-columns: minmax(0, 1fr) 40px 40px 40px 40px; grid-auto-rows: auto; gap: 0.4rem 0.4rem; align-items: center; margin-bottom: 0.4rem; }
+  .topbar { display: grid; grid-template-columns: minmax(0, 1fr) 40px 40px 40px 40px 40px; grid-auto-rows: auto; gap: 0.4rem 0.4rem; align-items: center; margin-bottom: 0.4rem; }
   .topbar-actions { display: contents; }
-  .topbar > div:first-child { grid-column: 1 / 4; grid-row: 1; min-width: 0; }
+  .topbar > div:first-child { grid-column: 1 / 5; grid-row: 1; min-width: 0; }
   .topbar .eyebrow { display: none; }
   .topbar h2 { font-size: 1.25rem; line-height: 1.15; }
-  .topbar-actions #signOutButton { grid-column: 4 / 6; grid-row: 1; justify-self: end; width: auto; min-height: 36px; height: 36px; padding: 0 0.8rem; margin: 0; }
+  .topbar-actions #signOutButton { grid-column: 5 / 7; grid-row: 1; justify-self: end; width: auto; min-height: 36px; height: 36px; padding: 0 0.8rem; margin: 0; }
   .topbar-actions .month-control { grid-column: 1; grid-row: 2; width: auto; }
   .topbar-actions .month-control, .topbar-actions .week-control { flex: none; }
-  .topbar-actions .week-control { grid-column: 1 / 6; grid-row: 3; width: auto; }
+  .topbar-actions .week-control { grid-column: 1 / 7; grid-row: 3; width: auto; }
   .topbar-actions #syncButton { grid-column: 2; grid-row: 2; }
   .topbar-actions #themeToggleButton { grid-column: 3; grid-row: 2; }
   .topbar-actions #globalSearchButton { grid-column: 4; grid-row: 2; }
-  .topbar-actions .notification-bell-wrap { grid-column: 5; grid-row: 2; }
+  .topbar-actions #helpButton { grid-column: 5; grid-row: 2; }
+  .topbar-actions .notification-bell-wrap { grid-column: 6; grid-row: 2; }
   .topbar-actions .notification-bell-wrap .icon-button { width: 40px; }
   .topbar-actions #downloadCsvButton, .topbar-actions .user-chip { display: none; }
   .topbar-actions .icon-button { width: 40px; min-width: 40px; height: 40px; min-height: 40px; }
@@ -11024,3 +11025,11 @@ html[data-theme="dark"] .tx-tool-label { color: var(--text); }
 .ious-layout .ious-fold { margin: 0.3rem 0; }
 .ious-layout .ious-fold > summary { min-height: 36px; display: flex; align-items: center; padding: 0.2rem 0; }
 #friendListRows .friend-invite-button { min-height: 36px; padding: 0 0.7rem; flex: 0 0 auto; }
+
+/* Partners: the rarely used panels (shared account import, sharing, setup) and the detailed tables fold away; Statement and the transaction list stay open. */
+.partners-fold > summary, .partners-entries > summary, .partners-setup > summary { cursor: pointer; padding: 0.45rem 0; min-height: 36px; }
+.partners-fold > summary .muted { font-weight: 400; font-size: 0.85rem; margin-left: 0.8rem; }
+.partners-fold[open] > summary, .partners-entries[open] > summary, .partners-setup[open] > summary { margin-bottom: 0.6rem; }
+.partners-subfold { margin: 0.6rem 0; }
+.partners-subfold > summary { cursor: pointer; min-height: 36px; padding: 0.4rem 0; font-size: 0.95rem; }
+#helpButton { font-weight: 800; font-size: 1rem; }

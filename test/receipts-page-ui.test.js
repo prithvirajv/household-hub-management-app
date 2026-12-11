@@ -155,3 +155,10 @@ test("a receipt that came from an email says so, and has no files to read again"
   assert.match(app, /receiptData\.source === "email" && receiptData\.sourceInfo \? `<p class="receipt-source muted">✉️ From an email: /);
   assert.match(app, /receiptData\.status === "read" && receiptData\.documents\.length \? `<button type="button" class="ghost" id="receiptReadAgain"/, "no photo to read again for an email receipt");
 });
+
+test("the receipt note understands a split bill: an even share says so, a bigger receipt explains itself", () => {
+  const app = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  assert.ok(app.includes("Split ${ways} ways: this transaction is your share"));
+  assert.ok(app.includes("If you split this bill with friends, that is expected: the transaction holds only your share."));
+  assert.ok(app.includes("const ways = Math.round(Number(total) / amount);"));
+});

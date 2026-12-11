@@ -113,7 +113,7 @@ Related pages share one link in the sidebar, with tabs across the top of the pag
 | **Notes** | Notes · Documents |
 | **Meals** | Week plan · Recipes |
 | **Plan** | Plan · Journal |
-| **Profile** | Profile · Sharing · Help |
+| **Profile** | Profile · Sharing |
 
 Home and Calendar have their own links. Calculators has no link: open it from the Calculators card on Home (the page has a "← Home" button). Tapping your name at the top opens Profile, and Sharing and Help are tabs there.
 
@@ -1489,3 +1489,9 @@ access — safe to explore the whole app without setting anything up first.
 *Shared expenses → Friends: friends are small tiles, and an invite email is sent only when you press **Invite** (or Enter) beside a friend's email, never by tabbing past the box or a browser autofilling it. An invite to your own email address is refused. To remove a wrong email, empty the box and press the button. "Record a debt" and "Split a bill" sit side by side, and people who are all settled up shrink to one small line below the ones with a balance.*
 
 *Page titles: Reports and Transactions now say so in the heading ("Reports · December 2026"); before, they borrowed Budget's "December 2026 plan". Budget, Bills and Income still show the month's plan, since they are that month's plan.*
+
+*Help: it is the **?** button in the top bar (beside the search and bell buttons), not a tab under Profile. Profile now has just Profile and Sharing.*
+
+*Partners: Statement and the transaction list stay open. "Shared account: import a CSV or add a row", "Share a read-only report" and "Setup" are folded away until you open them (the import panel starts open until you have imported something), and the Statement's "By category" and "Month by month" tables fold too. Whatever you open stays open while you work on the page.*
+
+*Receipts on a split bill: if the receipt's total is a whole-number multiple of the transaction (for example $282.19 on a $94.06 row), the note now says "Split 3 ways: this transaction is your share of the bill" instead of warning that the totals differ. Any other bigger receipt gets a note that this is expected when you split the bill with friends.*

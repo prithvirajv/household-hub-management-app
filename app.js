@@ -40,13 +40,15 @@ const VIEW_GROUPS = {
   notes: { label: "Notes", icon: "📝", tabs: [["notes", "Notes"], ["documents", "Documents"]] },
   meals: { label: "Meals", icon: "🍲", tabs: [["meals", "Week plan"], ["recipes", "Recipes"]] },
   plan: { label: "Plan", icon: "📋", tabs: [["plan", "Plan"], ["journal", "Journal"]] },
-  profile: { label: "Profile", icon: "👤", tabs: [["profile", "Profile"], ["sharing", "Sharing"], ["help", "Help"]] }
+  profile: { label: "Profile", icon: "👤", tabs: [["profile", "Profile"], ["sharing", "Sharing"]] }
 };
 // The group a page belongs to ("" for a page on its own).
 const viewGroupOf = (key) => Object.keys(VIEW_GROUPS).find((group) => VIEW_GROUPS[group].tabs.some(([tabKey]) => tabKey === key)) || "";
 
 // Pages reached from a card on Home instead of a sidebar link; Home stays lit while one is open.
 const HOME_CARD_VIEWS = ["calculators"];
+// Pages reached from a button in the top bar (Help is the "?"), so they get no sidebar link.
+const HEADER_BUTTON_VIEWS = ["help"];
 const NAV_SECTIONS = [
   ["Overview", ["home"]],
   ["Money", ["budget", "transactions", "wealth"]],
@@ -2126,7 +2128,7 @@ function viewTabsHtml() {
 
 function renderNav() {
   const badgeCounts = navBadgeCounts();
-  const visibleViews = views.filter(([key]) => (key !== "admin" || sessionUser?.isAdmin) && !HOME_CARD_VIEWS.includes(key));
+  const visibleViews = views.filter(([key]) => (key !== "admin" || sessionUser?.isAdmin) && !HOME_CARD_VIEWS.includes(key) && !HEADER_BUTTON_VIEWS.includes(key));
   const navButtonHtml = ([key, label, icon]) => {
     // Bills' count is genuinely urgent (unpaid money owed), so it keeps the
     // coral/red treatment; transactions' count is just "items to review" -
@@ -3631,9 +3633,16 @@ function receiptMatchNote() {
   const total = receiptDraft?.total;
   if (!transaction || total === null || total === undefined) return { kind: "", text: "" };
   const amount = Math.abs(Number(transaction.amount || 0));
-  return Math.abs(Number(total) - amount) < 0.02
-    ? { kind: "ok", text: "✓ The receipt total matches this transaction." }
-    : { kind: "warn", text: `⚠ The receipt total (${exactMoney.format(Number(total))}) differs from this transaction (${exactMoney.format(amount)}).` };
+  if (Math.abs(Number(total) - amount) < 0.02) return { kind: "ok", text: "✓ The receipt total matches this transaction." };
+  // A bill split with friends leaves only your share in the ledger, so a receipt bigger than the transaction is expected, not an error.
+  if (amount > 0 && Number(total) > amount) {
+    const ways = Math.round(Number(total) / amount);
+    if (ways >= 2 && ways <= 12 && Math.abs(Number(total) - amount * ways) <= 0.01 * ways + 0.01) {
+      return { kind: "ok", text: `✓ Split ${ways} ways: this transaction is your share (${exactMoney.format(amount)}) of the ${exactMoney.format(Number(total))} bill.` };
+    }
+    return { kind: "warn", text: `⚠ The receipt total (${exactMoney.format(Number(total))}) is more than this transaction (${exactMoney.format(amount)}). If you split this bill with friends, that is expected: the transaction holds only your share.` };
+  }
+  return { kind: "warn", text: `⚠ The receipt total (${exactMoney.format(Number(total))}) differs from this transaction (${exactMoney.format(amount)}).` };
 }
 
 function receiptCheckNote() {
@@ -7953,6 +7962,9 @@ let partnersEntriesOpen = true;
 const partnersEditingRows = new Set();
 let partnersEntriesOnlyUnmatched = false;
 let partnersSetupOpen = false;
+// Which collapsible Partners panels the user has opened or closed (a panel with no choice yet uses its default).
+const partnersPanelState = new Map();
+const partnersPanelOpen = (id, defaultOpen) => (partnersPanelState.has(id) ? partnersPanelState.get(id) : defaultOpen);
 // How much of the "every transaction" list is shown, and the search typed above it.
 let partnersEntriesLimit = 200;
 let partnersEntriesFilter = "";
@@ -8123,8 +8135,8 @@ function renderPartnersGroupPage() {
   const ownCount = partnersGroup.rows.length;
   const poolBalance = partnersGroup.poolBalance;
   const feeding = state.partnerGroupId === partnersGroup.id;
-  const poolPicker = `<div class="card partners-pool">
-      <div class="card-label">Partners</div><h3>Shared account</h3>
+  const poolPicker = `<details class="card partners-pool partners-fold" data-partners-panel="pool" data-keep-open ${partnersPanelOpen("pool", ownCount === 0) ? "open" : ""}>
+      <summary><span class="card-label">Partners</span> <b>Shared account: import a CSV or add a row</b><span class="muted">${ownCount ? `${ownCount} rows kept here` : "nothing imported yet"}</span></summary>
       <p class="muted">The shared checking account's transactions are kept in this group only: they are not in anyone's Wealth, budget, Transactions or net worth.${isOwner ? ` To bring them in automatically, link the bank under Wealth → Bank connections, choose <b>Partners page only (not in Wealth)</b> for that account, and ${feeding ? "this household's feed is already sending it here." : "use the button below to send that account's feed to this group."}` : ""} For older history, import its CSV.</p>
       ${canEdit ? `<div class="partners-toolbar">
         <label class="partners-file ghost-button">Import a CSV<input type="file" accept=".csv,text/csv" id="partnersCsvFile" hidden></label>
@@ -8141,7 +8153,7 @@ function renderPartnersGroupPage() {
       </form>
       <p class="muted">The CSV needs Date, Description and Amount columns (like a bank statement export; other columns are ignored). Importing the same file twice, or one that overlaps what the bank link brought, never adds a row twice.</p>` : ""}
       ${ownCount ? `<p class="muted"><b>${ownCount}</b> rows kept for this group${poolBalance ? `; the bank reports a balance of <b>${exactMoney.format(poolBalance.amount)}</b> (${escapeHtml(formatShortDate(poolBalance.date))})` : ""}.</p>` : `<p class="form-message">Add the shared account's transactions to see the statement.</p>`}
-    </div>`;
+    </details>`;
   const hasRows = ownCount > 0;
   const statement = buildPartnersStatement({ ...data, accountIds: [...data.accountIds, PARTNERS_POOL_ID] }, partnersRows(data), partnersRange());
   const accountName = (id) => state.accounts.find((account) => account.id === id)?.name || "";
@@ -8234,17 +8246,16 @@ function renderPartnersGroupPage() {
       <div class="partners-edit-actions">${entry.overridden ? `<button type="button" class="icon-button" data-partners-entry-reset="${index}" title="Go back to what the rules say" aria-label="Reset this row">↺</button> ` : ""}<button type="button" class="ghost" data-partners-entry-rule="${index}" title="Count every row like this one the same way">Make a rule</button>${entry.manual && canEdit ? ` <button type="button" class="icon-button danger-button" data-partners-row-delete="${escapeHtml(entry.rowRef)}" aria-label="Delete this row" title="Delete this row">×</button>` : ""}</div>
     </div></td></tr>`;
   }).join("");
-  const shareCard = isOwner ? `<div class="card partners-share">
-      <div class="card-label">Partners</div><h3>Share a read-only report</h3>
+  const shareCard = isOwner ? `<details class="card partners-share partners-fold" data-partners-panel="share" data-keep-open ${partnersPanelOpen("share", false) ? "open" : ""}>
+      <summary><span class="card-label">Partners</span> <b>Share a read-only report</b><span class="muted">${partnersShare?.shared ? "a link is active" : "not shared"}</span></summary>
       <p class="muted">Send partners a link to this statement. They need no login and cannot change anything; they never see email addresses, rules or your household. Anyone with the link can read it, so share it only with them. Stopping the share, or making a new link, ends the old one at once.</p>
       ${partnersShare?.shared ? `<div class="partners-name-row"><input readonly id="partnersShareUrl" value="${escapeHtml(`${location.origin}/partners/share/${partnersShare.token}`)}" aria-label="Report link" onclick="this.select()"><button type="button" class="ghost" id="partnersShareCopy">Copy link</button></div>
         <label class="partners-check"><input type="checkbox" id="partnersShareRows" ${partnersShare.showTransactions ? "checked" : ""}> Include the list of transactions (descriptions and amounts)</label>
         <div class="partners-toolbar"><button type="button" class="ghost" id="partnersShareRenew">Make a new link</button><button type="button" class="ghost danger-button" id="partnersShareStop">Stop sharing</button></div>` : `<label class="partners-check"><input type="checkbox" id="partnersShareRows"> Include the list of transactions (descriptions and amounts)</label>
         <div class="partners-toolbar"><button type="button" id="partnersShareCreate">Create a link to share</button></div>`}
-    </div>` : "";
+    </details>` : "";
   return `<section class="partners-layout">${groupBar}${intro}
-    ${poolPicker}
-    ${shareCard}
+    ${hasRows ? "" : poolPicker}
     <div class="partners-statement-wrap" ${hasRows ? "" : "hidden"}>    <div class="card">
       <div class="card-label">Partners</div><h3>Statement</h3>
       <div class="partners-toolbar">${rangeSelect}
@@ -8265,8 +8276,8 @@ function renderPartnersGroupPage() {
       <h4>By partner</h4>
       <div class="partners-scroll"><table class="partners-table"><thead><tr><th></th><th>Share</th><th>Sent in</th><th>Withdrawn</th><th>Share of result</th><th>Balance</th><th>To square up</th><th>Suggested a month</th></tr></thead><tbody>${partnerRows}</tbody></table></div>
       <p class="muted">Balance is what a partner sent in, less what they withdrew, plus their share of the result. To square up shares what was sent in by ownership: positive means send that much more, "receive" means they sent more than their share. Suggested a month is each partner's share of the average monthly shortfall over the last three active months (${exactMoney.format(statement.averageShortfall)}).</p>
-      ${statement.byKind.length ? `<h4>By category</h4><div class="partners-scroll"><table class="partners-table"><thead><tr><th>Category</th><th>Type</th><th>Total</th></tr></thead><tbody>${statement.byKind.map((row) => `<tr><th>${escapeHtml(row.label)}</th><td>${row.group === "income" ? "Income" : row.group === "cost" ? "Cost" : row.group === "deposit" ? "Tenant deposit" : "Partner money"}</td><td>${exactMoney.format(row.total)}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      ${statement.months.length ? `<h4>Month by month</h4><div class="partners-scroll"><table class="partners-table"><thead><tr><th></th><th>Income</th><th>Costs</th><th>Result</th><th>Sent in</th><th>Withdrawn</th></tr></thead><tbody>${monthRows}</tbody></table></div>` : `<p class="muted">Nothing in this period matches a rule yet. Add rules below, or check the pool accounts.</p>`}
+      ${statement.byKind.length ? `<details class="partners-subfold" data-partners-panel="bycat" data-keep-open ${partnersPanelOpen("bycat", false) ? "open" : ""}><summary><b>By category</b></summary><div class="partners-scroll"><table class="partners-table"><thead><tr><th>Category</th><th>Type</th><th>Total</th></tr></thead><tbody>${statement.byKind.map((row) => `<tr><th>${escapeHtml(row.label)}</th><td>${row.group === "income" ? "Income" : row.group === "cost" ? "Cost" : row.group === "deposit" ? "Tenant deposit" : "Partner money"}</td><td>${exactMoney.format(row.total)}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
+      ${statement.months.length ? `<details class="partners-subfold" data-partners-panel="bymonth" data-keep-open ${partnersPanelOpen("bymonth", false) ? "open" : ""}><summary><b>Month by month</b></summary><div class="partners-scroll"><table class="partners-table"><thead><tr><th></th><th>Income</th><th>Costs</th><th>Result</th><th>Sent in</th><th>Withdrawn</th></tr></thead><tbody>${monthRows}</tbody></table></div></details>` : `<p class="muted">Nothing in this period matches a rule yet. Add rules below, or check the pool accounts.</p>`}
     </div>
     <details class="card partners-entries" data-keep-open ${partnersEntriesOpen ? "open" : ""}>
       <summary><span class="card-label">Partners</span> <b>Transactions in the shared account (${statement.entries.length})</b></summary>
@@ -8281,6 +8292,8 @@ function renderPartnersGroupPage() {
     </details>
 
     </div>
+    ${hasRows ? poolPicker : ""}
+    ${shareCard}
     <details class="card partners-setup" ${partnersSetupOpen || !data.rules.length ? "open" : ""}>
       <summary><span class="card-label">Partners</span> <b>Setup: who, what share, who has access, which rules</b></summary>
       <fieldset class="partners-fieldset" ${canEdit ? "" : "disabled"}>
@@ -8361,6 +8374,7 @@ function bindPartnersEvents() {
   }));
   $("#partnersEntriesUnmatched")?.addEventListener("click", () => { partnersEntriesOnlyUnmatched = !partnersEntriesOnlyUnmatched; partnersEntriesLimit = 200; render(); });
   $("#partnersEntriesSearch")?.addEventListener("change", (event) => { partnersEntriesFilter = event.target.value; partnersEntriesLimit = 200; partnersEntriesOpen = true; render(); });
+  document.querySelectorAll("[data-partners-panel]").forEach((panel) => panel.addEventListener("toggle", () => partnersPanelState.set(panel.dataset.partnersPanel, panel.open)));
   document.querySelector(".partners-setup")?.addEventListener("toggle", (event) => { partnersSetupOpen = event.currentTarget.open; });
   $("#partnersGroupSelect")?.addEventListener("change", (event) => { void openPartnersGroup(event.target.value); });
   $("#partnersNewGroupButton")?.addEventListener("click", () => { partnersGroup = null; render(); });
@@ -20809,6 +20823,9 @@ $("#onboardingWizardDialog").addEventListener("click", (event) => {
     }
   }
 });
+
+// Help is a "?" in the top bar, not a page among the Profile tabs.
+$("#helpButton")?.addEventListener("click", () => { currentView = "help"; render(); window.scrollTo({ top: 0 }); });
 
 $("#globalSearchButton").addEventListener("click", () => {
   if (!documentsData) loadDocumentsData(false);

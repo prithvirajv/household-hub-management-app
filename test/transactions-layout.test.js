@@ -58,7 +58,7 @@ test("every page opens with a slim header and slim figures; on a phone the heade
   assert.match(css, /@media \(max-width: 760px\) \{\s*\/\* Row 1: the page title and Sign out\./);
   assert.match(css, /\.topbar-actions \{ display: contents; \}/, "the actions become grid items of the header");
   assert.match(css, /#metrics\.metrics-compact \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
-  assert.match(css, /#signOutButton \{ grid-column: 4 \/ 6; grid-row: 1;/, "Sign out stays one tap away, on the title row");
+  assert.match(css, /#signOutButton \{ grid-column: 5 \/ 7; grid-row: 1;/, "Sign out stays one tap away, on the title row");
   assert.match(css, /#metrics\.metrics-compact \.metric small \{ max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
   assert.ok(app.includes('title="${String(note).replace(/"/g, "&quot;")}"'), "the full note is the tile's tooltip");
 });
