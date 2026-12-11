@@ -115,7 +115,7 @@ Related pages share one link in the sidebar, with tabs across the top of the pag
 | **Plan** | Plan · Journal |
 | **Profile** | Profile · Sharing · Help |
 
-Home, Calendar and Calculators have their own links. Tapping your name at the top opens Profile, and Sharing and Help are tabs there.
+Home and Calendar have their own links. Calculators has no link: open it from the Calculators card on Home (the page has a "← Home" button). Tapping your name at the top opens Profile, and Sharing and Help are tabs there.
 
 The Budget link shows the number of unpaid bills, and the Bills tab shows it too. On a phone the bottom bar's Budget, Activity and Wealth buttons stay lit while you are on any of their tabs. Old links and bookmarks (`#bills`, `#recipes` and so on) still open the right tab.
 
@@ -1230,7 +1230,7 @@ Transactions).
 
 ## Calculators
 
-**Calculators** (sidebar, under Personal) holds planning calculators. What you type is
+**Calculators** (the Calculators card on Home) holds planning calculators. What you type is
 kept for next time, and the results update as you type. They are estimates for
 planning, not financial advice: every result shows the assumptions behind it.
 

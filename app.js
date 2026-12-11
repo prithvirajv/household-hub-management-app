@@ -45,9 +45,11 @@ const VIEW_GROUPS = {
 // The group a page belongs to ("" for a page on its own).
 const viewGroupOf = (key) => Object.keys(VIEW_GROUPS).find((group) => VIEW_GROUPS[group].tabs.some(([tabKey]) => tabKey === key)) || "";
 
+// Pages reached from a card on Home instead of a sidebar link; Home stays lit while one is open.
+const HOME_CARD_VIEWS = ["calculators"];
 const NAV_SECTIONS = [
   ["Overview", ["home"]],
-  ["Money", ["budget", "transactions", "wealth", "calculators"]],
+  ["Money", ["budget", "transactions", "wealth"]],
   ["Household", ["calendar", "notes", "meals"]],
   ["Personal", ["plan"]],
   ["Settings", ["profile", "admin"]]
@@ -2124,7 +2126,7 @@ function viewTabsHtml() {
 
 function renderNav() {
   const badgeCounts = navBadgeCounts();
-  const visibleViews = views.filter(([key]) => key !== "admin" || sessionUser?.isAdmin);
+  const visibleViews = views.filter(([key]) => (key !== "admin" || sessionUser?.isAdmin) && !HOME_CARD_VIEWS.includes(key));
   const navButtonHtml = ([key, label, icon]) => {
     // Bills' count is genuinely urgent (unpaid money owed), so it keeps the
     // coral/red treatment; transactions' count is just "items to review" -
@@ -2134,7 +2136,7 @@ function renderNav() {
     // A grouped link carries its pages' counts (Budget shows the unpaid bills) and lights up for any page in the group.
     const count = group ? group.tabs.reduce((sum, [tabKey]) => sum + (badgeCounts[tabKey] || 0), 0) : (badgeCounts[key] || 0);
     const badge = count ? `<span class="nav-badge${key === "transactions" ? " nav-badge-neutral" : ""}">${count > 99 ? "99+" : count}</span>` : "";
-    const active = group ? viewGroupOf(currentView) === key : key === currentView;
+    const active = group ? viewGroupOf(currentView) === key : (key === currentView || (key === "home" && HOME_CARD_VIEWS.includes(currentView)));
     return `
     <button class="nav-button ${active ? "active" : ""}" data-view="${key}" type="button">
       <span>${key === "calendar" ? calendarNavIconHtml() : (group ? group.icon : icon)}</span>${group ? group.label : label}${badge}
@@ -2162,7 +2164,7 @@ function renderMobileTabBar() {
   tabBar.hidden = false;
   const primaryViews = ["home", "budget", "transactions", "wealth"];
   // A page inside a group (Bills, Investments...) lights its group's tab.
-  const activeKey = viewGroupOf(currentView) || currentView;
+  const activeKey = viewGroupOf(currentView) || (HOME_CARD_VIEWS.includes(currentView) ? "home" : currentView);
   tabBar.querySelectorAll("[data-view]").forEach((button) => {
     button.classList.toggle("active", button.dataset.view === activeKey);
   });
@@ -2416,6 +2418,9 @@ function render() {
     void investmentsRefreshPrices();
   }
   lastRenderedView = currentView;
+  // On a narrow screen the tab row scrolls sideways; keep the current tab in sight.
+  const activeViewTab = view.querySelector(".view-tab.active");
+  if (activeViewTab && activeViewTab.parentElement) activeViewTab.parentElement.scrollLeft = Math.max(0, activeViewTab.offsetLeft - 12);
   if (currentView === "admin" && !adminData) loadAdminData();
   if (["documents", "wealth", "notes"].includes(currentView) && !documentsData) loadDocumentsData();
   if (["wealth", "transactions", "home"].includes(currentView) && !linkedAccounts) loadLinkedAccounts();
@@ -3080,6 +3085,15 @@ function renderWhatsNewCard() {
   </section>`;
 }
 
+// Calculators has no sidebar link: this card opens each one (the page itself has a "← Home" button).
+const HOME_CALCULATORS = [["kyn", "Know your number"], ["compound", "Compound interest"], ["car", "Car affordability"], ["house", "House affordability"], ["wm", "Wealth multiplier"], ["paw", "Prodigious accumulator"]];
+function renderHomeCalculatorsCard() {
+  return `<section class="card home-calculators-card" aria-label="Calculators">
+    <div class="section-head"><div><span class="card-label">Plan with your own numbers</span><h3>Calculators</h3></div></div>
+    <div class="home-calc-links">${HOME_CALCULATORS.map(([key, label]) => `<button type="button" class="ghost" data-home-calc="${key}">${label}</button>`).join("")}</div>
+  </section>`;
+}
+
 function renderHome() {
   if (canvasFeedList().length && !canvasLoading && (!canvasData.loadedAt || Date.now() - canvasData.loadedAt > 15 * 60 * 1000)) setTimeout(() => { void loadCanvasItems(); }, 0);
   const items = homeActionItems();
@@ -3154,6 +3168,7 @@ function renderHome() {
               <div><input type="checkbox" data-home-plan-task-check="${task.id}" ${task.done ? "checked" : ""} aria-label="Complete ${escapeHtml(task.title)}"> <strong>${escapeHtml(task.title)}</strong><small>${task.startTime || "No set time"}</small></div>
             </div>`).join("") : `<div class="empty-inline">No plan tasks for today.</div>`}
         </section>
+        ${renderHomeCalculatorsCard()}
         ${renderWhatsNewCard()}
       </div>
       <div class="side-stack">
@@ -7680,7 +7695,7 @@ function friendListRow(friend, index) {
     ? `<small>Invited ${formatShortDate(friend.invitedAt.slice(0, 10))}</small>`
     : friend.email
       ? "" : `<small>No email yet</small>`;
-  return `<div class="compact-row">
+  return `<div class="compact-row friend-row">
     <div><strong>${escapeHtml(friend.name)}</strong>${statusNote}</div>
     <div class="compact-row-line">
       <input type="email" placeholder="Add email to invite" value="${escapeHtml(friend.email)}" data-friend-list-email="${index}">
@@ -9665,6 +9680,7 @@ function renderCalculators() {
   const results = { kyn: kynResultsHtml, compound: compoundResultsHtml, car: carResultsHtml, house: houseResultsHtml, wm: wealthMultiplierResultsHtml, paw: pawResultsHtml };
   return `<div class="calcs">
     <section class="calcs-hero">
+      <button type="button" class="ghost calcs-back" data-goto-view="home">← Home</button>
       <span class="inv-eyebrow">Calculators</span>
       <div class="calcs-headline">Plan with your own numbers</div>
       <p class="muted">Pick a calculator. What you type is kept for next time. Results are estimates that depend on the assumptions shown with them: they are for planning, not financial advice.</p>
@@ -12464,6 +12480,12 @@ function bindViewEvents() {
     button.setAttribute("aria-expanded", String(ledgerExpandedRows.has(key)));
   }));
   document.querySelectorAll("[data-scroll-to]").forEach((button) => button.addEventListener("click", () => document.getElementById(button.dataset.scrollTo)?.scrollIntoView({ behavior: "smooth", block: "start" })));
+  document.querySelectorAll("[data-home-calc]").forEach((button) => button.addEventListener("click", () => {
+    calcTool = button.dataset.homeCalc;
+    currentView = "calculators";
+    render();
+    window.scrollTo(0, 0);
+  }));
   document.querySelectorAll("[data-goto-view]").forEach((button) => {
     button.addEventListener("click", () => {
       currentView = button.dataset.gotoView;

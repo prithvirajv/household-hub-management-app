@@ -10924,3 +10924,16 @@ html[data-theme="dark"] .positive { --green: #6ee5be; }
 .user-chip[role="button"] { cursor: pointer; }
 .user-chip[role="button"]:hover { background: var(--soft-blue); }
 .user-chip[role="button"]:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+/* Friends: name, email field and remove on one line (they wrap onto two only when the card is narrow). */
+.compact-row.friend-row { gap: 0.4rem 0.8rem; padding: 0.45rem 0.65rem; }
+.friend-row > div:first-child { flex: 0 1 11rem; min-width: 7rem; }
+.friend-row > div:first-child small { display: block; line-height: 1.2; }
+.friend-row .compact-row-line { flex: 1 1 14rem; }
+.friend-row .compact-row-line input { min-height: 34px; }
+.friend-row .account-remove-button, .friend-row .icon-button { width: 30px; min-width: 30px; height: 30px; min-height: 30px; }
+
+/* Calculators live on Home (no sidebar link): a row of buttons there, and a way back on the page. */
+.home-calc-links { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.home-calc-links .ghost { min-height: 36px; }
+.calcs-back { margin-bottom: 0.5rem; }

@@ -505,10 +505,10 @@ test("Budget and Calendar upgrades: fixed bills are planned from what was paid, 
 test("Navigation: related pages share one sidebar link with tabs on the page, no grouped page is listed twice, and the name at the top opens Profile", () => {
   assert.ok(app.includes("const VIEW_GROUPS = {") && app.includes("function viewTabsHtml()"));
   for (const group of ['budget: { label: "Budget"', 'transactions: { label: "Activity"', 'wealth: { label: "Wealth"', 'notes: { label: "Notes"', 'meals: { label: "Meals"', 'plan: { label: "Plan"', 'profile: { label: "Profile"', '["budget", "Plan"], ["bills", "Bills"], ["paychecks", "Income"], ["ious", "Shared expenses"]', '["transactions", "Transactions"], ["reports", "Reports"]', '["notes", "Notes"], ["documents", "Documents"]', '["plan", "Plan"], ["journal", "Journal"]', '["profile", "Profile"], ["sharing", "Sharing"], ["help", "Help"]']) assert.ok(app.includes(group), group);
-  assert.match(app, /\["Money", \["budget", "transactions", "wealth", "calculators"\]\]/);
+  assert.match(app, /\["Money", \["budget", "transactions", "wealth"\]\]/);
   assert.match(app, /\["Household", \["calendar", "notes", "meals"\]\]/);
   assert.ok(app.includes("group.tabs.map(([key]) => key))]);"), "a grouped page is not repeated under More");
-  assert.ok(app.includes("const activeKey = viewGroupOf(currentView) || currentView;"), "the phone bottom bar lights the group");
+  assert.ok(app.includes("const activeKey = viewGroupOf(currentView) ||"), "the phone bottom bar lights the group");
   assert.ok(app.includes("[data-view-tab]") && css.includes(".view-tabs {"));
   assert.ok(fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8").includes('id="userChip"') && app.includes('$("#userChip")?.addEventListener("click", openProfileFromChip);'));
 });
@@ -525,4 +525,9 @@ test("Investments: opening the tab fetches fresh prices once; account cards keep
   assert.ok(app.includes('currentView === "investments" && lastRenderedView !== "investments"') && app.includes("void investmentsRefreshPrices();"));
   assert.ok(app.includes('<div class="stock-group-head">') && !app.includes('<div class="stock-group-foot">'));
   assert.ok(css.includes(".stock-group-head { display: flex; justify-content: flex-end;") || css.includes(".stock-group-head { position: absolute;"));
+});
+
+test("Shared expenses: a friend's name, email field and remove button share one line", () => {
+  assert.ok(app.includes('<div class="compact-row friend-row">'));
+  assert.ok(css.includes(".friend-row > div:first-child { flex: 0 1 11rem;"));
 });
