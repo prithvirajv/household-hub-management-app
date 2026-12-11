@@ -1824,6 +1824,7 @@ function switchBudgetMonth(newMonth) {
   // A month opened for the first time starts from the newest earlier month that lists each line (not only the one right before it), so a line
   // missing from last month's saved plan still carries its amount forward. A month that was already saved keeps exactly what it had.
   const carryByLine = existing ? null : plannedCarryByLine(state.budgetHistory, newMonth);
+  if (!existing) { state.budget.carryChecked ||= {}; state.budget.carryChecked[newMonth] = true; }
   // Rollover only applies the first time a new month is actually opened
   // (no snapshot yet, i.e. this isn't just re-visiting a month whose plan
   // was already saved/edited) - otherwise switching away and back would
@@ -2617,20 +2618,23 @@ function maybeOpenCurrentMonth() {
   if (currentMonthOpened || !sessionUser || sessionUser.accessLevel === "view" || !state?.budget) return;
   currentMonthOpened = true;
   const month = currentMonthKey();
-  // Today's month is open but nothing at all is planned in it, while earlier months had plans: the copy was missed (opened from another device, an
-  // older version, a month saved empty). Fill it from the earlier plan, say so, and offer Undo. A month with any amount planned is left alone.
-  if (state.budget.month === month && plannedTotal() === 0) {
+  // Today's month is open: once per month, any line at $0 that an earlier month had planned (a mortgage, a utility) gets that amount back, with a note
+  // and an Undo. This covers a month that was opened early or from another device and saved without the plan. It runs only once for the month
+  // (carryChecked), so a line you later set to $0 on purpose stays at $0; Home's "still at $0" card remains for anything left over.
+  if (state.budget.month === month) {
+    state.budget.carryChecked ||= {};
+    if (state.budget.carryChecked[month]) return;
+    state.budget.carryChecked[month] = true;
     const rows = linesMissingPlan(state.budget.categories, state.budgetHistory, month);
-    if (rows.length) {
-      setTimeout(() => {
-        if (plannedTotal() !== 0) return;
+    setTimeout(() => {
+      if (rows.length) {
         rows.forEach((row) => state.budget.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id) line.planned = row.planned; })));
-        state.household.activity.unshift(`Opened ${formatMonth(month)} with the plan from before (${rows.length} line${rows.length === 1 ? "" : "s"})`);
-        autosaveState();
-        render();
-        offerUndo(`${monthLabel()} was empty, so it now has the plan from before (${rows.length} line${rows.length === 1 ? "" : "s"}).`, () => rows.forEach((row) => state.budget.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id) line.planned = 0; }))), autosaveState);
-      }, 0);
-    }
+        state.household.activity.unshift(`Planned ${rows.length} line${rows.length === 1 ? "" : "s"} in ${formatMonth(month)} the same as before (${rows.slice(0, 3).map((row) => row.name).join(", ")}${rows.length > 3 ? ", …" : ""})`);
+      }
+      autosaveState();
+      render();
+      if (rows.length) offerUndo(`${monthLabel()} was missing ${rows.length} line${rows.length === 1 ? "" : "s"} from the plan (${rows.slice(0, 3).map((row) => row.name).join(", ")}${rows.length > 3 ? ", …" : ""}), so they were planned the same as before.`, () => rows.forEach((row) => state.budget.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id) line.planned = 0; }))), autosaveState);
+    }, 0);
     return;
   }
   if (!state.budget.month || state.budget.month >= month) return;

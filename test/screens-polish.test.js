@@ -486,6 +486,6 @@ test("Notes: long checklists fold after six open items (search reveals them) and
 test("Budget carry-forward: login opens today's month through switchBudgetMonth, a new month carries from the newest month that lists each line, an empty month is filled with Undo, and Home offers lines still at $0", () => {
   assert.ok(app.includes("switchBudgetMonth(loginMonth)"), "login no longer sets the month directly");
   assert.ok(app.includes("plannedCarryByLine(state.budgetHistory, newMonth)"));
-  assert.ok(app.includes("plannedTotal() === 0") && app.includes("linesMissingPlan(state.budget.categories, state.budgetHistory, month)"));
+  assert.ok(app.includes("state.budget.carryChecked[month]") && app.includes("linesMissingPlan(state.budget.categories, state.budgetHistory, month)"), "once per month, lines at $0 that an earlier month planned get their amount back");
   assert.ok(app.includes("renderMissingPlanCard()") && app.includes('id="fillAllMissingPlans"'));
 });
