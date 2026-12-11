@@ -10897,3 +10897,8 @@ html[data-theme="dark"] .positive { --green: #6ee5be; }
 .note-card .note-item-overflow { display: none; }
 .notes-is-searching .note-card .note-item-overflow { display: flex; }
 .notes-is-searching .note-items-toggle { display: none; }
+
+/* Investment account cards: Edit account and the remove button sit on the same line as the holding chips instead of a row of their own. */
+.stock-group-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.8rem; margin-top: 0.4rem; }
+.stock-group-foot > .stock-group-chips { flex: 1 1 auto; min-width: 0; }
+.stock-group-foot > .account-edit-actions { flex: 0 0 auto; margin-left: auto; }

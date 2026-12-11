@@ -9888,15 +9888,17 @@ function netWorthStockGroupCard(group, { account = null, accountIndex = -1, bala
         <div class="stock-group-stat"><span>Asset class</span><strong>${account && !group.items.length ? "Investment account" : assetClassLabelForHoldings(group.items)}</strong></div>
         <div class="stock-group-stat"><span>Holdings</span><strong>${holdingsLabel}</strong>${holdingsAction}</div>
       </div>
-      <div class="stock-group-chips">${group.items.map((item) => `<span class="stock-chip">${escapeHtml(holdingChipLabel(item))}</span>`).join("")}</div>
+      <div class="stock-group-foot">
+        <div class="stock-group-chips">${group.items.map((item) => `<span class="stock-chip">${escapeHtml(holdingChipLabel(item))}</span>`).join("")}</div>
+        <div class="account-edit-actions">
+          <button type="button" class="ghost account-edit-toggle" data-toggle-account-edit="${editKey}" aria-expanded="${editing ? "true" : "false"}">${editing ? "Hide account details" : "Edit account"}</button>
+          <button class="icon-button danger-button account-remove-button" ${account ? `data-delete-account="${accountIndex}"` : `data-delete-stock-group="${group.groupId}"`} type="button" aria-label="Remove ${escapeHtml(name)}">×</button>
+        </div>
+      </div>
     </div>
     ${valuePanel}
-    <div class="account-edit-region">
-      <div class="account-edit-actions">
-        <button type="button" class="ghost account-edit-toggle" data-toggle-account-edit="${editKey}" aria-expanded="${editing ? "true" : "false"}">${editing ? "Hide account details" : "Edit account"}</button>
-        <button class="icon-button danger-button account-remove-button" ${account ? `data-delete-account="${accountIndex}"` : `data-delete-stock-group="${group.groupId}"`} type="button" aria-label="Remove ${escapeHtml(name)}">×</button>
-      </div>
-      ${editing ? (account ? `<div class="account-edit-panel">
+    ${editing ? `<div class="account-edit-region">
+      ${(account ? `<div class="account-edit-panel">
         ${accountEditGridHtml(account, accountIndex)}
         ${accountBalanceRowHtml(account, accountIndex, balance, { handle: false })}
         ${account.holdingsGroupId ? `<button type="button" class="ghost account-untrack-holdings" data-untrack-holdings="${accountIndex}">Stop tracking holdings</button>` : ""}
@@ -9906,8 +9908,8 @@ function netWorthStockGroupCard(group, { account = null, accountIndex = -1, bala
           <label>Account type<select data-stock-group-class="${escapeHtml(group.groupId)}" aria-label="Account type for ${escapeHtml(group.groupName)}">${[["stock", "Stock"], ["retirement", "Retirement"], ["cash", "Cash"], ["property", "Property"], ["other", "Other asset"]].map(([value, label]) => `<option value="${value}" ${group.items[0]?.assetClass === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
         </div>
         <p class="muted">Holdings you track by hand, not tied to a bank account, so there is no opening balance or close date. Change the type to move it out of Investments.</p>
-      </div>`) : ""}
-    </div>
+      </div>`)}
+    </div>` : ""}
   </article>`;
 }
 

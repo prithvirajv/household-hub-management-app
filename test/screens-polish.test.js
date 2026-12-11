@@ -489,3 +489,9 @@ test("Budget carry-forward: login opens today's month through switchBudgetMonth,
   assert.ok(app.includes("state.budget.carryChecked[month]") && app.includes("linesMissingPlan(state.budget.categories, state.budgetHistory, month)"), "once per month, lines at $0 that an earlier month planned get their amount back");
   assert.ok(app.includes("renderMissingPlanCard()") && app.includes('id="fillAllMissingPlans"'));
 });
+
+test("Wealth: an investment account's Edit account and remove buttons share the line with its holding chips, and the edit region only exists while editing", () => {
+  assert.ok(app.includes('class="stock-group-foot"'));
+  assert.ok(app.includes('${editing ? `<div class="account-edit-region">'));
+  assert.match(css, /\.stock-group-foot > \.account-edit-actions \{ flex: 0 0 auto; margin-left: auto; \}/);
+});
