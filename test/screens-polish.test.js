@@ -91,7 +91,7 @@ test("Reports' Sankey has phone rules, and the table-to-stack breakpoint is 1080
 test("Transactions side cards: an even grid, housekeeping folded into a full-width bar that remembers it was open, and the learned-rules note is a card", () => {
   assert.ok(app.includes('<details class="card cleanup-card" id="cleanupPanel" data-keep-open ${cleanupPanelOpen ? "open" : ""}>'));
   assert.ok(app.includes('$("#cleanupPanel")?.addEventListener("toggle"'));
-  assert.ok(app.includes('<section class="card learned-rules-pointer">'));
+  assert.ok(!app.includes('learned-rules-pointer'), "the Learning pointer card is gone (the rules live in Profile)");
   assert.match(css, /\.transactions-grid > \.side-stack \{ align-items: stretch; \}/);
   assert.match(css, /\.transactions-grid > \.side-stack > \.cleanup-card \{ grid-column: 1 \/ -1; order: 99; \}/);
   assert.match(css, /\.transactions-grid > \.side-stack > details\.card \{ align-self: start; \}/);
@@ -539,16 +539,17 @@ test("Notes: a note can be a buying list, which keeps its completed items open a
   assert.ok(css.includes(".note-got-it .note-check-row { opacity: 0.6; }"));
 });
 
-test("Transactions side panel is grouped by purpose: Import & sync (Bank stream, Connected accounts, Pending, Check), Organize (Tags, Learning, Subcategories), Housekeeping", () => {
-  const i = app.indexOf('<h4 class="tx-tool-label">Import &amp; sync</h4>');
-  const j = app.indexOf('<h4 class="tx-tool-label">Organize</h4>');
-  const k = app.indexOf('<h4 class="tx-tool-label">Housekeeping</h4>');
-  assert.ok(i > 0 && j > i && k > j);
-  const imp = app.slice(i, j), org = app.slice(j, k), house = app.slice(k, k + 1500);
-  for (const part of ['id="bankStreamCard"', "${connectedAccountsCardHtml()}", "${pendingAtBanksCard()}", "${bankCheckCardHtml()}"]) assert.ok(imp.includes(part), part);
-  for (const part of ["const tagGroups = groupTransactionsByTag", "learned-rules-pointer", 'id="manageSubcategories"']) assert.ok(org.includes(part), part);
-  assert.ok(house.includes('id="cleanupPanel"'));
+test("Transactions side panel is two cards: Bank stream and one Bank connection card; tags are a ledger filter, subcategories are on Budget, clean-up is in Profile", () => {
+  const tx = app.slice(app.indexOf("function renderTransactions()"), app.indexOf("function renderPaychecks()"));
+  const side = tx.slice(tx.indexOf('<div class="side-stack">'));
+  assert.ok(side.includes('id="bankStreamCard"') && side.includes('<section class="card bank-connection-card"'));
+  for (const part of ["${connectedAccountsCardHtml()}", "${pendingAtBanksCard()}", "${bankCheckCardHtml()}"]) assert.ok(side.includes(part), part);
+  for (const gone of ["groupTransactionsByTag", 'id="manageSubcategories"', 'id="cleanupPanel"', "learned-rules-pointer"]) assert.ok(!side.includes(gone), gone + " left the side panel");
+  assert.ok(tx.includes('<div class="ledger-tag-filter">') && tx.includes('id="transactionTagFilter"'), "tags are a ledger filter");
+  assert.ok(app.includes('<details class="bank-stream-more">'), "Re-date sits behind More");
+  assert.ok(app.includes("function cleanupCardHtml()") && app.includes("function manageSubcategoriesCardHtml()"));
 });
+
 
 test("Receipts: when nothing has the exact total (a bill split with friends), the pop-up lets you pick the row yourself", () => {
   assert.ok(app.includes("receiptMatchNearby(summary, state.transactions, 8)"));

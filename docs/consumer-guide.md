@@ -201,8 +201,7 @@ they filter the budget by owner.
 **The page is laid out around the ledger.** Under the title, one slim line shows
 this month's **Spent**, **Money in**, **Transactions** and how many rows are
 **Waiting** in Bank stream (a **N waiting in Bank stream ↓** button next to
-**Ledger** jumps to them). **Manage subcategories** is folded away until you
-need it. **Add a receipt**, **+ New transaction** and **Get receipts by email** sit side by side with the **Account** filter on one line above the list (the email box opens full width below them), and "Receipts waiting for a transaction (N)" is folded into one line you can open (it says how many are ready to attach). The ledger is one full-width table, one line per
+**Ledger** jumps to them). **Manage subcategories** has moved to the Budget page. **Add a receipt**, **+ New transaction** and **Get receipts by email** sit side by side with the **Account** filter on one line above the list (the email box opens full width below them), and "Receipts waiting for a transaction (N)" is folded into one line you can open (it says how many are ready to attach). The ledger is one full-width table, one line per
 transaction (Payee, Tags, Amount, Date, Subcategory, Account and the row
 actions) with its column headings staying in view as you scroll; Tags, Bank
 stream, Pending, Check against the bank and Clean up sit below it. On a narrow
@@ -452,7 +451,7 @@ split with a friend, move to Transfers, receipt, delete and tags.
   the Add transaction form, or their matching ✨ buttons next to an unlinked
   Bank Stream row) to have it pick from your real budget lines or Wealth
   accounts, one payee at a time.
-- **Clean up old transactions:** at the bottom of the Transactions page,
+- **Clean up old transactions:** in Profile (it used to be on the Transactions page),
   choose a date (or **Every date**), whether to remove ledger transactions,
   Bank stream rows or both, and whether to download a CSV backup first. You
   see exactly how many rows go before confirming. Removal is permanent;
@@ -1475,6 +1474,6 @@ access — safe to explore the whole app without setting anything up first.
 
 *Notes: a checklist note can be marked as a buying list (the ⋮ menu → "Make this a buying list"). It shows a 🛒 tag, and what you already got stays open under the open items as "Got it · N", greyed and still tickable, instead of being folded away.*
 
-*Transactions: the tools beside the ledger are grouped by what they are for. **Import & sync** (Bank stream, Connected accounts, Pending at your banks, Check against the bank), **Organize** (Tags, what FamilyLoop has learned, Manage subcategories) and **Housekeeping** (Clean up old transactions).*
+*Transactions: beside the ledger there are two cards. **Bank stream** (import a CSV/PDF; "⋯ More" holds Re-date from a CSV) and **Bank connection** (the linked-bank sync, what is still pending at your banks, and Check against the bank). Tags are a "Tag" filter above the ledger; **Manage subcategories** is on the Budget page; **Clean up old transactions** and the learned rules are in Profile.*
 
 *Receipts: a receipt links itself only to a row with exactly its total. If you split the bill with friends, the ledger keeps just your share, so open the receipt and use "Split with friends, or a different amount? Pick the transaction yourself": it lists nearby rows from the same shop (or smaller ones) and "Link" attaches the receipt to the one you choose. (A bill split entirely with friends leaves no ledger row; use Create a transaction there only if you want your own cost recorded.)*

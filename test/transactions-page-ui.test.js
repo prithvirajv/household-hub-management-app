@@ -36,7 +36,8 @@ test("any removed row asks why, with remembered reasons, and the learned-rules l
   assert.ok(profile.includes("learnedRulesCardHtml()"), "Profile shows the learned rules");
   const transactionsPage = app.slice(app.indexOf("function renderTransactions"), app.indexOf("function renderTransactions") + 60000);
   assert.equal(transactionsPage.includes("category-rules-card"), false, "the long category-rules list is gone from Transactions");
-  assert.ok(transactionsPage.includes("data-open-learned-rules"), "a pointer to it stays");
+  assert.ok(!transactionsPage.includes("data-open-learned-rules"), "the pointer card is gone too");
+  assert.ok(profile.includes("${cleanupCardHtml()}"), "Clean up old transactions sits in Profile");
 });
 
 test("a sync that skips pending rows says which accounts they are on and the newest posted row the bank sent for each", () => {
@@ -179,7 +180,7 @@ test("checkboxes are always small squares, and the Linked accounts rows share on
 });
 
 test("Transactions shows what the banks list as pending, read-only and apart from every total, and the Linked accounts line counts them", () => {
-  assert.ok(app.includes("${pendingAtBanksCard()}") && app.includes('<h4 class="tx-tool-label">Import &amp; sync</h4>'), "the card sits in the Import & sync group");
+  assert.ok(app.includes("${pendingAtBanksCard()}") && app.includes('<section class="card bank-connection-card"'), "the card sits in the Bank connection card");
   assert.match(app, /<details class="card pending-banks" id="pendingBanksDetails" \$\{pendingBanksOpen \? "open" : ""\}>/);
   assert.match(app, /\$\("#pendingBanksDetails"\)\?\.addEventListener\("toggle", \(event\) => \{ pendingBanksOpen = event\.currentTarget\.open; \}\)/, "its open state survives a re-render");
   assert.match(app, /not in your ledger, budget or balances; each one comes in by itself once the bank posts it/);

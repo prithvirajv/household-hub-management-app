@@ -10952,3 +10952,17 @@ html[data-theme="dark"] .tx-tool-label { color: var(--text); }
 
 .receipt-link-pick { margin-top: 0.7rem; }
 .receipt-link-pick > summary { cursor: pointer; font-weight: 800; font-size: 0.85rem; }
+
+/* Transactions side panel: Bank stream, and one "Bank connection" card that holds the sync, pending and check rows. */
+.bank-connection-card { display: grid; gap: 0; padding-bottom: 0.4rem; }
+.bank-connection-card > h3 { margin: 0 0 0.5rem; }
+.bank-connection-card > .card, .bank-connection-card > details.card { margin: 0; padding: 0.7rem 0 0.2rem; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; background: transparent; }
+.bank-connection-card > h3 + * { border-top: 0 !important; padding-top: 0 !important; }
+.bank-connection-card > .card > .card-label:first-child, .bank-connection-card > .card > h3:first-child { display: none; }
+.ledger-tag-filter { display: grid; gap: 0.5rem; margin: 0.4rem 0; }
+.ledger-tag-filter label { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 800; }
+.ledger-tag-filter select { min-width: 12rem; }
+.bank-stream-more { position: relative; }
+.bank-stream-more > summary { list-style: none; cursor: pointer; }
+.bank-stream-more > summary::-webkit-details-marker { display: none; }
+.bank-stream-more-panel { position: absolute; right: 0; top: calc(100% + 0.3rem); z-index: 5; min-width: 12rem; padding: 0.5rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 8px 24px rgba(0,0,0,0.12); }

@@ -3356,6 +3356,25 @@ function budgetEnvelopeFlowHtml() {
     </section>`;
 }
 
+// Add or delete a subcategory (a budget line); it lives on the Budget page, beside the categories.
+function manageSubcategoriesCardHtml() {
+  const firstCategory = state.budget.categories[0];
+  return `<details class="card manage-subcategories" id="manageSubcategories" data-keep-open ${manageSubcategoriesOpen ? "open" : ""}>
+  <summary><b>Manage subcategories</b> <span class="muted">add or delete budget lines</span></summary>
+  <div class="transaction-subcategory-adder">
+    <label>Category<select id="transactionParentCategory">${state.budget.categories.map((category, index) => ({ category, index })).sort((a, b) => a.category.name.localeCompare(b.category.name)).map(({ category, index }) => `<option value="${index}">${category.name}</option>`).join("")}</select></label>
+    <label class="custom-combobox">Subcategory
+      <input id="transactionSubcategoryName" autocomplete="off" placeholder="Type to search or add">
+      <div id="transactionSubcategoryMenu" class="combo-menu" hidden>
+        ${(firstCategory?.lines || []).map((line) => `<button type="button" data-subcategory-option="${line.name}">${line.name}</button>`).join("")}
+      </div>
+    </label>
+    <button id="addTransactionSubcategoryButton" class="ghost" type="button">Add subcategory</button>
+    <button id="deleteTransactionSubcategoryButton" class="danger-button" type="button">Delete selected</button>
+  </div>
+</details>`;
+}
+
 function renderBudget() {
   ensurePaycheckRecurrenceData();
   ensureAccountsData();
@@ -3488,6 +3507,7 @@ function renderBudget() {
             }).join("")}
           </div>
         </section>
+        ${manageSubcategoriesCardHtml()}
       </div>
       <div class="side-stack">
         <section class="card">
@@ -4521,7 +4541,6 @@ function renderTransactions() {
   // bug was fixed and drafts were re-imported clean: nothing had actually
   // been assigned, the dropdown was just showing its own fallback.
   const lineOptions = (selectedLineId) => (selectedLineId ? "" : `<option value="" disabled selected>Choose a subcategory…</option>`) + allLines().map((line) => `<option value="${line.id}" ${line.id === selectedLineId ? "selected" : ""}>${line.category} - ${line.name}</option>`).join("");
-  const firstCategory = state.budget.categories[0];
   return `
     <section class="work-grid transactions-grid">
       <div class="main-stack">
@@ -4597,6 +4616,25 @@ function renderTransactions() {
             </select></label>
             ${ledgerAccountFilter ? `<label class="ai-import-toggle"><input type="checkbox" id="ledgerAllMonths" ${ledgerAllMonths ? "checked" : ""}> <span>All months</span></label>` : ""}
           </div>` : ""}
+          ${(() => {
+            const tagGroups = groupTransactionsByTag(state.transactions);
+            if (!tagGroups.length) return "";
+            const selectedGroup = tagGroups.find((group) => group.key === selectedTransactionTag) || null;
+            return `<div class="ledger-tag-filter">
+              <label>Tag<select id="transactionTagFilter" aria-label="Group transactions by tag">
+                <option value="">All tags</option>
+                ${tagGroups.map((group) => `<option value="${escapeHtml(group.key)}" ${group.key === selectedTransactionTag ? "selected" : ""}>${escapeHtml(group.label)} (${money.format(group.total)})</option>`).join("")}
+              </select></label>
+              ${selectedGroup ? `<div class="tag-summary-total"><span>${escapeHtml(selectedGroup.label)} total</span><b>${money.format(selectedGroup.total)}</b></div>
+              <div class="tag-transaction-list">${[...selectedGroup.transactions].sort((a, b) => (b.date || "").localeCompare(a.date || "")).map((transaction) => `
+                <div class="tag-transaction-row">
+                  <span>${escapeHtml(transaction.payee)}</span>
+                  <small>${formatShortDate(transaction.date)}</small>
+                  <b>${money.format(transaction.amount)}</b>
+                </div>
+              `).join("")}</div>` : ""}
+            </div>`;
+          })()}
           ${ledgerAcceptFeedback ? `<p class="muted" role="status">${escapeHtml(ledgerAcceptFeedback)}</p>` : ""}
           ${(() => {
             const monthTransactions = state.transactions
@@ -4656,14 +4694,14 @@ function renderTransactions() {
         </section>
       </div>
       <div class="side-stack">
-        <div class="tx-tool-group" aria-label="Import and sync">
-          <h4 class="tx-tool-label">Import &amp; sync</h4>
         <section class="card ${allImported.length || bankImportFeedback ? "" : "bank-stream-idle"}" id="bankStreamCard">
           <div class="section-head">
             <div><h3>Bank stream</h3></div>
             <div class="button-row">
               <label class="documents-upload-button">+ Import CSV/PDF<input type="file" id="bankStreamCsvInput" accept=".csv,text/csv,.pdf,application/pdf"></label>
+              <details class="bank-stream-more"><summary class="documents-upload-button secondary-upload" aria-label="More import tools">⋯ More</summary><div class="bank-stream-more-panel">
               <label class="documents-upload-button secondary-upload" title="For rows you imported earlier from a card file that has both a Transaction Date and a Post Date: move them to the post date, as a linked bank dates them.">Re-date from a CSV<input type="file" id="postDateFixInput" accept=".csv,text/csv"></label>
+              </div></details>
             </div>
           </div>
           <label class="ai-import-toggle" title="Use AI to categorize and tag imports and add them to the ledger; anything it is unsure about stays in Bank stream for review"><input type="checkbox" id="aiImportToggle" ${aiImportEnabled() ? "checked" : ""}> <span>Let AI categorize and file imports <small class="muted">(unsure ones wait here for review)</small></span></label>
@@ -4743,63 +4781,12 @@ function renderTransactions() {
           `).join("") || `<div class="empty-inline">No bank stream items waiting</div>`}
           ${importedTotal > imported.length ? `<div class="ledger-show-more"><span class="muted">Showing ${imported.length} of ${importedTotal}</span><button type="button" class="ghost" id="bankStreamShowMore">Show ${Math.min(BANK_STREAM_PAGE_SIZE, importedTotal - imported.length)} more</button></div>` : ""}
         </section>
-        ${connectedAccountsCardHtml()}
-        ${pendingAtBanksCard()}
-        ${bankCheckCardHtml()}
-        </div>
-        <div class="tx-tool-group" aria-label="Organize">
-          <h4 class="tx-tool-label">Organize</h4>
-        ${(() => {
-          const tagGroups = groupTransactionsByTag(state.transactions);
-          const selectedGroup = tagGroups.find((group) => group.key === selectedTransactionTag) || null;
-          return `<section class="card">
-            <h3>Tags</h3>
-            ${tagGroups.length ? `<label>Group by tag<select id="transactionTagFilter">
-              <option value="">All tags</option>
-              ${tagGroups.map((group) => `<option value="${escapeHtml(group.key)}" ${group.key === selectedTransactionTag ? "selected" : ""}>${escapeHtml(group.label)} (${money.format(group.total)})</option>`).join("")}
-            </select></label>` : `<div class="empty-inline">No tagged transactions yet — add a tag like "Florida trip" to a transaction to group it here.</div>`}
-            ${selectedGroup ? `
-              <div class="tag-summary-total"><span>${escapeHtml(selectedGroup.label)} total</span><b>${money.format(selectedGroup.total)}</b></div>
-              <div class="tag-transaction-list">${[...selectedGroup.transactions].sort((a, b) => (b.date || "").localeCompare(a.date || "")).map((transaction) => `
-                <div class="tag-transaction-row">
-                  <span>${escapeHtml(transaction.payee)}</span>
-                  <small>${formatShortDate(transaction.date)}</small>
-                  <b>${money.format(transaction.amount)}</b>
-                </div>
-              `).join("")}</div>
-            ` : ""}
-          </section>`;
-        })()}
-        ${categorizationRuleEntries().length || (state.removalRules || []).length ? `<section class="card learned-rules-pointer"><span class="card-label">Learning</span><p class="muted">FamilyLoop has learned ${categorizationRuleEntries().length} category rule${categorizationRuleEntries().length === 1 ? "" : "s"}${(state.removalRules || []).length ? ` and ${(state.removalRules || []).length} rule${(state.removalRules || []).length === 1 ? "" : "s"} from rows you removed` : ""}. </p><button type="button" class="ghost" data-open-learned-rules>Manage in Profile</button></section>` : ""}
-        <details class="card manage-subcategories" id="manageSubcategories" data-keep-open ${manageSubcategoriesOpen ? "open" : ""}>
-          <summary><b>Manage subcategories</b> <span class="muted">add or delete budget lines</span></summary>
-          <div class="transaction-subcategory-adder">
-            <label>Category<select id="transactionParentCategory">${state.budget.categories.map((category, index) => ({ category, index })).sort((a, b) => a.category.name.localeCompare(b.category.name)).map(({ category, index }) => `<option value="${index}">${category.name}</option>`).join("")}</select></label>
-            <label class="custom-combobox">Subcategory
-              <input id="transactionSubcategoryName" autocomplete="off" placeholder="Type to search or add">
-              <div id="transactionSubcategoryMenu" class="combo-menu" hidden>
-                ${(firstCategory?.lines || []).map((line) => `<button type="button" data-subcategory-option="${line.name}">${line.name}</button>`).join("")}
-              </div>
-            </label>
-            <button id="addTransactionSubcategoryButton" class="ghost" type="button">Add subcategory</button>
-            <button id="deleteTransactionSubcategoryButton" class="danger-button" type="button">Delete selected</button>
-          </div>
-        </details>
-        </div>
-        <div class="tx-tool-group" aria-label="Housekeeping">
-          <h4 class="tx-tool-label">Housekeeping</h4>
-        <details class="card cleanup-card" id="cleanupPanel" data-keep-open ${cleanupPanelOpen ? "open" : ""}>
-          <summary><b>Clean up old transactions</b><span class="muted">remove old rows for good</span></summary>
-          <p class="muted">Permanently remove ledger transactions and/or waiting Bank stream rows from before a date. A CSV backup of exactly what is removed can download first. Linked accounts re-match their bank balance afterwards.</p>
-          <label>Remove everything dated before<input type="date" id="cleanupBefore" value="${escapeHtml(cleanupOptions.before)}" ${cleanupOptions.all ? "disabled" : ""}></label>
-          <label class="ai-import-toggle"><input type="checkbox" id="cleanupAll" ${cleanupOptions.all ? "checked" : ""}> <span>Every date (remove them all)</span></label>
-          <label class="ai-import-toggle"><input type="checkbox" id="cleanupLedger" ${cleanupOptions.ledger ? "checked" : ""}> <span>Ledger transactions</span></label>
-          <label class="ai-import-toggle"><input type="checkbox" id="cleanupStream" ${cleanupOptions.stream ? "checked" : ""}> <span>Bank stream rows</span></label>
-          <label class="ai-import-toggle"><input type="checkbox" id="cleanupBackup" ${cleanupOptions.backup ? "checked" : ""}> <span>Download a CSV backup first</span></label>
-          <p class="muted" id="cleanupPreview" role="status"></p>
-          <button type="button" class="danger-button" id="cleanupButton">Review and remove…</button>
-        </details>
-        </div>
+        <section class="card bank-connection-card" aria-label="Bank connection">
+          <h3>Bank connection</h3>
+          ${connectedAccountsCardHtml()}
+          ${pendingAtBanksCard()}
+          ${bankCheckCardHtml()}
+        </section>
       </div>
       ${receiptDialogHtml()}
     </section>`;
@@ -10554,6 +10541,21 @@ function learnedRulesCardHtml() {
   </div>`;
 }
 
+// Permanently remove old ledger and Bank stream rows; it lives in Profile with the other data tools.
+function cleanupCardHtml() {
+  return `<details class="card cleanup-card" id="cleanupPanel" data-keep-open ${cleanupPanelOpen ? "open" : ""}>
+  <summary><b>Clean up old transactions</b><span class="muted">remove old rows for good</span></summary>
+  <p class="muted">Permanently remove ledger transactions and/or waiting Bank stream rows from before a date. A CSV backup of exactly what is removed can download first. Linked accounts re-match their bank balance afterwards.</p>
+  <label>Remove everything dated before<input type="date" id="cleanupBefore" value="${escapeHtml(cleanupOptions.before)}" ${cleanupOptions.all ? "disabled" : ""}></label>
+  <label class="ai-import-toggle"><input type="checkbox" id="cleanupAll" ${cleanupOptions.all ? "checked" : ""}> <span>Every date (remove them all)</span></label>
+  <label class="ai-import-toggle"><input type="checkbox" id="cleanupLedger" ${cleanupOptions.ledger ? "checked" : ""}> <span>Ledger transactions</span></label>
+  <label class="ai-import-toggle"><input type="checkbox" id="cleanupStream" ${cleanupOptions.stream ? "checked" : ""}> <span>Bank stream rows</span></label>
+  <label class="ai-import-toggle"><input type="checkbox" id="cleanupBackup" ${cleanupOptions.backup ? "checked" : ""}> <span>Download a CSV backup first</span></label>
+  <p class="muted" id="cleanupPreview" role="status"></p>
+  <button type="button" class="danger-button" id="cleanupButton">Review and remove…</button>
+</details>`;
+}
+
 function renderProfile() {
   const isDemo = sessionUser?.email === "demo@familyloop.net";
   return `<section class="profile-layout">
@@ -10586,6 +10588,7 @@ function renderProfile() {
       </form>
     </div>`}
     ${learnedRulesCardHtml()}
+    ${cleanupCardHtml()}
   </section>`;
 }
 
