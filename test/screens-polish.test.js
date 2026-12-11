@@ -504,7 +504,7 @@ test("Budget and Calendar upgrades: fixed bills are planned from what was paid, 
 
 test("Navigation: related pages share one sidebar link with tabs on the page, no grouped page is listed twice, and the name at the top opens Profile", () => {
   assert.ok(app.includes("const VIEW_GROUPS = {") && app.includes("function viewTabsHtml()"));
-  for (const group of ['budget: { label: "Budget"', 'transactions: { label: "Activity"', 'wealth: { label: "Wealth"', 'notes: { label: "Notes"', 'meals: { label: "Meals"', 'plan: { label: "Plan"', 'profile: { label: "Profile"', '["budget", "Plan"], ["bills", "Bills"], ["paychecks", "Income"], ["ious", "Shared expenses"]', '["transactions", "Transactions"], ["reports", "Reports"]', '["notes", "Notes"], ["documents", "Documents"]', '["plan", "Plan"], ["journal", "Journal"]', '["profile", "Profile"], ["sharing", "Sharing"], ["help", "Help"]']) assert.ok(app.includes(group), group);
+  for (const group of ['budget: { label: "Budget"', 'transactions: { label: "Activity"', 'wealth: { label: "Wealth"', 'notes: { label: "Notes"', 'meals: { label: "Meals"', 'plan: { label: "Plan"', 'profile: { label: "Profile"', '["budget", "Plan"], ["bills", "Bills"], ["paychecks", "Income"]]', '["transactions", "Transactions"], ["reports", "Reports"], ["ious", "Shared expenses"]', '["notes", "Notes"], ["documents", "Documents"]', '["plan", "Plan"], ["journal", "Journal"]', '["profile", "Profile"], ["sharing", "Sharing"], ["help", "Help"]']) assert.ok(app.includes(group), group);
   assert.match(app, /\["Money", \["budget", "transactions", "wealth"\]\]/);
   assert.match(app, /\["Household", \["calendar", "notes", "meals"\]\]/);
   assert.ok(app.includes("group.tabs.map(([key]) => key))]);"), "a grouped page is not repeated under More");

@@ -34,8 +34,8 @@ const views = [
 // Related pages share one sidebar link and show a row of tabs at the top of the page. Every page keeps its own view key (so #bills, links and
 // bookmarks still open it); the sidebar link is the group's first page. Keyed by that first page.
 const VIEW_GROUPS = {
-  budget: { label: "Budget", icon: "📊", tabs: [["budget", "Plan"], ["bills", "Bills"], ["paychecks", "Income"], ["ious", "Shared expenses"]] },
-  transactions: { label: "Activity", icon: "💳", tabs: [["transactions", "Transactions"], ["reports", "Reports"]] },
+  budget: { label: "Budget", icon: "📊", tabs: [["budget", "Plan"], ["bills", "Bills"], ["paychecks", "Income"]] },
+  transactions: { label: "Activity", icon: "💳", tabs: [["transactions", "Transactions"], ["reports", "Reports"], ["ious", "Shared expenses"]] },
   wealth: { label: "Wealth", icon: "🏦", tabs: [["wealth", "Net worth"], ["investments", "Investments"], ["prices", "Prices"], ["partners", "Partners"], ["goals", "Goals"]] },
   notes: { label: "Notes", icon: "📝", tabs: [["notes", "Notes"], ["documents", "Documents"]] },
   meals: { label: "Meals", icon: "🍲", tabs: [["meals", "Week plan"], ["recipes", "Recipes"]] },

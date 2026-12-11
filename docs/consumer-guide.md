@@ -107,8 +107,8 @@ Related pages share one link in the sidebar, with tabs across the top of the pag
 
 | Sidebar link | Tabs |
 |---|---|
-| **Budget** | Plan · Bills · Income · Shared expenses |
-| **Activity** | Transactions · Reports |
+| **Budget** | Plan · Bills · Income |
+| **Activity** | Transactions · Reports · Shared expenses |
 | **Wealth** | Net worth · Investments · Prices · Partners · Goals |
 | **Notes** | Notes · Documents |
 | **Meals** | Week plan · Recipes |
