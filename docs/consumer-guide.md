@@ -668,6 +668,8 @@ The page is two tabs. **List** (the default) is what you do today: type a task, 
 
 ## Decisions
 
+*Decisions no longer has a link in the sidebar, and its entries are left out of search and Home's activity. Nothing was deleted: your saved decisions are kept, and the page still opens at `#decisions`.*
+
 1. Select **Add decision** and type the question you're weighing (e.g.
    "Should we move to a bigger apartment?"). It opens up automatically so
    you can start adding notes, pros, and cons right away.

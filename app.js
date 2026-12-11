@@ -9,7 +9,6 @@ const views = [
   ["journal", "Journal", "📔"],
   ["plan", "Plan", "📋"],
   ["documents", "Documents", "📁"],
-  ["decisions", "Decisions", "⚖️"],
   ["ious", "Shared Expenses", "💸"],
   ["partners", "Partners", "🏘️"],
   ["meals", "Meals", "🍲"],
@@ -46,7 +45,7 @@ const viewGroupOf = (key) => Object.keys(VIEW_GROUPS).find((group) => VIEW_GROUP
 const NAV_SECTIONS = [
   ["Overview", ["home"]],
   ["Money", ["budget", "transactions", "wealth", "reports"]],
-  ["Household", ["calendar", "notes", "meals", "documents", "decisions", "ious"]],
+  ["Household", ["calendar", "notes", "meals", "documents", "ious"]],
   ["Personal", ["journal", "plan", "goals", "calculators"]],
   ["Settings", ["profile", "help", "admin"]]
 ];
@@ -157,6 +156,7 @@ const REPORTS_THEMES = {
   sunset: { accent: "#d2601a", negative: "#b0304f", palette: ["#d2601a", "#b0304f", "#d99a24", "#8a3f9c", "#3d8f8a"] },
   ocean: { accent: "#0d6e91", negative: "#b0413e", palette: ["#0d6e91", "#4d5fd1", "#0f9e8e", "#b0413e", "#7a5cc7"] }
 };
+// The Decisions page is no longer in the sidebar, the search or Home's activity (its data and page are kept, #decisions still opens it).
 // Which decision card has its pros/cons/notes/attachments expanded - one at
 // a time (accordion), same convention as Reports' expandedRingCategory.
 let expandedDecisionId = null;
@@ -2504,16 +2504,10 @@ function homeRecentActivity(limit = 8) {
   const notesActivity = state.notes.entries
     .filter((note) => !note.trashed && note.createdAt)
     .map((note) => ({ at: note.createdAt, title: note.title || "Untitled note", detail: "Note added", icon: "📝" }));
-  const decisionsActivity = (state.decisions || []).flatMap((decision) => {
-    const rows = [];
-    if (decision.createdAt) rows.push({ at: decision.createdAt, title: decision.title || "Untitled decision", detail: "Decision raised", icon: "⚖️" });
-    if (decision.decidedAt) rows.push({ at: decision.decidedAt, title: decision.title || "Untitled decision", detail: "Decision made", icon: "⚖️" });
-    return rows;
-  });
   const iouActivity = (state.ious || [])
     .filter((iou) => iou.settled && iou.settledDate)
     .map((iou) => ({ at: iou.settledDate, title: `Settled with ${iou.person}`, detail: money.format(iou.amount || 0), icon: "💸" }));
-  return [...notesActivity, ...decisionsActivity, ...iouActivity]
+  return [...notesActivity, ...iouActivity]
     .sort((a, b) => String(b.at).localeCompare(String(a.at)))
     .slice(0, limit);
 }
@@ -2545,12 +2539,6 @@ function globalSearchResults(query) {
   (documentsData?.documents || []).forEach((document) => {
     if (String(document.name || "").toLowerCase().includes(normalized)) {
       results.push({ type: "Document", icon: "📁", title: document.name, detail: "Document", view: "documents" });
-    }
-  });
-
-  (state.decisions || []).forEach((decision) => {
-    if (String(decision.title || "").toLowerCase().includes(normalized)) {
-      results.push({ type: "Decision", icon: "⚖️", title: decision.title, detail: decision.decidedAt ? "Decided" : "Open", view: "decisions" });
     }
   });
 

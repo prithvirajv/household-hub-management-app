@@ -512,3 +512,10 @@ test("Navigation: related pages share one sidebar link with tabs on the page (Bu
   assert.ok(app.includes("const activeKey = viewGroupOf(currentView) || currentView;"), "the phone bottom bar lights the group");
   assert.ok(app.includes("[data-view-tab]") && css.includes(".view-tabs {"));
 });
+
+test("Decisions is out of the sidebar, search and Home's activity, but its page and data are kept", () => {
+  assert.ok(!app.includes('["decisions", "Decisions"'), "no sidebar entry");
+  assert.ok(!app.includes('"documents", "decisions"'));
+  assert.ok(!app.includes("decisionsActivity") && !app.includes('type: "Decision"'));
+  assert.ok(app.includes("decisions: renderDecisions,") && app.includes("function ensureDecisionsData()"), "the page and its data stay");
+});
