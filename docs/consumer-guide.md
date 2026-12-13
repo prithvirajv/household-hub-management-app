@@ -108,8 +108,8 @@ Related pages share one link in the sidebar, with tabs across the top of the pag
 | Sidebar link | Tabs |
 |---|---|
 | **Budget** | Plan · Bills · Income |
-| **Activity** | Transactions · Reports · Shared expenses |
-| **Wealth** | Net worth · Investments · Prices · Partners · Goals |
+| **Activity** | Transactions · Reports · Shared expenses · Prices |
+| **Wealth** | Net worth · Investments · Partners · Goals |
 | **Notes** | Notes · Documents |
 | **Meals** | Week plan · Recipes |
 | **Plan** | Plan · Journal |
@@ -1176,7 +1176,7 @@ working and you point Gmail at the new one.
 
 ## Item prices
 
-**Prices** (in the sidebar under Investments) turns the items on your receipts into
+**Prices** (a tab under Activity) turns the items on your receipts into
 a price check: what each thing costs you, what you usually pay, whether the latest
 price is dear or cheap, and which shop is cheapest. It only has something to show
 once you have attached receipts and let the AI read their items (the 🧾 button on

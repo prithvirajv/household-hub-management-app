@@ -597,3 +597,8 @@ test("Help is a ? button in the top bar (not a Profile tab); the rarely used Par
 test("Help has no sidebar link (the ? button is its entry); it is not a leftover under More", () => {
   assert.ok(app.includes('const HEADER_BUTTON_VIEWS = ["help"];') && app.includes("!HEADER_BUTTON_VIEWS.includes(key));"));
 });
+
+test("Prices is a tab under Activity (with Transactions, Reports and Shared expenses), no longer under Wealth", () => {
+  assert.ok(app.includes('["ious", "Shared expenses"], ["prices", "Prices"]] }'));
+  assert.ok(!app.includes('["investments", "Investments"], ["prices", "Prices"]'));
+});

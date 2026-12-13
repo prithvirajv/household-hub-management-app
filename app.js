@@ -35,8 +35,8 @@ const views = [
 // bookmarks still open it); the sidebar link is the group's first page. Keyed by that first page.
 const VIEW_GROUPS = {
   budget: { label: "Budget", icon: "📊", tabs: [["budget", "Plan"], ["bills", "Bills"], ["paychecks", "Income"]] },
-  transactions: { label: "Activity", icon: "💳", tabs: [["transactions", "Transactions"], ["reports", "Reports"], ["ious", "Shared expenses"]] },
-  wealth: { label: "Wealth", icon: "🏦", tabs: [["wealth", "Net worth"], ["investments", "Investments"], ["prices", "Prices"], ["partners", "Partners"], ["goals", "Goals"]] },
+  transactions: { label: "Activity", icon: "💳", tabs: [["transactions", "Transactions"], ["reports", "Reports"], ["ious", "Shared expenses"], ["prices", "Prices"]] },
+  wealth: { label: "Wealth", icon: "🏦", tabs: [["wealth", "Net worth"], ["investments", "Investments"], ["partners", "Partners"], ["goals", "Goals"]] },
   notes: { label: "Notes", icon: "📝", tabs: [["notes", "Notes"], ["documents", "Documents"]] },
   meals: { label: "Meals", icon: "🍲", tabs: [["meals", "Week plan"], ["recipes", "Recipes"]] },
   plan: { label: "Plan", icon: "📋", tabs: [["plan", "Plan"], ["journal", "Journal"]] },
