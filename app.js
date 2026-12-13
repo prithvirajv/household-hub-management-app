@@ -8813,13 +8813,14 @@ function mealSlotHtml(day, meal) {
 function mealSlotPickerHtml(day, meal, planned) {
   const slotKey = `${day}:${meal}`;
   const customValue = planned && !planned.recipeId ? planned.meal : "";
+  const pickedRecipe = recipeById(mealsPickerSelectedRecipeId);
   return `<div class="meal-slot meal-slot-picker">
     <div class="meal-slot-head"><small>${meal}</small><button class="meal-remove-button" data-cancel-meal-slot type="button" aria-label="Cancel">×</button></div>
-    ${state.meals.recipes.length > 8 ? `<input type="search" class="meal-picker-search" placeholder="Search your ${state.meals.recipes.length} recipes" aria-label="Search recipes" data-meal-picker-search>` : ""}
+    <input type="text" class="meal-picker-custom" placeholder="${state.meals.recipes.length ? `Search your ${state.meals.recipes.length} recipes, or type any meal` : "Type a meal"}" aria-label="Search recipes or type any meal" autocomplete="off" value="${escapeHtml(pickedRecipe ? pickedRecipe.name : customValue)}" data-meal-picker-name>
     <div class="meal-picker-chips ${state.meals.recipes.length > 8 ? "meal-picker-chips-many" : ""}">${state.meals.recipes.length
       ? state.meals.recipes.map((recipe) => `<button type="button" class="meal-picker-chip ${recipe.id === mealsPickerSelectedRecipeId ? "selected" : ""}" data-meal-picker-recipe="${recipe.id}">${escapeHtml(recipe.name)}<small>${Number(recipe.calories || 0)} kcal</small></button>`).join("")
-      : `<small class="muted">No saved recipes yet — type a meal name below.</small>`}</div>
-    <input type="text" class="meal-picker-custom" placeholder="Or type any meal" value="${escapeHtml(customValue)}" data-meal-picker-name>
+      : `<small class="muted">No saved recipes yet — type a meal name above.</small>`}</div>
+    <small class="meal-picker-hint muted" data-meal-picker-hint hidden></small>
     <label class="meal-servings-field">Servings<input type="number" min="1" max="99" step="1" value="${planned?.servings || 3}" data-meal-picker-servings></label>
     <div class="meal-picker-actions">
       ${planned ? `<button type="button" class="ghost danger-button" data-clear-meal-slot="${slotKey}">Clear</button>` : ""}
@@ -16176,32 +16177,43 @@ function bindViewEvents() {
     });
   });
 
+  // One box does both jobs: typing narrows the recipe chips, and whatever is typed is planned as its own meal when no
+  // recipe is picked. Picking a chip puts its name in the box; typing again drops that pick. None of this redraws (that would lose the cursor).
   document.querySelectorAll("[data-meal-picker-recipe]").forEach((chip) => {
     chip.addEventListener("click", () => {
       mealsPickerSelectedRecipeId = chip.dataset.mealPickerRecipe;
-      render();
+      const picker = chip.closest(".meal-slot-picker");
+      picker?.querySelectorAll(".meal-picker-chip.selected").forEach((other) => other.classList.remove("selected"));
+      chip.classList.add("selected");
+      const box = picker?.querySelector("[data-meal-picker-name]");
+      if (box) box.value = recipeById(mealsPickerSelectedRecipeId)?.name || "";
+      const hint = picker?.querySelector("[data-meal-picker-hint]");
+      if (hint) hint.hidden = true;
     });
   });
-
-  // Typing here must not re-render (it would blow away focus/cursor mid-
-  // keystroke) - it just clears a stale chip selection locally so Plan
-  // resolves to whatever's actually typed instead of an old chip pick.
   document.querySelectorAll("[data-meal-picker-name]").forEach((input) => {
     input.addEventListener("input", () => {
-      if (!mealsPickerSelectedRecipeId) return;
-      mealsPickerSelectedRecipeId = "";
-      document.querySelectorAll(".meal-picker-chip.selected").forEach((chip) => chip.classList.remove("selected"));
-    });
-  });
-
-  // A long recipe list is searched in place (it only hides chips, so it does not re-render and lose the cursor).
-  document.querySelectorAll("[data-meal-picker-search]").forEach((input) => {
-    input.addEventListener("input", () => {
+      const picker = input.closest(".meal-slot-picker");
+      if (mealsPickerSelectedRecipeId) {
+        mealsPickerSelectedRecipeId = "";
+        picker?.querySelectorAll(".meal-picker-chip.selected").forEach((chip) => chip.classList.remove("selected"));
+      }
       const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
-      input.closest(".meal-slot-picker")?.querySelectorAll(".meal-picker-chip").forEach((chip) => {
+      let shown = 0;
+      picker?.querySelectorAll(".meal-picker-chip").forEach((chip) => {
         const text = chip.textContent.toLowerCase();
         chip.hidden = !words.every((word) => text.includes(word));
+        if (!chip.hidden) shown += 1;
       });
+      const hint = picker?.querySelector("[data-meal-picker-hint]");
+      if (hint) {
+        const typed = input.value.trim();
+        hint.hidden = !(typed && !shown);
+        if (!hint.hidden) hint.textContent = `No recipe matches. Plan adds "${typed}" as a meal.`;
+      }
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); input.closest(".meal-slot-picker")?.querySelector("[data-plan-meal-slot]")?.click(); }
     });
   });
 

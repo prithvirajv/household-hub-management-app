@@ -6049,7 +6049,7 @@ html[data-theme="dark"] .note-color-coral { background: color-mix(in srgb, #fff0
 
 .meal-picker-custom {
   width: 100%;
-  min-height: 32px;
+  min-height: 38px;
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 0 0.5rem;
@@ -11034,3 +11034,5 @@ html[data-theme="dark"] .tx-tool-label { color: var(--text); }
 .partners-subfold > summary { cursor: pointer; min-height: 36px; padding: 0.4rem 0; font-size: 0.95rem; }
 #helpButton { font-weight: 800; font-size: 1rem; }
 .friend-own-email-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; margin: 0.4rem 0; padding: 0.55rem 0.75rem; border-radius: 10px; background: color-mix(in srgb, var(--gold) 16%, transparent); font-size: 0.9rem; font-weight: 700; }
+
+.meal-picker-hint { display: block; margin-top: 0.2rem; font-size: 0.78rem; }

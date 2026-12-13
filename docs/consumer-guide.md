@@ -1497,3 +1497,5 @@ access — safe to explore the whole app without setting anything up first.
 *Receipts on a split bill: if the receipt's total is a whole-number multiple of the transaction (for example $282.19 on a $94.06 row), the note now says "Split 3 ways: this transaction is your share of the bill" instead of warning that the totals differ. Any other bigger receipt gets a note that this is expected when you split the bill with friends.*
 
 *Shared expenses → Friends: if friends have your own email address saved (a browser autofilled it), a yellow note above the tiles says how many and has one **Clear** button that empties those emails, so you do not need to clear them one by one. Friends with other people's emails are never touched.*
+
+*Meals: each meal slot now has one box. Type to narrow your recipes, tap one to fill the box, or type any meal that is not a recipe and press Enter (or **Plan**). If no recipe matches, a small note says what will be planned.*

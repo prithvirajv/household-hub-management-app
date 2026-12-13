@@ -607,3 +607,10 @@ test("Friends: a notice offers one button to clear your own email from friends i
   assert.ok(app.includes('id="clearOwnEmailFriends"') && app.includes("your own email saved (a browser autofilled it)"));
   assert.ok(app.includes('friend.email = ""; friend.invitedAt = "";'));
 });
+
+test("Meal planner: one box both searches recipes and takes any typed meal (Enter plans it); picking a chip fills the box", () => {
+  assert.ok(app.includes('aria-label="Search recipes or type any meal"') && app.includes("Search your ${state.meals.recipes.length} recipes, or type any meal"));
+  assert.ok(!app.includes('class="meal-picker-search"') && !app.includes("Or type any meal"));
+  assert.ok(app.includes("data-meal-picker-hint") && app.includes('Plan adds "${typed}" as a meal.'));
+  assert.ok(app.includes('input.closest(".meal-slot-picker")?.querySelector("[data-plan-meal-slot]")?.click()'));
+});

@@ -75,7 +75,8 @@ test("recipe chips in the meal planner have a readable text colour, and a long l
   const chip = css.match(/\.meal-picker-chip \{[^}]*\}/)[0];
   assert.match(chip, /background: var\(--panel\);/);
   assert.match(chip, /color: var\(--text\);/, "a button's white text on this light chip made the recipe name invisible");
-  assert.ok(app.includes("data-meal-picker-search") && app.includes("meal-picker-chips-many") && app.includes("chip.hidden = !words.every("));
+  assert.ok(app.includes("data-meal-picker-name") && app.includes("meal-picker-chips-many") && app.includes("chip.hidden = !words.every("));
+  assert.ok(!app.includes("data-meal-picker-search") && !app.includes("Or type any meal"), "one box for searching recipes and typing a meal");
   assert.match(css, /\.meal-picker-chips-many \{ max-height: 14rem; overflow-y: auto;/);
   assert.match(css, /body::before \{ content: ""; position: fixed; top: 0; left: 0; right: 0; height: env\(safe-area-inset-top, 0px\);/, "a solid strip under the phone's status bar");
 });
