@@ -11033,3 +11033,4 @@ html[data-theme="dark"] .tx-tool-label { color: var(--text); }
 .partners-subfold { margin: 0.6rem 0; }
 .partners-subfold > summary { cursor: pointer; min-height: 36px; padding: 0.4rem 0; font-size: 0.95rem; }
 #helpButton { font-weight: 800; font-size: 1rem; }
+.friend-own-email-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; margin: 0.4rem 0; padding: 0.55rem 0.75rem; border-radius: 10px; background: color-mix(in srgb, var(--gold) 16%, transparent); font-size: 0.9rem; font-weight: 700; }

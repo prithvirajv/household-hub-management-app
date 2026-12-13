@@ -8729,6 +8729,10 @@ function renderIOUs() {
           <button type="submit" class="form-row-full">Add friend</button>
         </form>
         </details>
+        ${(() => {
+          const own = state.friends.filter((friend) => isOwnEmail(friend.email));
+          return own.length ? `<div class="friend-own-email-note" role="status"><span>${own.length} friend${own.length === 1 ? " has" : "s have"} your own email saved (a browser autofilled it), so their invites came to you.</span> <button type="button" class="ghost" id="clearOwnEmailFriends">Clear ${own.length === 1 ? "it" : "them"}</button></div>` : "";
+        })()}
         ${friendsList.length ? `<div id="friendListRows">${friendsList.map((friend, index) => friendListRow(friend, index)).join("")}</div>` : `<div class="empty-inline">No friends yet</div>`}
       </div>
       <div class="ious-actions">
@@ -18624,6 +18628,13 @@ function bindViewEvents() {
     autosaveState();
     render();
   };
+  $("#clearOwnEmailFriends")?.addEventListener("click", () => {
+    const own = state.friends.filter((friend) => isOwnEmail(friend.email));
+    own.forEach((friend) => { friend.email = ""; friend.invitedAt = ""; });
+    autosaveState();
+    render();
+    showToast(`Cleared your own email from ${own.length} friend${own.length === 1 ? "" : "s"}.`, { type: "info" });
+  });
   document.querySelectorAll("[data-friend-invite]").forEach((button) => button.addEventListener("click", () => friendEmailAction(button.dataset.friendInvite)));
   document.querySelectorAll("[data-friend-list-email]").forEach((input) => input.addEventListener("keydown", (event) => {
     if (event.key === "Enter") { event.preventDefault(); friendEmailAction(input.dataset.friendListEmail); }

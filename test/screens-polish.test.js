@@ -602,3 +602,8 @@ test("Prices is a tab under Activity (with Transactions, Reports and Shared expe
   assert.ok(app.includes('["ious", "Shared expenses"], ["prices", "Prices"]] }'));
   assert.ok(!app.includes('["investments", "Investments"], ["prices", "Prices"]'));
 });
+
+test("Friends: a notice offers one button to clear your own email from friends it was autofilled onto", () => {
+  assert.ok(app.includes('id="clearOwnEmailFriends"') && app.includes("your own email saved (a browser autofilled it)"));
+  assert.ok(app.includes('friend.email = ""; friend.invitedAt = "";'));
+});

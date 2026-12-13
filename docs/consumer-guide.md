@@ -1495,3 +1495,5 @@ access — safe to explore the whole app without setting anything up first.
 *Partners: Statement and the transaction list stay open. "Shared account: import a CSV or add a row", "Share a read-only report" and "Setup" are folded away until you open them (the import panel starts open until you have imported something), and the Statement's "By category" and "Month by month" tables fold too. Whatever you open stays open while you work on the page.*
 
 *Receipts on a split bill: if the receipt's total is a whole-number multiple of the transaction (for example $282.19 on a $94.06 row), the note now says "Split 3 ways: this transaction is your share of the bill" instead of warning that the totals differ. Any other bigger receipt gets a note that this is expected when you split the bill with friends.*
+
+*Shared expenses → Friends: if friends have your own email address saved (a browser autofilled it), a yellow note above the tiles says how many and has one **Clear** button that empties those emails, so you do not need to clear them one by one. Friends with other people's emails are never touched.*
