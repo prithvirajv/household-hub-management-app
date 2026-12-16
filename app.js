@@ -226,6 +226,7 @@ let linkedAccounts = null;
 let linkedFeedback = "";
 // The last sync's per-account result: { linkId, rows: [{ name, imported, pending }], note }.
 let linkedResult = null;
+let linkedNotices = []; // what the bank reported on the last Sync now (the overnight run keeps its own on the link)
 let linkedBusyId = "";
 let linkedMapping = null;
 let linkedPortalLinkId = "";
@@ -19594,6 +19595,20 @@ function pendingAtBanksCard() {
   </details>`;
 }
 
+// The connection's state as a chip plus one muted line, instead of a run-on sentence.
+function linkedStatusLinesHtml(link) {
+  const run = link.lastRun || {};
+  const synced = link.lastSyncAt ? new Date(link.lastSyncAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+  let chip;
+  if (link.status === "needs_reconnect") chip = `<span class="pill pill-warning">Needs reconnecting: remove it and link again</span>`;
+  else if (run.ok === false || link.lastError) chip = `<span class="pill pill-warning">Last sync had a problem</span>`;
+  else if (!synced) chip = `<span class="pill pill-info">Not synced yet</span>`;
+  else chip = `<span class="pill linked-ok">✓ Synced ${escapeHtml(synced)}</span>`;
+  const pending = linkedPendingCount(link);
+  const details = [linkedProviderLabel(link), link.lastError ? escapeHtml(link.lastError) : "", escapeHtml(linkedRunSummary(link)), pending ? `${pending} pending item${pending === 1 ? "" : "s"} at the bank, not counted until posted (see Transactions)` : ""].filter(Boolean).join(" · ");
+  return `<span class="linked-status">${chip}</span><small class="muted linked-status-detail">${details}</small>`;
+}
+
 function linkedStatusText(link) {
   if (link.status === "needs_reconnect") return "Needs reconnecting - remove it and link again";
   const when = link.lastSyncAt ? `Last synced ${new Date(link.lastSyncAt).toLocaleString()}` : "Not synced yet";
@@ -19743,7 +19758,34 @@ function renderLinkedAccountPicker(link) {
 // The short per-account result of the last sync: what arrived, what is still pending at the bank, and what was skipped.
 function linkedResultHtml() {
   if (!linkedResult || !linkedResult.rows.length) return "";
-  return `<ul class="linked-result" aria-label="Result of the last sync">${linkedResult.rows.map((row) => `<li><strong>${escapeHtml(row.name)}</strong> ${row.imported ? `${row.imported} new` : "nothing new"}${row.pending ? ` · ${row.pending} still pending at the bank` : ""}</li>`).join("")}${linkedResult.note ? `<li class="muted">${escapeHtml(linkedResult.note)}</li>` : ""}</ul>`;
+  const rowHtml = (row) => `<li><strong>${escapeHtml(row.name)}</strong> ${row.imported ? `${row.imported} new` : row.pending ? "" : "nothing new"}${row.pending ? `${row.imported ? " · " : ""}${row.pending} pending at the bank` : ""}</li>`;
+  const busy = linkedResult.rows.filter((row) => row.imported || row.pending);
+  const quiet = linkedResult.rows.filter((row) => !(row.imported || row.pending));
+  const newCount = linkedResult.rows.reduce((sum, row) => sum + (Number(row.imported) || 0), 0);
+  const headline = `${linkedResult.rows.length} account${linkedResult.rows.length === 1 ? "" : "s"} checked · ${newCount ? `${newCount} new transaction${newCount === 1 ? "" : "s"}` : "nothing new"}`;
+  return `<div class="linked-result-wrap" role="status" aria-label="Result of the last sync">
+    <div class="linked-result-head"><strong>Last sync</strong><span class="muted">${headline}</span></div>
+    ${busy.length ? `<ul class="linked-result">${busy.map(rowHtml).join("")}</ul>` : ""}
+    ${quiet.length ? `<details class="linked-result-quiet" data-keep-open><summary>${busy.length ? `${quiet.length} more with nothing new` : "Show each account"}</summary><ul class="linked-result">${quiet.map(rowHtml).join("")}</ul></details>` : ""}
+    ${linkedResult.note ? `<p class="muted">${escapeHtml(linkedResult.note)}</p>` : ""}
+  </div>`;
+}
+
+// What the bank itself reported on the last sync, as one tidy list instead of a run-on sentence: "Connection to X may need attention. Auth required"
+// becomes X with its reason.
+function linkedNoticesHtml(links) {
+  const raw = [...new Set([...(linkedNotices || []), ...links.flatMap((link) => link.lastRun?.notices || [])].map((notice) => String(notice || "").trim()).filter(Boolean))];
+  if (!raw.length) return "";
+  const parsed = raw.map((notice) => {
+    const match = notice.match(/^Connection to (.+?) may need attention\.?\s*(.*)$/i);
+    return match ? { name: match[1], reason: (match[2] || "Needs attention").replace(/\.$/, "") } : { name: "", reason: notice };
+  });
+  const signIn = parsed.some((item) => /auth|sign\s?in|log\s?in|credential|password/i.test(item.reason));
+  return `<div class="linked-notices" role="alert">
+    <strong>⚠ ${raw.length} connection${raw.length === 1 ? "" : "s"} at your banks ${signIn ? "need signing in again" : "reported a problem"}</strong>
+    <ul>${parsed.map((item) => `<li>${item.name ? `<b>${escapeHtml(item.name)}</b> · ` : ""}${escapeHtml(item.reason)}</li>`).join("")}</ul>
+    <small class="muted">${signIn ? `Sign in to your <a href="https://bridge.simplefin.org" target="_blank" rel="noopener noreferrer">SimpleFIN Bridge</a> account and re-authorise them; until then those accounts may stop sending new transactions. Everything else keeps syncing.` : "Nothing is lost; the bank's rows wait and arrive on a later sync."}</small>
+  </div>`;
 }
 
 function linkedSyncButtonLabel() {
@@ -19758,12 +19800,9 @@ function renderLinkedAccountsCard() {
   const mappingPanel = linkedMapping ? renderLinkedMappingPanel() : "";
   return `<section class="card linked-accounts-card">
     <div class="section-head"><div><span class="card-label">Linked accounts</span><h3>Keep Wealth up to date automatically</h3></div></div>
-    <p class="muted">Link a bank or card through SimpleFIN Bridge to pull balances and new transactions into Bank stream, or a brokerage through SnapTrade to keep your holdings current. Read-only - FamilyLoop can never move money or place trades.</p>
-    ${linkedFeedback ? `<p class="muted" role="status">${escapeHtml(linkedFeedback)}</p>` : ""}
-    ${linkedResultHtml()}
-    ${householdSizeLineHtml()}
+    <p class="muted linked-intro">Pull balances and new transactions from a bank or card (SimpleFIN Bridge) or holdings from a brokerage (SnapTrade). Read-only: FamilyLoop can never move money or place trades.</p>
     ${links.map((link) => `<div class="linked-account-row">
-      <div><strong>${escapeHtml(link.label)}</strong><small>${linkedProviderLabel(link)} · ${escapeHtml(linkedStatusText(link))}</small>${(link.newAccounts || []).length ? `<small class="linked-new-accounts"><b>${link.newAccounts.length} new account${link.newAccounts.length === 1 ? "" : "s"} found</b> (${escapeHtml(link.newAccounts.map((account) => account.name).join(", "))}) - choose where ${link.newAccounts.length === 1 ? "it goes" : "they go"}.</small>` : ""}</div>
+      <div><strong>${escapeHtml(link.label)}</strong>${linkedStatusLinesHtml(link)}${(link.newAccounts || []).length ? `<small class="linked-new-accounts"><b>${link.newAccounts.length} new account${link.newAccounts.length === 1 ? "" : "s"} found</b> (${escapeHtml(link.newAccounts.map((account) => account.name).join(", "))}) - choose where ${link.newAccounts.length === 1 ? "it goes" : "they go"}.</small>` : ""}</div>
       <div class="linked-actions">
         <span class="linked-sync-split"><button type="button" data-linked-sync="${link.id}" ${linkedBusyId ? "disabled" : ""}>${linkedBusyId === link.id ? "Working…" : linkedSyncButtonLabel()}</button>${renderLinkedAccountPicker(link)}</span>
         ${link.provider === "simplefin" && Object.keys(link.mappings || {}).length ? `<label class="linked-from" title="Optional. Leave empty to sync what is new since each account's last sync. Pick a date to also fetch older transactions from then on: how far back depends on the bank (often 3-12 months), rows you already have are skipped, and rows you removed with Clean up come back."><span>From</span><input type="date" data-linked-history-date value="${escapeHtml(linkedHistoryFrom)}" max="${dateKey(new Date())}" ${linkedBusyId ? "disabled" : ""}></label>` : ""}
@@ -19779,6 +19818,9 @@ function renderLinkedAccountsCard() {
       </div>
       ${link.provider === "simplefin" && Object.keys(link.mappings || {}).length ? `<small class="muted linked-from-hint" data-empty="Syncs what is new since each account's last sync${link.lastSyncAt ? ` (${escapeHtml(new Date(link.lastSyncAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }))})` : ""}. Pick a From date to fetch older transactions too.">${linkedHistoryFrom ? "Fetches everything from that date on, for the accounts chosen in the ▾." : `Syncs what is new since each account's last sync${link.lastSyncAt ? ` (${escapeHtml(new Date(link.lastSyncAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }))})` : ""}. Pick a From date to fetch older transactions too.`}</small>` : ""}
     </div>`).join("")}
+    ${linkedFeedback ? `<p class="linked-feedback" role="status">${escapeHtml(linkedFeedback)}</p>` : ""}
+    ${linkedNoticesHtml(links)}
+    ${linkedResultHtml()}
     ${links.length ? `<label class="ai-import-toggle"><input type="checkbox" id="linkedAutoApplyToggle" ${state.linkedAutoApply === false ? "" : "checked"}> <span title="Categorized with AI; anything doubtful waits in Bank stream, and the day's summary is sent to your phone.">Add new bank transactions to the ledger overnight</span></label>` : ""}
     ${mappingPanel}
     ${providers.simplefin ? `<details class="linked-add-bank" ${links.length ? "" : "open"}><summary>${links.length ? "+ Link another bank" : "Link a bank"}</summary><form id="linkedSimplefinForm" class="linked-link-form">
@@ -19788,6 +19830,7 @@ function renderLinkedAccountsCard() {
       <small class="muted">Create a token at <a href="https://bridge.simplefin.org" target="_blank" rel="noopener noreferrer">bridge.simplefin.org</a> (about $15/year). Each token works once.</small>
     </form></details>` : ""}
     ${providers.snaptrade ? `<div class="linked-link-form"><button type="button" id="linkedSnaptradeButton" class="ghost">Connect a brokerage</button><small class="muted">Opens SnapTrade's secure sign-in in a new tab; come back and choose its accounts.</small></div>` : ""}
+    ${householdSizeLineHtml()}
   </section>`;
 }
 
@@ -20143,8 +20186,8 @@ async function syncLinkedAccount(linkId, addRows, { quiet = false, sinceDate = "
       let tail = "";
       if (payload.historyGaps?.length) tail += " Some months were left out because the bank did not return them - see Home for what to import from a statement.";
       if (payload.limitHit) tail += ` SimpleFIN's daily request limit was reached part-way: everything up to ${formatShortDate(String(payload.fetchedThrough || "").slice(0, 10))} is loaded, and Sync now again later (or tonight's run) carries on from there.`;
-      if (payload.errors?.length) tail += ` The bank reported: ${payload.errors.join("; ")}`;
-      summary += tail;
+      linkedNotices = Array.isArray(payload.errors) ? payload.errors.map(String) : [];
+      summary += tail + (linkedNotices.length ? ` The bank reported: ${linkedNotices.join("; ")}` : "");
       shortSummary = `${link.label}: ${result.imported} new transaction${result.imported === 1 ? "" : "s"}${result.balancesUpdated ? `, ${result.balancesUpdated} balance${result.balancesUpdated === 1 ? "" : "s"} updated` : ""}.${tail}`;
       // A history import that comes back short while the bank is complaining is not a quiet success: say so in a window, with the bank's own words.
       if (sinceDate && payload.errors?.length && result.imported < 25) {

@@ -622,3 +622,10 @@ test("Transactions, lower section: Bank stream is a slim strip when idle, and Ba
   assert.match(css, /\.bank-connection-card > details\.card\[open\] \{ grid-column: 1 \/ -1; \}/);
   assert.match(css, /\.bank-connection-card > \.soft-card > \.button-row \{ margin-left: auto; \}/);
 });
+
+test("Linked accounts (Wealth): a status chip per connection, the bank's warnings as one list, the per-account result folded to what changed, storage last", () => {
+  for (const part of ["function linkedStatusLinesHtml(link)", "function linkedNoticesHtml(links)", 'class="linked-result-quiet" data-keep-open', "let linkedNotices = [];", "linkedNotices = Array.isArray(payload.errors)"]) assert.ok(app.includes(part), part);
+  assert.ok(!app.includes('tail += ` The bank reported: ${payload.errors.join("; ")}`'), "the bank's words no longer run on in the one-line summary");
+  assert.ok(app.indexOf("${householdSizeLineHtml()}\n  </section>`;\n}\n\nfunction renderLinkedMappingPanel") > 0, "the storage line is last in the card");
+  assert.ok(app.indexOf("${links.map((link) => `<div class=\"linked-account-row\">") < app.indexOf("${linkedNoticesHtml(links)}"), "the connection and its Sync button come before the warnings");
+});

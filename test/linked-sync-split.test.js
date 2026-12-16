@@ -35,6 +35,6 @@ test("the Linked accounts card is tidier: link-another-bank is collapsed, the ov
   assert.ok(app.includes('<details class="linked-add-bank" ${links.length ? "" : "open"}><summary>${links.length ? "+ Link another bank" : "Link a bank"}</summary>'));
   assert.ok(app.includes('>Add new bank transactions to the ledger overnight</span>') && !app.includes("without opening the app (categorized with AI; anything doubtful waits in Bank stream, and the day's summary is sent to your phone)</span>"));
   assert.match(app, /if \(size\.pct < 50\) return `<div class="household-size household-size-ok">/);
-  assert.ok(app.includes("${linkedResultHtml()}") && app.includes("perAccount") && app.includes(" still pending at the bank`"), "the per-account result list");
+  assert.ok(app.includes("${linkedResultHtml()}") && app.includes("perAccount") && app.includes(" pending at the bank` : \"\"}</li>`"), "the per-account result list");
   assert.match(app, /linkedFeedback = shortSummary \|\| summary;/, "the one-line feedback replaces the long sentence");
 });
