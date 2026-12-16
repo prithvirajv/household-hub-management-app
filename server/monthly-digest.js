@@ -20,6 +20,13 @@ function lastMonthKey(now = new Date(), timeZone = "UTC") {
   return shiftMonthKey(`${get("year")}-${get("month")}`, -1);
 }
 
+// The month it is right now in the household's timezone.
+function currentMonthKey(now = new Date(), timeZone = "UTC") {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit" }).formatToParts(now);
+  const get = (type) => parts.find((part) => part.type === type)?.value;
+  return `${get("year")}-${get("month")}`;
+}
+
 function monthLabel(monthKey) {
   const [year, month] = monthKey.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -91,4 +98,4 @@ function buildMonthlyDigest({ state, journalEntries = null, monthKey, name = "" 
   return { subject: `Your ${label} in FamilyLoop`, text, monthKey };
 }
 
-module.exports = { buildMonthlyDigest, lastMonthKey, shiftMonthKey, journalMonthStats, spendByCategory };
+module.exports = { buildMonthlyDigest, lastMonthKey, currentMonthKey, shiftMonthKey, journalMonthStats, spendByCategory };

@@ -369,6 +369,22 @@ if ! gcloud scheduler jobs "${monthly_verb}" http "${MONTHLY_DIGEST_JOB:-familyl
   echo "Warning: could not ${monthly_verb} the Cloud Scheduler job for the monthly summary email; it will not be sent." >&2
 fi
 
+# The overspend alert email (Profile): only to people who turned it on, only when a budget line newly reaches 80% or 100% of its plan.
+OVERSPEND_URI="${APP_BASE_URL:-${SERVICE_URL}}/api/internal/overspend-alerts"
+if gcloud scheduler jobs describe "${OVERSPEND_JOB:-familyloop-overspend-alerts}" --project "${PROJECT_ID}" --location "${REGION}" >/dev/null 2>&1; then
+  overspend_verb="update"; overspend_headers="--update-headers"
+else
+  overspend_verb="create"; overspend_headers="--headers"
+fi
+if ! gcloud scheduler jobs "${overspend_verb}" http "${OVERSPEND_JOB:-familyloop-overspend-alerts}" \
+  --project "${PROJECT_ID}" --location "${REGION}" \
+  --schedule "${OVERSPEND_SCHEDULE:-0 18 * * *}" --time-zone "${LINKED_SYNC_TIME_ZONE}" \
+  --uri "${OVERSPEND_URI}" --http-method POST \
+  "${overspend_headers}" "Authorization=Bearer ${NOTIFICATION_SECRET},Content-Type=application/json" \
+  --message-body "{}" --attempt-deadline 300s --max-retry-attempts 1 >/dev/null 2>&1; then
+  echo "Warning: could not ${overspend_verb} the Cloud Scheduler job for the overspend alerts; they will not be sent." >&2
+fi
+
 echo "Cloud Run URL: ${SERVICE_URL}"
 if [[ "${USE_CLOUD_SQL}" == "true" ]]; then
   echo "Cloud SQL instance: ${CONNECTION_NAME}"

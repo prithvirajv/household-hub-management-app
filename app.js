@@ -2448,7 +2448,7 @@ function render() {
   if (["documents", "wealth", "notes"].includes(currentView) && !documentsData) loadDocumentsData();
   if (["wealth", "transactions", "home"].includes(currentView) && !linkedAccounts) loadLinkedAccounts();
   // The receipts waiting for a transaction: loaded when the Transactions page opens and every couple of minutes after (new bank rows may now match them).
-  if (currentView === "transactions" && !receiptInboxLoading && (receiptInbox === null || Date.now() - receiptInboxLoadedAt > 120000)) void receiptRefreshInbox();
+  if ((currentView === "transactions" || currentView === "home") && !receiptInboxLoading && (receiptInbox === null || Date.now() - receiptInboxLoadedAt > 120000)) void receiptRefreshInbox();
   if (currentView === "prices" && !priceReceiptsLoading && priceStale()) void loadPriceReceipts();
   if (currentView === "partners" && partnerGroupsInfo === null) void loadPartnerGroups();
   if (currentView === "notes" && sharedWithMeNotes === null) loadSharedWithMeNotes();
@@ -3149,6 +3149,7 @@ function renderHome() {
               <button class="icon-button" data-home-edit-item="${item.reference}:${item.month}" type="button" aria-label="Edit ${escapeHtml(item.title)} in Calendar">✎</button>
             </div>`).join("") : `<div class="empty-inline">Nothing past due or due today — you're all caught up.</div>`}
         </section>
+        ${renderHomeEmailReceiptsCard()}
         ${renderHomeSchoolCard()}
         ${renderBankSyncHealthCard()}
         ${renderDataSizeCard()}
@@ -3419,6 +3420,7 @@ function renderBudget() {
   return `
     <section class="work-grid transactions-grid">
       <div class="main-stack">
+        <div class="budget-print-row"><button type="button" class="ghost" data-print-budget title="Print this month's budget: planned against spent, line by line">🖨 Print this month</button></div>
         ${budgetSoFarHtml()}
         ${budgetHistoryFixHtml()}
         ${budgetEnvelopeFlowHtml()}
@@ -3781,7 +3783,7 @@ async function receiptRefreshInbox() {
   receiptInboxLoadedAt = Date.now();
   priceReceiptsLoadedAt = 0; // a receipt was read, corrected or removed: the price analysis reloads next time it is needed
   receiptsLinkWaiting();
-  if (currentView === "transactions") render();
+  if (currentView === "transactions" || (currentView === "home" && newEmailReceipts().length)) render();
 }
 
 // Order emails forwarded to the household's own address become receipts. The box shows the address, how to set Gmail to forward, and the confirmation
@@ -5732,6 +5734,8 @@ const journalMoodValence = { Excited: 5, Happy: 5, Grateful: 4, Calm: 4, Neutral
 // used elsewhere (Meals' activeMealSlot, Plan's editingTask).
 let journalEditingEntryId = null;
 let lastPartnersStatement = null;
+let monthlySampleBusy = false;
+let monthlySampleNote = "";
 let journalMoodFilter = "";
 let journalStarredOnly = false;
 let journalDayFilter = ""; // YYYY-MM-DD picked on the little calendar
@@ -6333,6 +6337,32 @@ function canvasProblems() {
     const feed = canvasFeedList().find((item) => item.id === entry.feedId);
     return { feed, message: entry.message, who: feed ? `${feed.child}${feed.kind === "announcements" ? ` · ${feed.label}` : ""}` : "a Canvas link" };
   });
+}
+
+// Receipts that arrived by email since the person last looked: what was read and whether the bank charge has been linked yet, so a forwarded order is
+// not a silent event. "Got it" marks them seen (kept in this browser).
+const EMAIL_RECEIPTS_SEEN_KEY = "familyloop.emailReceiptsSeenAt";
+function newEmailReceipts() {
+  if (!receiptInbox) return [];
+  let seen = "";
+  try { seen = localStorage.getItem(EMAIL_RECEIPTS_SEEN_KEY) || ""; } catch (_error) { /* private mode */ }
+  const floor = seen || new Date(Date.now() - 3 * 86400000).toISOString(); // the first time: only the last 3 days, not the whole history
+  return receiptInbox.filter((receipt) => receipt.source === "email" && receipt.status === "read" && String(receipt.createdAt || "") > floor).slice(0, 6);
+}
+
+function renderHomeEmailReceiptsCard() {
+  const fresh = newEmailReceipts();
+  if (!fresh.length) return "";
+  const linked = new Map(state.transactions.flatMap((transaction) => (transaction.receiptIds || []).map((id) => [id, transaction])));
+  return `<section class="card home-email-receipts" aria-label="Receipts that arrived by email">
+    <div class="card-label">✉️ Receipts by email</div>
+    <h3>${fresh.length === 1 ? "A receipt arrived" : `${fresh.length} receipts arrived`}</h3>
+    ${fresh.map((receipt) => {
+      const transaction = linked.get(receipt.id);
+      return `<div class="compact-row"><div><strong>${escapeHtml(receipt.merchant || "Receipt")}</strong><small>${receipt.date ? `${escapeHtml(formatShortDate(receipt.date))} · ` : ""}${receipt.itemCount} item${receipt.itemCount === 1 ? "" : "s"} · ${transaction ? `✓ linked to ${escapeHtml(transaction.payee)} on ${escapeHtml(formatShortDate(transaction.date))}` : "waiting for its charge from the bank"}</small></div><b>${receipt.total === null || receipt.total === undefined ? "" : exactMoney.format(receipt.total)}</b></div>`;
+    }).join("")}
+    <div class="button-row"><button type="button" class="ghost" data-home-open-receipts>Open receipts</button><button type="button" class="ghost" data-home-seen-receipts>Got it</button></div>
+  </section>`;
 }
 
 function renderHomeSchoolCard() {
@@ -10566,7 +10596,7 @@ function renderReports() {
   const themeSwatches = [["fresh", "Fresh"], ["sunset", "Sunset"], ["ocean", "Ocean"]];
   return `
     <section class="card reports-toolbar">
-      <div class="section-head"><div><span class="card-label">Reports</span><h3>Scope</h3></div></div>
+      <div class="section-head"><div><span class="card-label">Reports</span><h3>Scope</h3></div><button type="button" class="ghost" data-print-reports title="Print this range: income and spending, spending by category, budget against actual">🖨 Print</button></div>
       <div class="reports-toolbar-fields">
         <div class="reports-scope-pills" role="group" aria-label="Time range">
           ${scopePills.map(([value, label]) => `<button type="button" class="${scope.type === value ? "active" : ""}" data-reports-scope-type="${value}">${label}</button>`).join("")}
@@ -10817,6 +10847,9 @@ function renderProfile() {
       <h3>Monthly summary</h3>
       <label class="canvas-auto"><input type="checkbox" id="monthlyDigestBox" ${privateData.plans?.monthlyDigest ? "checked" : ""}> <span>Email me a short summary on the 1st of each month: what the household spent and on what, net worth and how it moved, and how many days I wrote in my journal.</span></label>
       <small class="muted">The journal part is only a count; what you write never leaves the app. Sent to ${escapeHtml(sessionUser?.email || "your email")}.</small>
+      <div class="button-row"><button type="button" class="ghost" id="monthlyDigestSampleButton" ${monthlySampleBusy ? "disabled" : ""}>${monthlySampleBusy ? "Sending…" : "Send me a sample now"}</button></div>
+      <p class="muted" id="monthlyDigestSampleNote" role="status">${escapeHtml(monthlySampleNote)}</p>
+      <label class="canvas-auto"><input type="checkbox" id="overspendAlertBox" ${privateData.plans?.overspendAlert ? "checked" : ""}> <span>Email me when a budget line reaches 80% or goes over what I planned for it this month (checked once a day, each line told once per month).</span></label>
     </div>`}
     ${learnedRulesCardHtml()}
     ${cleanupCardHtml()}
@@ -14130,6 +14163,22 @@ function bindViewEvents() {
     const item = planCanvasItems(wanted).find((candidate) => planCalendarTaskKey(candidate) === button.dataset.canvasAssignmentAdd);
     if (item) addCalendarItemsToPlan([item]);
   }));
+  $("#overspendAlertBox")?.addEventListener("change", (event) => {
+    privateData.plans.overspendAlert = event.target.checked;
+    autosavePlans();
+    showToast(event.target.checked ? "You'll get an email when a budget line reaches 80% or goes over." : "Overspend alerts are off.", { type: "info" });
+  });
+  $("#monthlyDigestSampleButton")?.addEventListener("click", async () => {
+    monthlySampleBusy = true; monthlySampleNote = ""; render();
+    try {
+      const response = await fetch("/api/monthly-digest/sample", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const body = await response.json().catch(() => ({}));
+      monthlySampleNote = response.ok ? body.message || "Sent." : body.error || "Could not send the sample.";
+    } catch (_error) {
+      monthlySampleNote = "Could not reach the server. Try again.";
+    }
+    monthlySampleBusy = false; render();
+  });
   $("#monthlyDigestBox")?.addEventListener("change", (event) => {
     privateData.plans.monthlyDigest = event.target.checked;
     autosavePlans();
@@ -23353,12 +23402,50 @@ function printHtmlDocument(title, bodyHtml) {
     body{font:14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;color:#111;margin:28px;max-width:720px}
     h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:18px 0 6px} .meta{color:#555;margin:0 0 14px}
     ul,ol{margin:6px 0 6px 20px;padding:0} li{margin:3px 0} .box{display:inline-block;width:11px;height:11px;border:1.4px solid #333;border-radius:2px;margin-right:8px;vertical-align:-1px}
+    table{border-collapse:collapse;width:100%;margin:6px 0 12px} th,td{border-bottom:1px solid #ddd;padding:4px 8px;text-align:right} th:first-child,td:first-child{text-align:left} thead th{border-bottom:2px solid #333;font-size:12px;text-transform:uppercase;color:#555} tr.cat td{font-weight:700;background:#f4f4f4} td.over{color:#b42318;font-weight:700}
     .done{color:#777;text-decoration:line-through} li.sub{margin-left:22px} li.chk{list-style:none;margin-left:-20px} p{white-space:pre-wrap;margin:6px 0}
   </style></head><body>${bodyHtml}</body></html>`);
   doc.close();
   const cleanup = () => setTimeout(() => frame.remove(), 1500);
   frame.contentWindow.onafterprint = cleanup;
   setTimeout(() => { frame.contentWindow.focus(); frame.contentWindow.print(); cleanup(); }, 250);
+}
+
+// A budget or report as a plain table for paper: the app's own screens are not laid out for it.
+function printMoney(value) { return exactMoney.format(Number(value) || 0); }
+
+function printBudgetPage() {
+  const month = state.budget.month;
+  let plannedAll = 0;
+  let spentAll = 0;
+  const rows = state.budget.categories.map((category) => {
+    const lines = (category.lines || []).map((line) => ({ name: line.name, planned: plannedForLineInMonth(line.id, month), spent: spentByLineInMonth(state.transactions, line.id, month) }));
+    const planned = lines.reduce((sum, line) => sum + line.planned, 0);
+    const spent = lines.reduce((sum, line) => sum + line.spent, 0);
+    plannedAll += planned; spentAll += spent;
+    return `<tr class="cat"><td>${escapeHtml(category.name)}</td><td>${printMoney(planned)}</td><td>${printMoney(spent)}</td><td class="${spent > planned + 0.005 && planned > 0 ? "over" : ""}">${printMoney(planned - spent)}</td></tr>${lines.filter((line) => line.planned || line.spent).map((line) => `<tr><td>&nbsp;&nbsp;${escapeHtml(line.name)}</td><td>${printMoney(line.planned)}</td><td>${printMoney(line.spent)}</td><td class="${line.spent > line.planned + 0.005 && line.planned > 0 ? "over" : ""}">${printMoney(line.planned - line.spent)}</td></tr>`).join("")}`;
+  }).join("");
+  printHtmlDocument(`Budget · ${monthLabel()}`, `<h1>Budget · ${escapeHtml(monthLabel())}</h1><p class="meta">${escapeHtml(state.household?.name || "")} · printed ${escapeHtml(new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }))}</p>
+    <table><thead><tr><th>Category</th><th>Planned</th><th>Spent</th><th>Left</th></tr></thead><tbody>${rows}<tr class="cat"><td>Total</td><td>${printMoney(plannedAll)}</td><td>${printMoney(spentAll)}</td><td>${printMoney(plannedAll - spentAll)}</td></tr></tbody></table>`);
+}
+
+function printReportsPage() {
+  const scope = currentReportsScope();
+  const monthKeys = monthKeysForScope(scope);
+  const keys = monthKeys.length ? monthKeys : trailingMonthKeys(6);
+  const categories = reportCategoriesForScope(keys);
+  const months = cashFlowByMonth(keys);
+  const income = months.reduce((sum, month) => sum + month.income, 0);
+  const expenses = months.reduce((sum, month) => sum + month.expenses, 0);
+  const trend = netWorthTrend(keys);
+  const range = keys.length > 1 ? `${formatMonth(keys[0])} to ${formatMonth(keys[keys.length - 1])}` : formatMonth(keys[0]);
+  const comparison = new Map();
+  budgetVsActualByCategory(keys).forEach((row) => { const entry = comparison.get(row.category) || { planned: 0, actual: 0 }; entry.planned += row.planned; entry.actual += row.actual; comparison.set(row.category, entry); });
+  printHtmlDocument(`Report · ${range}`, `<h1>Report · ${escapeHtml(range)}</h1><p class="meta">${escapeHtml(state.household?.name || "")} · printed ${escapeHtml(new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }))}</p>
+    <h2>Income and spending</h2><table><thead><tr><th>Month</th><th>Income</th><th>Expenses</th><th>Net</th></tr></thead><tbody>${months.map((month) => `<tr><td>${escapeHtml(formatMonth(month.month))}</td><td>${printMoney(month.income)}</td><td>${printMoney(month.expenses)}</td><td>${printMoney(month.income - month.expenses)}</td></tr>`).join("")}<tr class="cat"><td>Total</td><td>${printMoney(income)}</td><td>${printMoney(expenses)}</td><td>${printMoney(income - expenses)}</td></tr></tbody></table>
+    ${trend.length ? `<p>Net worth: <b>${printMoney(trend[trend.length - 1].value)}</b>${trend.length > 1 ? ` (${trend[trend.length - 1].value - trend[0].value >= 0 ? "up" : "down"} ${printMoney(Math.abs(trend[trend.length - 1].value - trend[0].value))} over the range)` : ""}</p>` : ""}
+    <h2>Spending by category</h2><table><thead><tr><th>Category</th><th>Spent</th></tr></thead><tbody>${categories.filter((category) => category.value).map((category) => `<tr class="cat"><td>${escapeHtml(category.name)}</td><td>${printMoney(category.value)}</td></tr>${(category.lines || []).filter((line) => line.value).map((line) => `<tr><td>&nbsp;&nbsp;${escapeHtml(line.name)}</td><td>${printMoney(line.value)}</td></tr>`).join("")}`).join("")}</tbody></table>
+    <h2>Budget against actual</h2><table><thead><tr><th>Category</th><th>Planned</th><th>Actual</th><th>Left</th></tr></thead><tbody>${[...comparison.entries()].filter(([, row]) => row.planned || row.actual).map(([name, row]) => `<tr><td>${escapeHtml(name)}</td><td>${printMoney(row.planned)}</td><td>${printMoney(row.actual)}</td><td class="${row.actual > row.planned + 0.005 && row.planned > 0 ? "over" : ""}">${printMoney(row.planned - row.actual)}</td></tr>`).join("")}</tbody></table>`);
 }
 
 function noteToPlainText(note) {
@@ -23445,7 +23532,13 @@ function parseJournalExport(text) {
 }
 
 document.addEventListener("click", (event) => {
-  const target = event.target.closest("[data-export-investments], [data-export-prices], [data-export-partners-statement], [data-export-ious], [data-iou-copy-reminder], [data-note-copy-text], [data-note-print], [data-note-clear-checks], [data-grocery-copy], [data-grocery-to-note], [data-grocery-print], [data-recipe-print], [data-recipe-copy], [data-plan-copy-day], [data-plan-print-day], [data-journal-import]");
+  const homeReceipts = event.target.closest("[data-home-open-receipts], [data-home-seen-receipts]");
+  if (homeReceipts) {
+    try { localStorage.setItem(EMAIL_RECEIPTS_SEEN_KEY, new Date().toISOString()); } catch (_error) { /* private mode */ }
+    if ("homeOpenReceipts" in homeReceipts.dataset) void goToViewAndRun("transactions", () => {}); else render();
+    return;
+  }
+  const target = event.target.closest("[data-export-investments], [data-export-prices], [data-export-partners-statement], [data-export-ious], [data-iou-copy-reminder], [data-note-copy-text], [data-note-print], [data-note-clear-checks], [data-grocery-copy], [data-grocery-to-note], [data-grocery-print], [data-recipe-print], [data-recipe-copy], [data-plan-copy-day], [data-plan-print-day], [data-journal-import], [data-print-budget], [data-print-reports]");
   if (!target) return;
   const data = target.dataset;
   if ("exportInvestments" in data) {
@@ -23514,6 +23607,10 @@ document.addEventListener("click", (event) => {
   } else if ("planPrintDay" in data) {
     const label = new Date(`${planSelectedDate}T00:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
     printHtmlDocument(`Plan · ${label}`, `<h1>${escapeHtml(label)}</h1><ul>${planDayLines().map((line) => `<li class="chk"><span class="box"></span><span class="${line.done ? "done" : ""}">${line.time ? `<b>${escapeHtml(line.time)}</b> ` : ""}${escapeHtml(line.title)}</span></li>`).join("")}</ul>`);
+  } else if ("printBudget" in data) {
+    printBudgetPage();
+  } else if ("printReports" in data) {
+    printReportsPage();
   } else if ("journalImport" in data) {
     $("#journalImportInput")?.click();
   }

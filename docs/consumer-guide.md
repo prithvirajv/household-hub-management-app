@@ -1517,3 +1517,11 @@ access — safe to explore the whole app without setting anything up first.
 *Monthly summary (Profile → Email → Monthly summary): turn it on and on the 1st of each month you get a short email: what the household spent last month (against the month before) and the biggest categories, net worth and how it moved, and how many days you wrote in your journal. The journal part is only a count; what you wrote is never in the email. Turn it off in the same place.*
 
 *On the phone app: Notes can be made a **🛒 buying list** (what you got stays under "Got it"), **Start a new trip** unticks everything, and **Copy / share as text** sends a note to Messages or Mail. Help is the **?** at the top, and More is grouped Budget and Activity like the web.*
+
+*Profile → Email now has two more things: **Send me a sample now** (the monthly summary for last month, sent to you at once, so you can see it before the 1st) and **overspend alerts**: an email when a budget line reaches 80% of what you planned for it this month, and again if it goes over. It is checked once a day, each line is told once per month, and it only goes to people who turned it on.*
+
+*Receipts by email: when a forwarded order email is read, a **✉️ Receipts by email** card appears on Home with the shop, date, items, and whether its bank charge is already linked or still being waited for (**Open receipts** goes to Transactions; **Got it** hides them).*
+
+*Print: **Budget → 🖨 Print this month** (planned, spent and left, line by line) and **Reports → 🖨 Print** (income and spending by month, spending by category, budget against actual for the range you picked).*
+
+*On the phone: Journal entries can be starred (and show on the web too) and "On this day" appears; **More → Prices** (what things cost you, from your receipts) and **More → Investments** (total, accounts, biggest positions) are read-only screens.*

@@ -11156,3 +11156,7 @@ html[data-theme="dark"] .journal-cal-day.active { color: #06241a; }
 .journal-private-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .journal-private-row .private-note { margin: 0; }
 .journal-private-row .ghost { min-height: 36px; padding: 0 0.8rem; font-size: 0.85rem; }
+.budget-print-row { display: flex; justify-content: flex-end; }
+.budget-print-row .ghost { min-height: 36px; padding: 0 0.8rem; font-size: 0.85rem; }
+.reports-toolbar .section-head .ghost { min-height: 36px; }
+.home-email-receipts .button-row { display: flex; gap: 0.5rem; margin-top: 0.5rem; }

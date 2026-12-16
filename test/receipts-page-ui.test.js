@@ -75,7 +75,7 @@ test("a receipt can be added on its own, waits in an inbox, and is linked when i
 });
 
 test("the list of receipts is loaded when Transactions opens and every couple of minutes, and a failure can never loop", () => {
-  assert.match(app, /if \(currentView === "transactions" && !receiptInboxLoading && \(receiptInbox === null \|\| Date\.now\(\) - receiptInboxLoadedAt > 120000\)\) void receiptRefreshInbox\(\);/);
+  assert.match(app, /if \(\(currentView === "transactions" \|\| currentView === "home"\) && !receiptInboxLoading && \(receiptInbox === null \|\| Date\.now\(\) - receiptInboxLoadedAt > 120000\)\) void receiptRefreshInbox\(\);/);
   const refresh = app.slice(app.indexOf("function receiptsLinkWaiting("), app.indexOf("function receiptInboxHtml("));
   assert.match(refresh, /catch \(_error\) \{ receiptInbox \|\|= \[\]; \}\s*(?:try \{ receiptMailInfo = [^\n]*\n\s*)?receiptInboxLoading = false;\s*receiptInboxLoadedAt = Date\.now\(\);/, "the time is stamped even when the load fails, so a failure is not retried on every redraw");
   assert.match(refresh, /showToast\(`\$\{linked\.length === 1 \? "A receipt was" : /, "the person is told when receipts were linked for them");
@@ -97,7 +97,7 @@ test("a receipt is linked the moment a matching transaction is on the page, whic
   assert.match(app, /if \(currentView === "transactions" && receiptInbox\) receiptsLinkWaiting\(\);\s*view\.innerHTML = viewTabsHtml\(\) \+ \(renderers\[currentView\] \|\| renderers\.budget\)\(\);/, "linked before the page is drawn, on every redraw of Transactions");
   const link = app.slice(app.indexOf("function receiptsLinkWaiting("), app.indexOf("async function receiptRefreshInbox("));
   assert.doesNotMatch(link, /\brender\(\)/, "the shared linker never redraws, so it is safe inside render()");
-  assert.match(app, /receiptsLinkWaiting\(\);\s*if \(currentView === "transactions"\) render\(\);/, "the reload of the list uses the same linker");
+  assert.match(app, /receiptsLinkWaiting\(\);\s*if \(currentView === "transactions" \|\| \(currentView === "home" && newEmailReceipts\(\)\.length\)\) render\(\);/, "the reload of the list uses the same linker");
   assert.match(app, /if \(receiptFiles\.length && !receiptBusy\) \$\("#receiptAttachRead"\)\?\.focus\(\);/, "Attach and read items has the focus once photos are chosen");
   assert.match(app, /class="receipt-quiet" id="receiptAttachOnly"/, "Attach only is the quiet choice");
   assert.match(css, /\.receipt-quiet \{ background: none; border: 0;/);

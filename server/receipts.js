@@ -153,7 +153,7 @@ function registerReceiptRoutes({ app, store, requireSession, requireEditAccess, 
       const rows = await store.list(householdOf(req), 500);
       // ?items=1 adds the items (the price analysis reads every receipt's items); the plain list stays small for the inbox.
       const withItems = req.query.items === "1";
-      res.json({ receipts: rows.map((row) => { const receipt = toClient(row); return { id: receipt.id, merchant: receipt.merchant, date: receipt.date, total: receipt.total, itemCount: receipt.items.length, status: receipt.status, documents: receipt.documents, source: receipt.source, ...(withItems ? { items: receipt.items, createdAt: receipt.createdAt } : {}) }; }) });
+      res.json({ receipts: rows.map((row) => { const receipt = toClient(row); return { id: receipt.id, merchant: receipt.merchant, date: receipt.date, total: receipt.total, itemCount: receipt.items.length, status: receipt.status, documents: receipt.documents, source: receipt.source, createdAt: receipt.createdAt, ...(withItems ? { items: receipt.items } : {}) }; }) });
     } catch (error) { next(error); }
   });
 

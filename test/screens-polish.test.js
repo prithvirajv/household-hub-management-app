@@ -654,3 +654,10 @@ test("Journal export bundles photos in a zip (stored, with a reader for Import),
   for (const part of ["function zipStore(files)", "function zipReadStored(buffer)", "function dataUrlToBytes(dataUrl)", "function bytesToDataUrl(bytes, mime)", 'link.download = `journal-${dateKey(new Date())}.zip`', 'line.startsWith("Photos: ")', "zipFiles.has(name)", 'id="monthlyDigestBox"', "privateData.plans.monthlyDigest = event.target.checked;"]) assert.ok(app.includes(part), part);
   assert.ok(app.includes('accept=".txt,.md,.zip,text/plain,application/zip"'));
 });
+
+test("Profile: sample of the monthly email and overspend alerts; Home: receipts that arrived by email; Budget and Reports print", () => {
+  for (const part of ['id="monthlyDigestSampleButton"', 'id="overspendAlertBox"', 'privateData.plans.overspendAlert = event.target.checked;', '"/api/monthly-digest/sample"',
+    "function newEmailReceipts()", "function renderHomeEmailReceiptsCard()", "data-home-open-receipts", "data-home-seen-receipts", "receipt.source === \"email\" && receipt.status === \"read\"",
+    "data-print-budget", "data-print-reports", "function printBudgetPage()", "function printReportsPage()"]) assert.ok(app.includes(part), part);
+  assert.ok(app.includes('(currentView === "transactions" || currentView === "home") && !receiptInboxLoading'), "Home loads the receipt list");
+});
