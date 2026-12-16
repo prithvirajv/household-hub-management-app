@@ -302,6 +302,7 @@ function plansForBrowser(plans) {
   if (!plans || typeof plans !== "object") return plans;
   const next = { ...plans };
   delete next.canvasServer; // server-owned bookkeeping (when the school email last went out)
+  delete next.monthlyServer; // likewise for the monthly summary
   if (Array.isArray(next.canvasFeeds)) next.canvasFeeds = next.canvasFeeds.map(publicFeed);
   return next;
 }
@@ -311,8 +312,10 @@ function plansWithStoredFeeds(incoming, stored) {
   const next = { ...(incoming || {}) };
   delete next.canvasFeeds;
   delete next.canvasServer;
+  delete next.monthlyServer;
   if (stored && Array.isArray(stored.canvasFeeds) && stored.canvasFeeds.length) next.canvasFeeds = stored.canvasFeeds;
   if (stored && stored.canvasServer) next.canvasServer = stored.canvasServer;
+  if (stored && stored.monthlyServer) next.monthlyServer = stored.monthlyServer; // when the monthly summary was last sent (the browser never writes it)
   return next;
 }
 

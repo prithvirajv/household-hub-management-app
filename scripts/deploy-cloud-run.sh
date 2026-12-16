@@ -352,6 +352,23 @@ if ! gcloud scheduler jobs "${school_verb}" http "${SCHOOL_DIGEST_JOB:-familyloo
   echo "Warning: could not ${school_verb} the Cloud Scheduler job for the school email; it will not be sent." >&2
 fi
 
+# The monthly summary email (Profile): only to people who turned it on. It runs on the 1st-3rd so a missed night is caught up; the app records the
+# month it last sent, so nobody gets it twice.
+MONTHLY_DIGEST_URI="${APP_BASE_URL:-${SERVICE_URL}}/api/internal/monthly-digest"
+if gcloud scheduler jobs describe "${MONTHLY_DIGEST_JOB:-familyloop-monthly-digest}" --project "${PROJECT_ID}" --location "${REGION}" >/dev/null 2>&1; then
+  monthly_verb="update"; monthly_headers="--update-headers"
+else
+  monthly_verb="create"; monthly_headers="--headers"
+fi
+if ! gcloud scheduler jobs "${monthly_verb}" http "${MONTHLY_DIGEST_JOB:-familyloop-monthly-digest}" \
+  --project "${PROJECT_ID}" --location "${REGION}" \
+  --schedule "${MONTHLY_DIGEST_SCHEDULE:-0 7 1-3 * *}" --time-zone "${LINKED_SYNC_TIME_ZONE}" \
+  --uri "${MONTHLY_DIGEST_URI}" --http-method POST \
+  "${monthly_headers}" "Authorization=Bearer ${NOTIFICATION_SECRET},Content-Type=application/json" \
+  --message-body "{}" --attempt-deadline 300s --max-retry-attempts 1 >/dev/null 2>&1; then
+  echo "Warning: could not ${monthly_verb} the Cloud Scheduler job for the monthly summary email; it will not be sent." >&2
+fi
+
 echo "Cloud Run URL: ${SERVICE_URL}"
 if [[ "${USE_CLOUD_SQL}" == "true" ]]; then
   echo "Cloud SQL instance: ${CONNECTION_NAME}"

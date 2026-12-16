@@ -27,6 +27,7 @@ const { applyTemplate, templateFromState, describeTemplate, sanitizeTemplate } =
 const { fetchRecipeCaption } = require("./recipe-caption");
 const { uploadGeminiVideo, deleteGeminiFile } = require("./gemini-files");
 const { plansForBrowser, plansWithStoredFeeds, registerCanvasRoutes, buildSchoolDigest } = require("./canvas-feeds");
+const { buildMonthlyDigest, lastMonthKey } = require("./monthly-digest");
 const { RECIPE_IMPORT_SYSTEM, RECIPE_VIDEO_TYPES, RECIPE_VIDEO_MAX_BYTES, buildRecipeImportParts, validateRecipeImportRequest, parseRecipeDraft, RECIPE_COMPARE_SYSTEM, validateRecipeCompareRequest, buildRecipeCompareParts, parseRecipeCompare, createImportLimiter } = require("../lib/recipe-import");
 const { HOUSEHOLD_STATE_BODY_LIMIT_BYTES, capHouseholdState, validateJournalPayload, buildDocumentObjectPath, sanitizeFilename, wouldCreateFolderCycle, collectDescendantFolderIds, SMS_CARRIERS, smsGatewayAddress, rollAnnualNotifyAtForward, choreNotifyAt, parseBankStatementPdfText, extractAccountActivityLabel, isValidEmail, parseImageReminderDraft, parseBatchSuggestions, parseHomeBriefing, parseAssistantPlan, pgDumpArgs, planReminderCandidates } = require("../lib/shared-logic");
 const pdfParse = require("pdf-parse");
@@ -4298,6 +4299,58 @@ app.post("/api/internal/school/digest", requireNotificationSecret, async (req, r
         sent += 1;
       } catch (error) {
         console.error("School digest failed for one person:", error.message);
+      }
+    }
+    res.json({ ok: true, sent, skipped });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// The monthly summary email, for people who turned it on in Profile. Called by Cloud Scheduler on the first days of each month; one email per
+// person per month (the month just ended is recorded, so a repeat call or a catch-up day sends nothing twice). The journal contributes counts only.
+app.post("/api/internal/monthly-digest", requireNotificationSecret, async (req, res, next) => {
+  try {
+    const people = [];
+    if (MEMORY_DB) {
+      for (const record of memoryDb.privateData) {
+        if (record.plans?.monthlyDigest !== true) continue;
+        const user = memoryDb.users.find((item) => item.id === record.user_id);
+        const membership = memoryDb.memberships.find((item) => item.user_id === record.user_id);
+        if (user) people.push({ userId: user.id, email: user.email, name: user.name || "", householdId: membership?.household_id, plans: record.plans, journal: record.journal });
+      }
+    } else {
+      const rows = await pool.query(
+        `SELECT p.user_id, p.plans, p.journal, u.email, u.name,
+                (SELECT household_id FROM household_memberships m WHERE m.user_id = p.user_id ORDER BY m.created_at ASC LIMIT 1) AS household_id
+         FROM user_private_data p JOIN users u ON u.id = p.user_id
+         WHERE p.plans->>'monthlyDigest' = 'true'`
+      );
+      rows.rows.forEach((row) => people.push({ userId: row.user_id, email: row.email, name: row.name || "", householdId: row.household_id, plans: row.plans, journal: row.journal }));
+    }
+    let sent = 0;
+    let skipped = 0;
+    for (const person of people) {
+      try {
+        if (!person.householdId) { skipped += 1; continue; }
+        const timeZone = await householdTimeZone(person.householdId);
+        const monthKey = lastMonthKey(new Date(), timeZone);
+        if (person.plans?.monthlyServer?.monthKey === monthKey) { skipped += 1; continue; }
+        const loaded = await loadHouseholdStateVersioned(person.householdId);
+        if (!loaded) { skipped += 1; continue; }
+        const digest = buildMonthlyDigest({ state: loaded.state, journalEntries: person.journal?.entries || [], monthKey, name: String(person.name || "").split(" ")[0] });
+        // Nothing to say still counts as handled for the month, so it is not retried every day.
+        if (digest) {
+          const result = await sendTransactionalEmail({ to: person.email, subject: digest.subject, text: digest.text, html: `<pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(digest.text)}</pre>` });
+          if (result?.error) { skipped += 1; continue; }
+          sent += 1;
+        } else {
+          skipped += 1;
+        }
+        const latest = (await loadStoredPlans(person.userId)) || person.plans;
+        await saveStoredPlans(person.userId, { ...latest, monthlyServer: { monthKey, sentAt: new Date().toISOString() } });
+      } catch (error) {
+        console.error("Monthly digest failed for one person:", error.message);
       }
     }
     res.json({ ok: true, sent, skipped });

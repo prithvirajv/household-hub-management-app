@@ -637,7 +637,7 @@ test("Journal: write-first composer (fold for mood/gratitude/tags/photos, prompt
 });
 
 test("Journal: star entries, filter by starred/mood/day, a little month calendar (a past empty day starts an entry for it), On this day, Read more for long entries, export as text", () => {
-  for (const part of ["data-journal-star=", "data-journal-starred-filter", "data-journal-mood-filter=", "data-journal-clear-filters", "function renderJournalCalendar(entries)", "data-journal-cal-day=", "data-journal-cal-nav=", "function renderJournalOnThisDay(entries)", "data-journal-expand=", "function journalExportText(entries)", "data-journal-export", "entry.starred = !entry.starred;", "if (journalMoodFilter && entry.mood !== journalMoodFilter) return false;", "if (journalDayFilter && entry.entryDate !== journalDayFilter) return false;"]) assert.ok(app.includes(part), part);
+  for (const part of ["data-journal-star=", "data-journal-starred-filter", "data-journal-mood-filter=", "data-journal-clear-filters", "function renderJournalCalendar(entries)", "data-journal-cal-day=", "data-journal-cal-nav=", "function renderJournalOnThisDay(entries)", "data-journal-expand=", "function journalExportText(entries, photoNames = new Map())", "data-journal-export", "entry.starred = !entry.starred;", "if (journalMoodFilter && entry.mood !== journalMoodFilter) return false;", "if (journalDayFilter && entry.entryDate !== journalDayFilter) return false;"]) assert.ok(app.includes(part), part);
   assert.ok(app.includes("journalComposerDraft = { ...(journalComposerDraft || {}), entryDate: day };"), "an empty day starts an entry dated for it");
   assert.ok(app.includes("captureJournalComposerDraft(); // the list redraws the page"), "searching keeps the half-written entry");
 });
@@ -648,4 +648,9 @@ test("Export, copy and print buttons: Investments, Prices, Partners, Shared expe
   assert.ok(app.includes('if (event.key === "/") {') && app.includes('event.key === "n" || event.key === "N"') && app.includes('else if (event.key === "?")'), "shortcuts");
   assert.ok(app.includes("setTimeout(() => URL.revokeObjectURL(url), 2000);"), "downloads are not cancelled by an instant revoke");
   assert.ok(/journal-private-row/.test(app) && app.indexOf("data-journal-import") < app.indexOf('class="journal-composer card"'), "Import sits at the top of the Journal, so an empty journal can use it");
+});
+
+test("Journal export bundles photos in a zip (stored, with a reader for Import), and Profile has the monthly summary switch", () => {
+  for (const part of ["function zipStore(files)", "function zipReadStored(buffer)", "function dataUrlToBytes(dataUrl)", "function bytesToDataUrl(bytes, mime)", 'link.download = `journal-${dateKey(new Date())}.zip`', 'line.startsWith("Photos: ")', "zipFiles.has(name)", 'id="monthlyDigestBox"', "privateData.plans.monthlyDigest = event.target.checked;"]) assert.ok(app.includes(part), part);
+  assert.ok(app.includes('accept=".txt,.md,.zip,text/plain,application/zip"'));
 });

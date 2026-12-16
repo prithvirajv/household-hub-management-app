@@ -5893,7 +5893,7 @@ function renderJournalFilters(entries) {
     <div class="journal-filter-top">
       <input type="search" id="journalSearchInput" placeholder="Search title, body, tags…" value="${escapeHtml(journalSearchQuery)}" aria-label="Search journal entries">
       <button type="button" class="journal-tag-chip ${journalStarredOnly ? "active" : ""}" data-journal-starred-filter aria-pressed="${journalStarredOnly ? "true" : "false"}" title="Only entries you starred">★ Starred</button>
-      <button type="button" class="ghost" data-journal-export title="Download ${journalFiltersActive() ? "the entries shown" : "every entry"} as a text file (photos are not included)">⬇ Export</button>
+      <button type="button" class="ghost" data-journal-export title="Download ${journalFiltersActive() ? "the entries shown" : "every entry"} as a text file, or as a zip with the photos when entries have photos">⬇ Export</button>
     </div>
     ${tags.length ? `<div class="journal-tag-filter-chips">
       <button type="button" class="journal-tag-chip ${journalActiveTagFilter === "" ? "active" : ""}" data-journal-tag-filter="">All</button>
@@ -5944,14 +5944,14 @@ function renderJournalOnThisDay(entries) {
   </section>`;
 }
 
-function journalExportText(entries) {
+function journalExportText(entries, photoNames = new Map()) {
   const lines = [`# Journal (exported ${new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })})`, ""];
   entries.forEach((entry) => {
     lines.push(`## ${journalEntryFullDateLabel(entry.entryDate)}${entry.title ? ` — ${entry.title}` : ""}${entry.starred ? " ★" : ""}`);
     if (entry.mood) lines.push(`Mood: ${entry.mood}`);
     if (entry.gratitude) lines.push(`Grateful for: ${entry.gratitude}`);
     if ((entry.tags || []).length) lines.push(`Tags: ${entry.tags.map((tag) => `#${tag}`).join(" ")}`);
-    if (entry.photos?.length) lines.push(`(${entry.photos.length} photo${entry.photos.length === 1 ? "" : "s"} not included in this export)`);
+    if (entry.photos?.length) lines.push(photoNames.has(entry.id) ? `Photos: ${photoNames.get(entry.id).join(", ")}` : `(${entry.photos.length} photo${entry.photos.length === 1 ? "" : "s"} not included in this export)`);
     lines.push("", entry.body || "", "", "---", "");
   });
   return lines.join("\n");
@@ -6006,7 +6006,7 @@ function renderJournal() {
   const moreOpen = journalComposerMoreOpen || Boolean(draft.mood || draft.gratitude || draft.tags);
   return `
     <section class="journal-layout journal-layout-wide">
-      <div class="journal-private-row"><p class="private-note journal-private">🔒 Private to you — never shared with other household members.</p><button type="button" class="ghost" data-journal-import title="Add entries from a text file made by Export (entries already in your journal are skipped)">⬆ Import entries</button><input type="file" id="journalImportInput" accept=".txt,.md,text/plain" hidden></div>
+      <div class="journal-private-row"><p class="private-note journal-private">🔒 Private to you — never shared with other household members.</p><button type="button" class="ghost" data-journal-import title="Add entries from a file made by Export, a .txt or a .zip with photos (entries already in your journal are skipped)">⬆ Import entries</button><input type="file" id="journalImportInput" accept=".txt,.md,.zip,text/plain,application/zip" hidden></div>
       <div class="journal-layout-grid">
         <form id="journalComposer" class="journal-composer card">
           <div class="journal-prompt-row">
@@ -10812,6 +10812,12 @@ function renderProfile() {
     </div>`}
     </div>
     <div class="profile-col">
+    ${isDemo || !privateData ? "" : `<div class="card">
+      <div class="card-label">Email</div>
+      <h3>Monthly summary</h3>
+      <label class="canvas-auto"><input type="checkbox" id="monthlyDigestBox" ${privateData.plans?.monthlyDigest ? "checked" : ""}> <span>Email me a short summary on the 1st of each month: what the household spent and on what, net worth and how it moved, and how many days I wrote in my journal.</span></label>
+      <small class="muted">The journal part is only a count; what you write never leaves the app. Sent to ${escapeHtml(sessionUser?.email || "your email")}.</small>
+    </div>`}
     ${learnedRulesCardHtml()}
     ${cleanupCardHtml()}
     </div>
@@ -14016,10 +14022,27 @@ function bindViewEvents() {
   document.querySelector("[data-journal-export]")?.addEventListener("click", () => {
     const entries = journalFilteredEntries(sortedJournalEntries());
     if (!entries.length) { showToast("There is nothing to export yet.", { type: "info" }); return; }
-    const blob = new Blob([journalExportText(entries)], { type: "text/plain;charset=utf-8" });
+    const withPhotos = entries.some((entry) => (entry.photos || []).length);
+    if (!withPhotos) { downloadTextFile(`journal-${dateKey(new Date())}.txt`, "text/plain;charset=utf-8", journalExportText(entries)); return; }
+    // Photos are kept in the entries as data, so they can be bundled: journal.txt plus a photos folder, in one zip.
+    const files = [];
+    const photoNames = new Map();
+    entries.forEach((entry) => {
+      const names = [];
+      (entry.photos || []).forEach((photo, index) => {
+        const decoded = dataUrlToBytes(photo.dataUrl);
+        if (!decoded) return;
+        const name = `photos/${entry.entryDate}-${entry.id.slice(-6)}-${index + 1}.${decoded.extension}`;
+        files.push({ name, bytes: decoded.bytes });
+        names.push(name);
+      });
+      if (names.length) photoNames.set(entry.id, names);
+    });
+    files.unshift({ name: "journal.txt", bytes: new TextEncoder().encode(journalExportText(entries, photoNames)) });
+    const blob = new Blob(zipStore(files), { type: "application/zip" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `journal-${dateKey(new Date())}.txt`;
+    link.download = `journal-${dateKey(new Date())}.zip`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -14107,6 +14130,11 @@ function bindViewEvents() {
     const item = planCanvasItems(wanted).find((candidate) => planCalendarTaskKey(candidate) === button.dataset.canvasAssignmentAdd);
     if (item) addCalendarItemsToPlan([item]);
   }));
+  $("#monthlyDigestBox")?.addEventListener("change", (event) => {
+    privateData.plans.monthlyDigest = event.target.checked;
+    autosavePlans();
+    showToast(event.target.checked ? "You'll get a monthly summary on the 1st." : "The monthly summary email is off.", { type: "info" });
+  });
   $("#canvasDigestBox")?.addEventListener("change", (event) => {
     privateData.plans.canvasDigest = event.target.checked;
     autosavePlans();
@@ -23222,6 +23250,80 @@ document.addEventListener("blur", (event) => {
 // ---------------------------------------------------------------------------------------------------------------------
 // Export, copy and print buttons for the pages (one delegated click handler, so it survives every redraw), plus a few keyboard shortcuts.
 // ---------------------------------------------------------------------------------------------------------------------
+// A minimal zip (stored, no compression: photos are already compressed) so a journal with photos downloads as one file.
+const ZIP_CRC_TABLE = (() => { const table = new Uint32Array(256); for (let n = 0; n < 256; n += 1) { let c = n; for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; } return table; })();
+function zipCrc32(bytes) { let crc = 0xffffffff; for (let i = 0; i < bytes.length; i += 1) crc = ZIP_CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8); return (crc ^ 0xffffffff) >>> 0; }
+
+function zipStore(files) {
+  const encoder = new TextEncoder();
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+  files.forEach((file) => {
+    const name = encoder.encode(file.name);
+    const crc = zipCrc32(file.bytes);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true); local.setUint16(4, 20, true); local.setUint16(6, 0x0800, true); local.setUint16(8, 0, true);
+    local.setUint16(10, 0, true); local.setUint16(12, 0x21, true); // 1980-01-01
+    local.setUint32(14, crc, true); local.setUint32(18, file.bytes.length, true); local.setUint32(22, file.bytes.length, true); local.setUint16(26, name.length, true); local.setUint16(28, 0, true);
+    chunks.push(new Uint8Array(local.buffer), name, file.bytes);
+    const entry = new DataView(new ArrayBuffer(46));
+    entry.setUint32(0, 0x02014b50, true); entry.setUint16(4, 20, true); entry.setUint16(6, 20, true); entry.setUint16(8, 0x0800, true); entry.setUint16(10, 0, true);
+    entry.setUint16(12, 0, true); entry.setUint16(14, 0x21, true); entry.setUint32(16, crc, true); entry.setUint32(20, file.bytes.length, true); entry.setUint32(24, file.bytes.length, true);
+    entry.setUint16(28, name.length, true); entry.setUint32(42, offset, true);
+    central.push(new Uint8Array(entry.buffer), name);
+    offset += 30 + name.length + file.bytes.length;
+  });
+  const centralSize = central.reduce((sum, part) => sum + part.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, centralSize, true); end.setUint32(16, offset, true);
+  return [...chunks, ...central, new Uint8Array(end.buffer)]; // the parts of the file, for new Blob(parts)
+}
+
+// Reads a zip made by zipStore (stored entries only). Returns a Map of file name to bytes, or throws.
+function zipReadStored(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  let end = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 70000); i -= 1) { if (view.getUint32(i, true) === 0x06054b50) { end = i; break; } }
+  if (end < 0) throw new Error("Not a zip file");
+  const count = view.getUint16(end + 10, true);
+  let at = view.getUint32(end + 16, true);
+  const decoder = new TextDecoder();
+  const files = new Map();
+  for (let n = 0; n < count; n += 1) {
+    if (view.getUint32(at, true) !== 0x02014b50) throw new Error("Damaged zip");
+    const method = view.getUint16(at + 10, true);
+    const size = view.getUint32(at + 20, true);
+    const nameLength = view.getUint16(at + 28, true);
+    const extraLength = view.getUint16(at + 30, true);
+    const commentLength = view.getUint16(at + 32, true);
+    const local = view.getUint32(at + 42, true);
+    const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
+    if (method !== 0) throw new Error("This zip is compressed; use a zip made by the Journal's Export.");
+    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+    files.set(name, bytes.slice(start, start + size));
+    at += 46 + nameLength + extraLength + commentLength;
+  }
+  return files;
+}
+
+function dataUrlToBytes(dataUrl) {
+  const match = /^data:([\w/+.-]+);base64,(.*)$/s.exec(String(dataUrl || ""));
+  if (!match) return null;
+  const binary = atob(match[2]);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  const extension = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/heic": "heic" }[match[1]] || "img";
+  return { bytes, extension, mime: match[1] };
+}
+
+function bytesToDataUrl(bytes, mime) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return `data:${mime};base64,${btoa(binary)}`;
+}
+
 function csvFromRows(rows) {
   return `﻿${rows.map((row) => row.map((cell) => csvCell(cell)).join(",")).join("\r\n")}\r\n`;
 }
@@ -23330,6 +23432,7 @@ function parseJournalExport(text) {
       if (!sawBlank && line.startsWith("Mood: ")) { const mood = line.slice(6).trim(); if (journalMoods.includes(mood)) entry.mood = mood; return; }
       if (!sawBlank && line.startsWith("Grateful for: ")) { entry.gratitude = line.slice(14).trim(); return; }
       if (!sawBlank && line.startsWith("Tags: ")) { entry.tags = line.slice(6).split(/\s+/).map((tag) => tag.replace(/^#/, "")).filter(Boolean); return; }
+      if (!sawBlank && line.startsWith("Photos: ")) { entry.photoFiles = line.slice(8).split(",").map((name) => name.trim()).filter(Boolean); return; }
       if (!sawBlank && /^\(\d+ photos? not included/.test(line)) return;
       if (!sawBlank && line === "") { sawBlank = true; return; }
       body.push(line);
@@ -23421,12 +23524,25 @@ document.addEventListener("change", async (event) => {
   const file = event.target.files?.[0];
   event.target.value = "";
   if (!file || !privateData) return;
-  const parsed = parseJournalExport(await file.text());
+  let text = "";
+  let zipFiles = null;
+  if (/\.zip$/i.test(file.name)) {
+    try { zipFiles = zipReadStored(await file.arrayBuffer()); text = new TextDecoder().decode(zipFiles.get("journal.txt") || new Uint8Array()); }
+    catch (error) { showToast(error.message || "Could not read that zip.", { type: "error" }); return; }
+  } else {
+    text = await file.text();
+  }
+  const parsed = parseJournalExport(text);
   if (!parsed.length) { showToast("No entries found. Use a file made by the Journal's Export button.", { type: "error" }); return; }
+  const mimeOf = (name) => ({ jpg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", heic: "image/heic" }[name.split(".").pop().toLowerCase()] || "image/jpeg");
   const have = new Set(privateData.journal.entries.map((entry) => `${entry.entryDate}|${String(entry.title || "").trim().toLowerCase()}|${String(entry.body || "").trim().slice(0, 40)}`));
   const fresh = parsed.filter((entry) => !have.has(`${entry.entryDate}|${entry.title.toLowerCase()}|${entry.body.slice(0, 40)}`));
   const now = new Date().toISOString();
-  fresh.forEach((entry) => privateData.journal.entries.push({ id: uniqueId("journal"), ...entry, photos: [], createdAt: now, updatedAt: now }));
+  fresh.forEach((entry) => {
+    const { photoFiles = [], ...rest } = entry;
+    const photos = zipFiles ? photoFiles.filter((name) => zipFiles.has(name)).slice(0, 8).map((name) => ({ id: uniqueId("photo"), dataUrl: bytesToDataUrl(zipFiles.get(name), mimeOf(name)), createdAt: now })) : [];
+    privateData.journal.entries.push({ id: uniqueId("journal"), ...rest, photos, createdAt: now, updatedAt: now });
+  });
   if (fresh.length) autosaveJournal();
   render();
   showToast(fresh.length ? `Added ${fresh.length} entr${fresh.length === 1 ? "y" : "ies"}${parsed.length > fresh.length ? ` (skipped ${parsed.length - fresh.length} already there)` : ""}.` : "Everything in that file is already in your journal.", { type: "info", duration: 5000 });
