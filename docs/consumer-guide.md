@@ -1499,3 +1499,5 @@ access — safe to explore the whole app without setting anything up first.
 *Shared expenses → Friends: if friends have your own email address saved (a browser autofilled it), a yellow note above the tiles says how many and has one **Clear** button that empties those emails, so you do not need to clear them one by one. Friends with other people's emails are never touched.*
 
 *Meals: each meal slot now has one box. Type to narrow your recipes, tap one to fill the box, or type any meal that is not a recipe and press Enter (or **Plan**). If no recipe matches, a small note says what will be planned.*
+
+*Transactions, bank cards: **Bank stream** is one slim strip when nothing waits (title, "Nothing waiting for review" and the AI choice on the left, **+ Import CSV/PDF** on the right) and grows to the full list when imports need review. **Bank connection** below it is full width: the connection and its **Sync or manage** button on one line, then "Pending at your banks" and "Check against the bank" side by side. Each opens to the full width when you click it.*

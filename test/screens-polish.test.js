@@ -614,3 +614,11 @@ test("Meal planner: one box both searches recipes and takes any typed meal (Ente
   assert.ok(app.includes("data-meal-picker-hint") && app.includes('Plan adds "${typed}" as a meal.'));
   assert.ok(app.includes('input.closest(".meal-slot-picker")?.querySelector("[data-plan-meal-slot]")?.click()'));
 });
+
+test("Transactions, lower section: Bank stream is a slim strip when idle, and Bank connection is full width with the sync line and the two folds side by side", () => {
+  for (const part of ['<div class="bank-stream-title"><h3>Bank stream</h3><small class="muted bank-stream-idle-note">Nothing waiting for review</small>', 'class="section-head bank-stream-head"']) assert.ok(app.includes(part), part);
+  assert.match(css, /#bankStreamCard\.bank-stream-idle \.bank-stream-idle-note \{ display: block; \}/);
+  assert.match(css, /\.transactions-grid > \.side-stack > \.bank-connection-card \{ grid-column: 1 \/ -1; order: -1; display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+  assert.match(css, /\.bank-connection-card > details\.card\[open\] \{ grid-column: 1 \/ -1; \}/);
+  assert.match(css, /\.bank-connection-card > \.soft-card > \.button-row \{ margin-left: auto; \}/);
+});

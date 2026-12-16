@@ -4724,8 +4724,10 @@ function renderTransactions() {
       </div>
       <div class="side-stack">
         <section class="card ${allImported.length || bankImportFeedback ? "" : "bank-stream-idle"}" id="bankStreamCard">
-          <div class="section-head">
-            <div><h3>Bank stream</h3></div>
+          <div class="section-head bank-stream-head">
+            <div class="bank-stream-title"><h3>Bank stream</h3><small class="muted bank-stream-idle-note">Nothing waiting for review</small>
+            <label class="ai-import-toggle" title="Use AI to categorize and tag imports and add them to the ledger; anything it is unsure about stays in Bank stream for review"><input type="checkbox" id="aiImportToggle" ${aiImportEnabled() ? "checked" : ""}> <span>Let AI categorize and file imports <small class="muted">(unsure ones wait here for review)</small></span></label>
+            </div>
             <div class="button-row">
               <label class="documents-upload-button">+ Import CSV/PDF<input type="file" id="bankStreamCsvInput" accept=".csv,text/csv,.pdf,application/pdf"></label>
               <details class="bank-stream-more"><summary class="documents-upload-button secondary-upload" aria-label="More import tools">⋯ More</summary><div class="bank-stream-more-panel">
@@ -4733,7 +4735,6 @@ function renderTransactions() {
               </div></details>
             </div>
           </div>
-          <label class="ai-import-toggle" title="Use AI to categorize and tag imports and add them to the ledger; anything it is unsure about stays in Bank stream for review"><input type="checkbox" id="aiImportToggle" ${aiImportEnabled() ? "checked" : ""}> <span>Let AI categorize and file imports <small class="muted">(unsure ones wait here for review)</small></span></label>
           ${(state.transactionInboxDrafts || []).length ? `<div class="button-row"><button type="button" class="ghost" id="bankStreamAiProcess" ${aiImportRunning ? "disabled" : ""}>${aiImportRunning ? "Working…" : `Let AI categorize and add the ${(state.transactionInboxDrafts || []).length} waiting row${(state.transactionInboxDrafts || []).length === 1 ? "" : "s"}`}</button><small class="muted">Confident rows go to the ledger with a category and tags; the rest stay here for review.</small></div>` : ""}
           ${bankImportFeedback ? `<p class="muted" role="status">${escapeHtml(bankImportFeedback)}</p>` : ""}
           ${postDateFixPanelHtml()}
