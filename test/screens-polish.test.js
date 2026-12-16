@@ -629,3 +629,15 @@ test("Linked accounts (Wealth): a status chip per connection, the bank's warning
   assert.ok(app.indexOf("${householdSizeLineHtml()}\n  </section>`;\n}\n\nfunction renderLinkedMappingPanel") > 0, "the storage line is last in the card");
   assert.ok(app.indexOf("${links.map((link) => `<div class=\"linked-account-row\">") < app.indexOf("${linkedNoticesHtml(links)}"), "the connection and its Sync button come before the warnings");
 });
+
+test("Journal: write-first composer (fold for mood/gratitude/tags/photos, prompts, word count, Ctrl/Cmd+Enter, draft kept as typed) in a layout with a rail", () => {
+  for (const part of ['class="journal-compose-body"', 'class="journal-composer-more" data-keep-open', 'id="journalPromptButton"', "const JOURNAL_PROMPTS = [", "function journalWordCountText(text)", 'event.key === "Enter" && (event.metaKey || event.ctrlKey)', 'journalForm.addEventListener("input", () => { captureJournalComposerDraft(); refreshWordCount(); });', '<aside class="journal-rail"']) assert.ok(app.includes(part), part);
+  assert.ok(!app.includes("Your private journal</h3>") && !app.includes("Capture today"), "no second heading above the form");
+  assert.match(css, /\.journal-layout-grid \{ grid-template-columns: minmax\(0, 1fr\) 280px;/);
+});
+
+test("Journal: star entries, filter by starred/mood/day, a little month calendar (a past empty day starts an entry for it), On this day, Read more for long entries, export as text", () => {
+  for (const part of ["data-journal-star=", "data-journal-starred-filter", "data-journal-mood-filter=", "data-journal-clear-filters", "function renderJournalCalendar(entries)", "data-journal-cal-day=", "data-journal-cal-nav=", "function renderJournalOnThisDay(entries)", "data-journal-expand=", "function journalExportText(entries)", "data-journal-export", "entry.starred = !entry.starred;", "if (journalMoodFilter && entry.mood !== journalMoodFilter) return false;", "if (journalDayFilter && entry.entryDate !== journalDayFilter) return false;"]) assert.ok(app.includes(part), part);
+  assert.ok(app.includes("journalComposerDraft = { ...(journalComposerDraft || {}), entryDate: day };"), "an empty day starts an entry dated for it");
+  assert.ok(app.includes("captureJournalComposerDraft(); // the list redraws the page"), "searching keeps the half-written entry");
+});
