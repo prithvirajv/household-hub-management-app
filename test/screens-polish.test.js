@@ -641,3 +641,11 @@ test("Journal: star entries, filter by starred/mood/day, a little month calendar
   assert.ok(app.includes("journalComposerDraft = { ...(journalComposerDraft || {}), entryDate: day };"), "an empty day starts an entry dated for it");
   assert.ok(app.includes("captureJournalComposerDraft(); // the list redraws the page"), "searching keeps the half-written entry");
 });
+
+test("Export, copy and print buttons: Investments, Prices, Partners, Shared expenses, Notes, Meals, Recipes, Plan, Journal import; one delegated handler; keyboard shortcuts", () => {
+  for (const part of ["data-export-investments", "data-export-prices", "data-export-partners-statement", "data-export-ious", "data-iou-copy-reminder", "data-note-copy-text", "data-note-print", "data-note-clear-checks", "data-grocery-copy", "data-grocery-to-note", "data-grocery-print", "data-recipe-print", "data-recipe-copy", "data-plan-copy-day", "data-plan-print-day", "data-journal-import",
+    "function csvFromRows(rows)", "function printHtmlDocument(title, bodyHtml)", "function parseJournalExport(text)", "function ioReminderText(group)", "Start a new trip (untick all)", 'id="journalImportInput"']) assert.ok(app.includes(part), part);
+  assert.ok(app.includes('if (event.key === "/") {') && app.includes('event.key === "n" || event.key === "N"') && app.includes('else if (event.key === "?")'), "shortcuts");
+  assert.ok(app.includes("setTimeout(() => URL.revokeObjectURL(url), 2000);"), "downloads are not cancelled by an instant revoke");
+  assert.ok(/journal-private-row/.test(app) && app.indexOf("data-journal-import") < app.indexOf('class="journal-composer card"'), "Import sits at the top of the Journal, so an empty journal can use it");
+});

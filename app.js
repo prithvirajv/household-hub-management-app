@@ -5654,6 +5654,9 @@ function renderNoteCard(note) {
         ${(note.checklist || []).some((item) => !item.done && String(item.text || "").trim()) && privateData ? `<button data-note-all-to-plan="${note.id}" type="button">Send open items to today's Plan</button>` : ""}
         ${!note.body && note.showChecklist ? `<button data-note-add-text="${note.id}" type="button">Add text above the list</button>` : ""}
         <button data-duplicate-note="${note.id}" type="button">Make a copy</button>
+        <button data-note-copy-text="${note.id}" type="button">Copy as text</button>
+        <button data-note-print="${note.id}" type="button">Print</button>
+        ${note.showChecklist && (note.checklist || []).some((item) => item.done) ? `<button data-note-clear-checks="${note.id}" type="button">${note.buyingList ? "Start a new trip (untick all)" : "Untick all"}</button>` : ""}
         <button data-toggle-note-checklist="${note.id}" type="button">${note.showChecklist ? "Hide checkboxes" : "Show checkboxes"}</button>
         ${note.showChecklist ? `<button data-toggle-buying-list="${note.id}" type="button">${note.buyingList ? "Not a buying list" : "🛒 Make this a buying list"}</button>` : ""}
         <button data-share-note="${note.id}" type="button">Share</button>
@@ -5728,6 +5731,7 @@ const journalMoodValence = { Excited: 5, Happy: 5, Grateful: 4, Calm: 4, Neutral
 // read-only card - only one at a time, matching the picker/rail pattern
 // used elsewhere (Meals' activeMealSlot, Plan's editingTask).
 let journalEditingEntryId = null;
+let lastPartnersStatement = null;
 let journalMoodFilter = "";
 let journalStarredOnly = false;
 let journalDayFilter = ""; // YYYY-MM-DD picked on the little calendar
@@ -6002,7 +6006,7 @@ function renderJournal() {
   const moreOpen = journalComposerMoreOpen || Boolean(draft.mood || draft.gratitude || draft.tags);
   return `
     <section class="journal-layout journal-layout-wide">
-      <p class="private-note journal-private">🔒 Private to you — never shared with other household members.</p>
+      <div class="journal-private-row"><p class="private-note journal-private">🔒 Private to you — never shared with other household members.</p><button type="button" class="ghost" data-journal-import title="Add entries from a text file made by Export (entries already in your journal are skipped)">⬆ Import entries</button><input type="file" id="journalImportInput" accept=".txt,.md,text/plain" hidden></div>
       <div class="journal-layout-grid">
         <form id="journalComposer" class="journal-composer card">
           <div class="journal-prompt-row">
@@ -6591,6 +6595,7 @@ function renderDailyPlan() {
               <h2>${dayLabel}</h2>
               ${planSelectedDate === planToday ? `<span class="pill">Today</span>` : `<button class="ghost" data-plan-day="today" type="button">Back to today</button>`}
               <span class="muted">${planTodoRows.length ? `${planTodoDone} of ${planTodoRows.length} done` : ""}</span>
+              ${planTodoRows.length ? `<button type="button" class="ghost" data-plan-copy-day title="Copy this day's list as text">Copy</button><button type="button" class="ghost" data-plan-print-day title="Print this day's list">Print</button>` : ""}
             </div>
             <div class="plan-tabs" role="tablist" aria-label="Plan views">
               <button type="button" role="tab" id="planTabList" class="plan-tab ${planTab === "list" ? "active" : ""}" aria-selected="${planTab === "list"}" data-plan-tab="list">List</button>
@@ -7924,7 +7929,7 @@ function personBalanceCard(group) {
   return `<div class="card iou-person-card ${isSettled ? "iou-person-settled" : ""}">
     <div class="iou-person-head">
       <div><span class="card-label">${escapeHtml(group.label)}</span><h3 class="${isSettled ? "" : group.direction === "owed_to_me" ? "positive" : "danger"}">${headline}</h3></div>
-      ${isSettled ? "" : `<button class="ghost" type="button" data-settle-up-person="${escapeHtml(group.key)}">Settle up</button>`}
+      ${isSettled ? "" : `<div class="iou-person-actions"><button class="ghost" type="button" data-iou-copy-reminder="${escapeHtml(group.key)}" title="Copy a friendly message listing what is outstanding, to paste into a text or email">Copy reminder</button><button class="ghost" type="button" data-settle-up-person="${escapeHtml(group.key)}">Settle up</button></div>`}
     </div>
     <details class="iou-person-records">
       <summary>${group.records.length} record${group.records.length === 1 ? "" : "s"}</summary>
@@ -8258,6 +8263,7 @@ function renderPartnersGroupPage() {
     </details>`;
   const hasRows = ownCount > 0;
   const statement = buildPartnersStatement({ ...data, accountIds: [...data.accountIds, PARTNERS_POOL_ID] }, partnersRows(data), partnersRange());
+  lastPartnersStatement = statement;
   const accountName = (id) => state.accounts.find((account) => account.id === id)?.name || "";
   const kindOptions = (selected) => partnersKindList(data).map((kind) => `<option value="${kind.id}" ${kind.id === selected ? "selected" : ""}>${escapeHtml(kind.label)}</option>`).join("");
   const propertyOptions = (selected) => `<option value="">No property</option>${data.properties.map((property) => `<option value="${escapeHtml(property.id)}" ${property.id === selected ? "selected" : ""}>${escapeHtml(property.name)}</option>`).join("")}`;
@@ -8362,6 +8368,7 @@ function renderPartnersGroupPage() {
       <div class="card-label">Partners</div><h3>Statement</h3>
       <div class="partners-toolbar">${rangeSelect}
         <button type="button" class="ghost" id="partnersExportButton">Export setup</button>
+        <button type="button" class="ghost" data-export-partners-statement title="Download the statement (properties, partners, months) as a spreadsheet file">⬇ Export statement</button>
         ${canEdit ? `<label class="partners-file ghost-button">Import setup<input type="file" accept="application/json,.json" id="partnersImportFile" hidden></label>` : ""}</div>
       <div class="partners-tiles">
         ${tile("Rent and income in", exactMoney.format(pool.income))}
@@ -8881,7 +8888,7 @@ function renderIOUs() {
         </form>
       </details>
       </div>
-      ${balances.length ? `<div class="ious-people">${[...balances].sort((a, b) => Number(a.direction === "settled") - Number(b.direction === "settled")).map(personBalanceCard).join("")}</div>` : `<div class="card"><div class="empty-inline">No shared expenses yet</div></div>`}
+      ${balances.length ? `<div class="ious-toolbar"><button type="button" class="ghost" data-export-ious title="Download every record (open and settled) as a spreadsheet file">⬇ Export all records</button></div><div class="ious-people">${[...balances].sort((a, b) => Number(a.direction === "settled") - Number(b.direction === "settled")).map(personBalanceCard).join("")}</div>` : `<div class="card"><div class="empty-inline">No shared expenses yet</div></div>`}
       ${settled.length ? `<details class="card ious-settled-details">
         <summary>Settled (${settled.length})</summary>
         ${settled.map((iou) => iouRow(iou)).join("")}
@@ -8987,7 +8994,7 @@ function renderMeals() {
           <section class="card"><div class="card-label">Nutrition</div><h3>Calories and protein goals</h3>${weekPlans.length
             ? `${progressNumberBlock("Daily calories", nutrition.calories, state.meals.nutritionGoals.calories, "kcal")}${progressNumberBlock("Daily protein", nutrition.protein, state.meals.nutritionGoals.protein, "g")}`
             : `<div class="empty-inline">Nothing planned to measure yet.</div>`}</section>
-          <section class="card"><div class="card-label">Smart grocery list</div><h3>Auto-built from meals</h3>${groceryGroups.length
+          <section class="card"><div class="card-label">Smart grocery list</div><h3>Auto-built from meals</h3>${groceryGroups.length ? `<div class="grocery-actions"><button type="button" class="ghost" data-grocery-copy>Copy list</button><button type="button" class="ghost" data-grocery-to-note title="Make a buying-list note from this list, to shop from your phone">🛒 Send to a buying list</button><button type="button" class="ghost" data-grocery-print>Print</button></div>` : ""}${groceryGroups.length
             ? groceryGroups.map((group) => `<div class="grocery-aisle-group"><h4>${group.aisle}</h4>${group.items.slice(0, 8).map((item) => compactRow(escapeHtml(item.ingredient), "from meal plan", item.count > 1 ? `×${item.count}` : "")).join("")}</div>`).join("")
             : `<div class="empty-inline">Plan a meal to build your grocery list.</div>`}</section>
         </div>
@@ -9200,6 +9207,8 @@ function renderRecipeDetailDialog(recipe) {
       ${(recipe.sources || []).length > 1 || (recipe.differences || []).length ? renderRecipeVersionsHtml({ sources: recipe.sources || (recipe.sourceUrl ? [{ url: recipe.sourceUrl, label: "" }] : []), differences: recipe.differences || [], versionCount: Math.max(1, (recipe.sources || []).length) }) : (recipe.sourceUrl ? `<p class="recipe-detail-source"><a href="${escapeHtml(recipe.sourceUrl)}" target="_blank" rel="noopener noreferrer">▶ Open ${escapeHtml(recipeSourceLabel(recipe.sourceUrl))}</a></p>` : "")}
     </div>
     <footer class="recipe-detail-actions">
+      <button type="button" class="ghost" data-recipe-print="${escapeHtml(recipe.id)}">Print</button>
+      <button type="button" class="ghost" data-recipe-copy="${escapeHtml(recipe.id)}">Copy</button>
       <button type="button" class="ghost" data-recipe-add-video="${escapeHtml(recipe.id)}" title="Read another video of this recipe and merge it in, noting what is different">+ Add another video</button>
       <button type="button" class="ghost" data-select-recipe="${escapeHtml(recipe.id)}">Use in Meals</button>
       <button type="button" class="ghost" data-edit-recipe="${escapeHtml(recipe.id)}">Edit</button>
@@ -9390,6 +9399,7 @@ function renderInvestments() {
       <span class="inv-eyebrow">Household portfolio</span>
       <div class="inv-total">${money.format(snap.total)}</div>
       <p class="inv-sub">${snap.groups.length} account${snap.groups.length === 1 ? "" : "s"} · ${positionCount} position${positionCount === 1 ? "" : "s"} · ${escapeHtml(investmentsPricedAtText())}
+        <button type="button" class="ghost inv-refresh" data-export-investments title="Download every holding (shares, price, value, cost, gain or loss) as a spreadsheet file">⬇ Export holdings</button>
         <button type="button" class="ghost inv-refresh" id="investmentsRefreshPrices" ${investmentsPriceBusy ? "disabled" : ""}>${investmentsPriceBusy ? "Updating…" : "Refresh prices"}</button>
         <span id="investmentsPriceStatus" class="muted" role="status">${escapeHtml(investmentsPriceStatus)}</span></p>
       <div class="inv-strip" role="img" aria-label="Accounts by size, coloured by owner">${snap.groups.map((group) => `<span style="flex:${Math.max(group.value, 1)};background:${colorOf(group.owner)}" title="${escapeHtml(group.owner)} · ${escapeHtml(group.name)}: ${money.format(group.value)}"></span>`).join("")}</div>
@@ -9562,6 +9572,7 @@ function renderPrices() {
       <span class="inv-eyebrow">Item prices</span>
       <div class="prices-headline">${groups.length} product${groups.length === 1 ? "" : "s"} from ${priceReceipts.length} receipt${priceReceipts.length === 1 ? "" : "s"}</div>
       <p class="muted">${itemCount} item${itemCount === 1 ? "" : "s"}${dates.length ? `, ${escapeHtml(formatShortDate(dates[0]))} to ${escapeHtml(formatShortDate(dates[dates.length - 1]))}` : ""}. Prices are what you paid per unit after discounts; a product is compared only with the same product in the same unit (per lb, each, per dozen…).</p>
+    <p><button type="button" class="ghost" data-export-prices title="Download every purchase (date, shop, item, quantity, unit price) as a spreadsheet file">⬇ Export price history</button></p>
     </section>
     ${dearer.length || gaps.length ? `<section class="price-lookup">
       ${dearer.length ? `<div class="price-look"><h3>Dearer than usual lately</h3>${dearer.map((group) => `<div class="price-look-row"><b>${escapeHtml(group.label)}</b> ${money(group.last.price)} ${group.unitLabel} at ${escapeHtml(group.last.shopName)}, ${priceSigned(group.verdict.percent)} against your usual ${money(group.verdict.average)}</div>`).join("")}</div>` : ""}
@@ -19471,7 +19482,7 @@ function downloadTextFile(filename, mimeType, text) {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 2000); // revoking at once can cancel the download in some browsers
 }
 
 // Turns a parsed import draft (from icsEventsToCalendarDrafts or
@@ -23206,3 +23217,236 @@ document.addEventListener("blur", (event) => {
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }
 }, true);
+
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Export, copy and print buttons for the pages (one delegated click handler, so it survives every redraw), plus a few keyboard shortcuts.
+// ---------------------------------------------------------------------------------------------------------------------
+function csvFromRows(rows) {
+  return `﻿${rows.map((row) => row.map((cell) => csvCell(cell)).join(",")).join("\r\n")}\r\n`;
+}
+
+function downloadCsvFile(name, rows) {
+  downloadTextFile(`${name}-${dateKey(new Date())}.csv`, "text/csv;charset=utf-8", csvFromRows(rows));
+}
+
+async function copyTextToClipboard(text, doneMessage) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(doneMessage, { type: "info", duration: 2500 });
+  } catch (_error) {
+    showToast("Could not copy. Your browser blocked it.", { type: "error" });
+  }
+}
+
+// Prints a small stand-alone page (the app itself is not laid out for paper): a hidden frame, so no pop-up blocker is involved.
+function printHtmlDocument(title, bodyHtml) {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
+  document.body.appendChild(frame);
+  const doc = frame.contentWindow.document;
+  doc.open();
+  doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>
+    body{font:14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;color:#111;margin:28px;max-width:720px}
+    h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:18px 0 6px} .meta{color:#555;margin:0 0 14px}
+    ul,ol{margin:6px 0 6px 20px;padding:0} li{margin:3px 0} .box{display:inline-block;width:11px;height:11px;border:1.4px solid #333;border-radius:2px;margin-right:8px;vertical-align:-1px}
+    .done{color:#777;text-decoration:line-through} li.sub{margin-left:22px} li.chk{list-style:none;margin-left:-20px} p{white-space:pre-wrap;margin:6px 0}
+  </style></head><body>${bodyHtml}</body></html>`);
+  doc.close();
+  const cleanup = () => setTimeout(() => frame.remove(), 1500);
+  frame.contentWindow.onafterprint = cleanup;
+  setTimeout(() => { frame.contentWindow.focus(); frame.contentWindow.print(); cleanup(); }, 250);
+}
+
+function noteToPlainText(note) {
+  const lines = [];
+  if (note.title) lines.push(note.title);
+  if (note.body) lines.push(note.body);
+  const byId = new Map((note.checklist || []).map((item) => [item.id, item]));
+  (note.checklist || []).filter((item) => String(item.text || "").trim()).forEach((item) => {
+    const indent = item.parentId && byId.has(item.parentId) ? "    " : "";
+    lines.push(note.showChecklist === false ? `${indent}- ${item.text}` : `${indent}${item.done ? "[x]" : "[ ]"} ${item.text}`);
+  });
+  return lines.join("\n");
+}
+
+function noteToPrintHtml(note) {
+  const byId = new Map((note.checklist || []).map((item) => [item.id, item]));
+  const items = (note.checklist || []).filter((item) => String(item.text || "").trim());
+  return `<h1>${escapeHtml(note.title || "Untitled note")}</h1>${note.body ? `<p>${escapeHtml(note.body)}</p>` : ""}${items.length ? `<ul>${items.map((item) => `<li class="chk ${item.parentId && byId.has(item.parentId) ? "sub" : ""}"><span class="box"></span><span class="${item.done ? "done" : ""}">${escapeHtml(item.text)}</span></li>`).join("")}</ul>` : ""}`;
+}
+
+function groceryPlainText() {
+  return groceryListByAisle().map((group) => `${group.aisle}\n${group.items.map((item) => `- ${item.ingredient}${item.count > 1 ? ` x${item.count}` : ""}`).join("\n")}`).join("\n\n");
+}
+
+function recipeToPlainText(recipe) {
+  const lines = [recipe.name, ""];
+  if (recipe.calories || recipe.protein) lines.push(`${recipe.calories} cal · ${recipe.protein}g protein`, "");
+  lines.push("Ingredients", ...(recipe.ingredients || []).map((item) => `- ${item}`));
+  if ((recipe.steps || []).length) lines.push("", "Steps", ...recipe.steps.map((step, index) => `${index + 1}. ${step}`));
+  const tips = (recipe.tips || []).map((tip) => tip.text).filter(Boolean);
+  if (tips.length) lines.push("", "Tips", ...tips.map((tip) => `- ${tip}`));
+  return lines.join("\n");
+}
+
+function recipeToPrintHtml(recipe) {
+  const tips = (recipe.tips || []).filter((tip) => tip.text);
+  return `<h1>${escapeHtml(recipe.name)}</h1>${recipe.calories || recipe.protein ? `<p class="meta">${escapeHtml(`${recipe.calories} cal · ${recipe.protein}g protein`)}</p>` : ""}
+    <h2>Ingredients</h2><ul>${(recipe.ingredients || []).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+    ${(recipe.steps || []).length ? `<h2>Steps</h2><ol>${recipe.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>` : ""}
+    ${tips.length ? `<h2>Tips</h2><ul>${tips.map((tip) => `<li>${escapeHtml(tip.text)}</li>`).join("")}</ul>` : ""}`;
+}
+
+function planDayLines() {
+  const tasks = privateData.plans.tasks.filter((task) => task.bucket === "daily" && dailyTaskOccursOnDate(task, planSelectedDate));
+  const timed = tasks.filter((task) => task.startTime).sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+  return [...timed, ...tasks.filter((task) => !task.startTime)].map((task) => ({ done: isDailyTaskDoneOnDate(task, planSelectedDate), title: task.title, time: task.startTime || "" }));
+}
+
+function ioReminderText(group) {
+  const who = group.label;
+  const lines = group.records.map((iou) => `- ${exactMoney.format(iou.amount)}${iou.reason ? ` for ${iou.reason}` : ""} (${formatShortDate(iou.date)})`);
+  if (group.direction === "owed_to_me") return `Hi ${who}, a friendly reminder about ${exactMoney.format(Math.abs(group.net))} you owe me:\n${lines.join("\n")}\nThanks!`;
+  return `Hi ${who}, I owe you ${exactMoney.format(Math.abs(group.net))}:\n${lines.join("\n")}\nI will settle up soon.`;
+}
+
+// The text export written by Journal's Export button, read back into entries (one "## <date> — <title>" block each).
+function parseJournalExport(text) {
+  const entries = [];
+  const blocks = String(text || "").split(/^## /m).slice(1);
+  blocks.forEach((block) => {
+    const lines = block.replace(/\r/g, "").split("\n");
+    const head = lines.shift() || "";
+    const parsedDate = new Date(head.split(" — ")[0].replace(/ ★$/, ""));
+    if (Number.isNaN(parsedDate.getTime())) return;
+    const entryDate = dateKey(parsedDate);
+    const title = head.includes(" — ") ? head.slice(head.indexOf(" — ") + 3).replace(/ ★$/, "").trim() : "";
+    const entry = { entryDate, title, mood: "", gratitude: "", tags: [], starred: / ★$/.test(head) };
+    const body = [];
+    let sawBlank = false;
+    lines.forEach((line) => {
+      if (!sawBlank && line.startsWith("Mood: ")) { const mood = line.slice(6).trim(); if (journalMoods.includes(mood)) entry.mood = mood; return; }
+      if (!sawBlank && line.startsWith("Grateful for: ")) { entry.gratitude = line.slice(14).trim(); return; }
+      if (!sawBlank && line.startsWith("Tags: ")) { entry.tags = line.slice(6).split(/\s+/).map((tag) => tag.replace(/^#/, "")).filter(Boolean); return; }
+      if (!sawBlank && /^\(\d+ photos? not included/.test(line)) return;
+      if (!sawBlank && line === "") { sawBlank = true; return; }
+      body.push(line);
+    });
+    while (body.length && (body[body.length - 1] === "" || body[body.length - 1] === "---")) body.pop();
+    entry.body = body.join("\n").trim();
+    if (entry.body || entry.title) entries.push(entry);
+  });
+  return entries;
+}
+
+document.addEventListener("click", (event) => {
+  const target = event.target.closest("[data-export-investments], [data-export-prices], [data-export-partners-statement], [data-export-ious], [data-iou-copy-reminder], [data-note-copy-text], [data-note-print], [data-note-clear-checks], [data-grocery-copy], [data-grocery-to-note], [data-grocery-print], [data-recipe-print], [data-recipe-copy], [data-plan-copy-day], [data-plan-print-day], [data-journal-import]");
+  if (!target) return;
+  const data = target.dataset;
+  if ("exportInvestments" in data) {
+    const snap = investmentsSnapshot(state.goals.netWorth.assets, investmentsSanitizeMeta(state.goals.investmentsView));
+    const rows = [["Account", "Owner", "Tax bucket", "Symbol", "Name", "Type", "Shares", "Price", "Value", "Cost per share", "Gain or loss", "Gain or loss %"]];
+    snap.groups.forEach((group) => group.rows.forEach((row) => {
+      const item = (state.goals.netWorth.assets || []).find((asset) => asset.id === row.id) || {};
+      const gain = holdingGainLoss(item);
+      rows.push([group.name, group.owner, group.tax, row.symbol, row.name, row.cls, row.shares, row.price, row.value.toFixed(2), gain.hasCostBasis ? Number(item.costBasis) : "", gain.hasCostBasis ? gain.amount.toFixed(2) : "", gain.hasCostBasis ? gain.percent.toFixed(1) : ""]);
+    }));
+    rows.push([], ["Total", "", "", "", "", "", "", "", snap.total.toFixed(2)]);
+    downloadCsvFile("holdings", rows);
+  } else if ("exportPrices" in data) {
+    const body = [];
+    priceAnalyze(priceReceipts || []).forEach((group) => group.purchases.forEach((purchase) => body.push([purchase.date, purchase.shopName, purchase.name, group.label, purchase.qty, purchase.unit, purchase.amount, purchase.discount, purchase.price, group.unitLabel])));
+    body.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    downloadCsvFile("price-history", [["Date", "Shop", "Item", "Product", "Quantity", "Unit", "Amount paid", "Discount", "Price per unit", "Per"], ...body]);
+  } else if ("exportPartnersStatement" in data) {
+    const statement = lastPartnersStatement;
+    if (!statement) return;
+    const rows = [["PROPERTIES"], ["Property", "Income", "Loan", "HOA", "Repairs and expenses", "Net"]];
+    statement.properties.forEach((row) => rows.push([row.name, row.income, row.loan, row.hoa, row.repair + row.expense, row.net]));
+    rows.push([], ["PARTNERS"], ["Partner", "Share %", "Contributed", "Withdrawn", "Share of net", "Balance", "To square up (+ send, - receive)"]);
+    statement.partners.forEach((row) => rows.push([row.name, row.effectivePct.toFixed(0), row.contributed, row.withdrawn, row.share, row.balance, row.toSquare]));
+    rows.push([], ["MONTHS"], ["Month", "Income", "Expenses", "Net", "Contributions", "Withdrawals"]);
+    statement.months.forEach((row) => rows.push([row.month, row.income, row.expenses, row.net, row.contributions, row.withdrawals]));
+    downloadCsvFile("partners-statement", rows);
+  } else if ("exportIous" in data) {
+    const rows = [["Date", "Person", "Direction", "Amount", "Reason", "Settled"]];
+    [...state.ious].sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach((iou) => rows.push([iou.date, iou.person, iou.direction === "owed_to_me" ? "They owe me" : "I owe them", iou.amount, iou.reason || "", iou.settled ? "yes" : "no"]));
+    downloadCsvFile("shared-expenses", rows);
+  } else if ("iouCopyReminder" in data) {
+    const group = netBalancesByPerson(state.ious).find((entry) => entry.key === data.iouCopyReminder);
+    if (group) void copyTextToClipboard(ioReminderText(group), `Reminder for ${group.label} copied.`);
+  } else if ("noteCopyText" in data || "notePrint" in data || "noteClearChecks" in data) {
+    const id = data.noteCopyText || data.notePrint || data.noteClearChecks;
+    const note = state.notes.entries.find((item) => item.id === id);
+    if (!note) return;
+    target.closest("details")?.removeAttribute("open");
+    if ("noteCopyText" in data) void copyTextToClipboard(noteToPlainText(note), "Note copied as text.");
+    else if ("notePrint" in data) printHtmlDocument(note.title || "Note", noteToPrintHtml(note));
+    else { (note.checklist || []).forEach((item) => { item.done = false; }); autosaveState(); render(); showToast(note.buyingList ? "List ready for the next trip." : "All items unticked.", { type: "info", duration: 2500 }); }
+  } else if ("groceryCopy" in data) {
+    void copyTextToClipboard(groceryPlainText(), "Grocery list copied.");
+  } else if ("groceryPrint" in data) {
+    printHtmlDocument("Grocery list", `<h1>Grocery list</h1>${groceryListByAisle().map((group) => `<h2>${escapeHtml(group.aisle)}</h2><ul>${group.items.map((item) => `<li class="chk"><span class="box"></span>${escapeHtml(item.ingredient)}${item.count > 1 ? ` ×${item.count}` : ""}</li>`).join("")}</ul>`).join("")}`);
+  } else if ("groceryToNote" in data) {
+    const items = groceryListByAisle().flatMap((group) => group.items.map((item) => `${item.ingredient}${item.count > 1 ? ` ×${item.count}` : ""}`));
+    if (!items.length) return;
+    const now = new Date().toISOString();
+    state.notes.entries.unshift({
+      id: uniqueId("note"), title: `Groceries · ${formatShortDate(dateKey(new Date()))}`, body: "", checklist: items.map((text) => ({ id: uniqueId("item"), text, done: false })),
+      labels: [], reminder: "", reminderAt: "", color: "#ffffff", pinned: false, archived: false, trashed: false, showChecklist: true, buyingList: true,
+      createdAt: now, updatedAt: now
+    });
+    autosaveState();
+    showToast(`Made a buying list with ${items.length} item${items.length === 1 ? "" : "s"} in Notes.`, { type: "info", actionLabel: "Open Notes", onAction: () => { void goToViewAndRun("notes", () => {}); }, duration: 7000 });
+  } else if ("recipePrint" in data || "recipeCopy" in data) {
+    const recipe = recipeById(data.recipePrint || data.recipeCopy);
+    if (!recipe) return;
+    if ("recipePrint" in data) printHtmlDocument(recipe.name, recipeToPrintHtml(recipe));
+    else void copyTextToClipboard(recipeToPlainText(recipe), "Recipe copied.");
+  } else if ("planCopyDay" in data) {
+    const label = new Date(`${planSelectedDate}T00:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+    void copyTextToClipboard([label, ...planDayLines().map((line) => `${line.done ? "[x]" : "[ ]"} ${line.time ? `${line.time} ` : ""}${line.title}`)].join("\n"), "Today's plan copied.");
+  } else if ("planPrintDay" in data) {
+    const label = new Date(`${planSelectedDate}T00:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+    printHtmlDocument(`Plan · ${label}`, `<h1>${escapeHtml(label)}</h1><ul>${planDayLines().map((line) => `<li class="chk"><span class="box"></span><span class="${line.done ? "done" : ""}">${line.time ? `<b>${escapeHtml(line.time)}</b> ` : ""}${escapeHtml(line.title)}</span></li>`).join("")}</ul>`);
+  } else if ("journalImport" in data) {
+    $("#journalImportInput")?.click();
+  }
+});
+
+document.addEventListener("change", async (event) => {
+  if (event.target.id !== "journalImportInput") return;
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (!file || !privateData) return;
+  const parsed = parseJournalExport(await file.text());
+  if (!parsed.length) { showToast("No entries found. Use a file made by the Journal's Export button.", { type: "error" }); return; }
+  const have = new Set(privateData.journal.entries.map((entry) => `${entry.entryDate}|${String(entry.title || "").trim().toLowerCase()}|${String(entry.body || "").trim().slice(0, 40)}`));
+  const fresh = parsed.filter((entry) => !have.has(`${entry.entryDate}|${entry.title.toLowerCase()}|${entry.body.slice(0, 40)}`));
+  const now = new Date().toISOString();
+  fresh.forEach((entry) => privateData.journal.entries.push({ id: uniqueId("journal"), ...entry, photos: [], createdAt: now, updatedAt: now }));
+  if (fresh.length) autosaveJournal();
+  render();
+  showToast(fresh.length ? `Added ${fresh.length} entr${fresh.length === 1 ? "y" : "ies"}${parsed.length > fresh.length ? ` (skipped ${parsed.length - fresh.length} already there)` : ""}.` : "Everything in that file is already in your journal.", { type: "info", duration: 5000 });
+});
+
+// Keyboard shortcuts when you are not typing in a box: "/" jumps to the page's search (or opens the search), "n" goes to the page's "add" box, "?" opens Help.
+document.addEventListener("keydown", (event) => {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const active = document.activeElement;
+  if (active && (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable)) return;
+  if (document.querySelector("dialog[open]")) return;
+  if (event.key === "/") {
+    event.preventDefault();
+    const box = document.querySelector("#view input[type=search]");
+    if (box) { box.focus(); box.select?.(); } else $("#globalSearchButton")?.click();
+  } else if (event.key === "n" || event.key === "N") {
+    const box = [...document.querySelectorAll("#view form textarea, #view form input:not([type=hidden]):not([type=search]):not([type=date]):not([type=file]):not([type=checkbox]):not([type=radio]):not([type=number]):not([type=time])")].find((el) => el.offsetParent !== null && !el.closest("details:not([open])"));
+    if (box) { event.preventDefault(); box.scrollIntoView({ block: "center" }); box.focus(); }
+  } else if (event.key === "?") {
+    event.preventDefault();
+    $("#helpButton")?.click();
+  }
+});

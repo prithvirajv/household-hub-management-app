@@ -11144,3 +11144,15 @@ html[data-theme="dark"] .tx-tool-label { color: var(--text); }
 .journal-otd-row span { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html[data-theme="dark"] :is(.journal-composer-more > summary, .journal-readmore, .journal-otd-row b, .partners-subfold > summary) { --green: #6ee5be; }
 html[data-theme="dark"] .journal-cal-day.active { color: #06241a; }
+
+/* Export / copy / print buttons added across the pages. */
+.ious-toolbar { display: flex; justify-content: flex-end; margin: 0 0 0.6rem; }
+.ious-toolbar .ghost, .grocery-actions .ghost, .plan-day-title .ghost { min-height: 36px; padding: 0 0.8rem; font-size: 0.85rem; }
+.iou-person-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; }
+.iou-person-actions .ghost { min-height: 36px; }
+.grocery-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.2rem 0 0.6rem; }
+.prices-hero .ghost { min-height: 36px; }
+.partners-toolbar .ghost { min-height: 36px; }
+.journal-private-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.journal-private-row .private-note { margin: 0; }
+.journal-private-row .ghost { min-height: 36px; padding: 0 0.8rem; font-size: 0.85rem; }
