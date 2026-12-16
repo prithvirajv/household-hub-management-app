@@ -385,6 +385,38 @@ if ! gcloud scheduler jobs "${overspend_verb}" http "${OVERSPEND_JOB:-familyloop
   echo "Warning: could not ${overspend_verb} the Cloud Scheduler job for the overspend alerts; they will not be sent." >&2
 fi
 
+# Bill reminders (Profile): two days before an unpaid monthly bill is due, and the day after.
+BILLS_URI="${APP_BASE_URL:-${SERVICE_URL}}/api/internal/bill-reminders"
+if gcloud scheduler jobs describe "${BILLS_JOB:-familyloop-bill-reminders}" --project "${PROJECT_ID}" --location "${REGION}" >/dev/null 2>&1; then
+  bills_verb="update"; bills_headers="--update-headers"
+else
+  bills_verb="create"; bills_headers="--headers"
+fi
+if ! gcloud scheduler jobs "${bills_verb}" http "${BILLS_JOB:-familyloop-bill-reminders}" \
+  --project "${PROJECT_ID}" --location "${REGION}" \
+  --schedule "${BILLS_SCHEDULE:-0 8 * * *}" --time-zone "${LINKED_SYNC_TIME_ZONE}" \
+  --uri "${BILLS_URI}" --http-method POST \
+  "${bills_headers}" "Authorization=Bearer ${NOTIFICATION_SECRET},Content-Type=application/json" \
+  --message-body "{}" --attempt-deadline 300s --max-retry-attempts 1 >/dev/null 2>&1; then
+  echo "Warning: could not ${bills_verb} the Cloud Scheduler job for bill reminders (profile): two days before an unpaid monthly bill is due, and the day after.; it will not run." >&2
+fi
+
+# The weekly summary email (Profile): Sunday mornings, only to people who turned it on.
+WEEKLY_URI="${APP_BASE_URL:-${SERVICE_URL}}/api/internal/weekly-digest"
+if gcloud scheduler jobs describe "${WEEKLY_JOB:-familyloop-weekly-digest}" --project "${PROJECT_ID}" --location "${REGION}" >/dev/null 2>&1; then
+  weekly_verb="update"; weekly_headers="--update-headers"
+else
+  weekly_verb="create"; weekly_headers="--headers"
+fi
+if ! gcloud scheduler jobs "${weekly_verb}" http "${WEEKLY_JOB:-familyloop-weekly-digest}" \
+  --project "${PROJECT_ID}" --location "${REGION}" \
+  --schedule "${WEEKLY_SCHEDULE:-0 8 * * 0}" --time-zone "${LINKED_SYNC_TIME_ZONE}" \
+  --uri "${WEEKLY_URI}" --http-method POST \
+  "${weekly_headers}" "Authorization=Bearer ${NOTIFICATION_SECRET},Content-Type=application/json" \
+  --message-body "{}" --attempt-deadline 300s --max-retry-attempts 1 >/dev/null 2>&1; then
+  echo "Warning: could not ${weekly_verb} the Cloud Scheduler job for the weekly summary email (profile): sunday mornings, only to people who turned it on.; it will not run." >&2
+fi
+
 echo "Cloud Run URL: ${SERVICE_URL}"
 if [[ "${USE_CLOUD_SQL}" == "true" ]]; then
   echo "Cloud SQL instance: ${CONNECTION_NAME}"

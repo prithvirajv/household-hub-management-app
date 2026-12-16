@@ -304,6 +304,8 @@ function plansForBrowser(plans) {
   delete next.canvasServer; // server-owned bookkeeping (when the school email last went out)
   delete next.monthlyServer; // likewise for the monthly summary
   delete next.alertServer; // and the overspend alerts
+  delete next.billServer; // bill reminders
+  delete next.weeklyServer; // and the weekly summary
   if (Array.isArray(next.canvasFeeds)) next.canvasFeeds = next.canvasFeeds.map(publicFeed);
   return next;
 }
@@ -315,9 +317,13 @@ function plansWithStoredFeeds(incoming, stored) {
   delete next.canvasServer;
   delete next.monthlyServer;
   delete next.alertServer;
+  delete next.billServer;
+  delete next.weeklyServer;
   if (stored && Array.isArray(stored.canvasFeeds) && stored.canvasFeeds.length) next.canvasFeeds = stored.canvasFeeds;
   if (stored && stored.canvasServer) next.canvasServer = stored.canvasServer;
   if (stored && stored.alertServer) next.alertServer = stored.alertServer;
+  if (stored && stored.billServer) next.billServer = stored.billServer;
+  if (stored && stored.weeklyServer) next.weeklyServer = stored.weeklyServer;
   if (stored && stored.monthlyServer) next.monthlyServer = stored.monthlyServer; // when the monthly summary was last sent (the browser never writes it)
   return next;
 }

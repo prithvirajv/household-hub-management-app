@@ -1525,3 +1525,15 @@ access — safe to explore the whole app without setting anything up first.
 *Print: **Budget → 🖨 Print this month** (planned, spent and left, line by line) and **Reports → 🖨 Print** (income and spending by month, spending by category, budget against actual for the range you picked).*
 
 *On the phone: Journal entries can be starred (and show on the web too) and "On this day" appears; **More → Prices** (what things cost you, from your receipts) and **More → Investments** (total, accounts, biggest positions) are read-only screens.*
+
+*Bills and the week ahead: in **Profile** you can turn on **bill reminders** (an email and a phone notification two days before an unpaid monthly bill is due, and one the day after if it is still unpaid) and a **weekly summary** (every Sunday morning: last week's spending by category, how far through this month's plan you are, unpaid bills due this week and what is on the calendar). Overspend alerts now reach your phone too, when the app is installed. A bill counts as paid once what you spent on its line this month reaches what you planned, or you dismissed its reminder.*
+
+*Shared expenses: when someone owes you, **Share** sends the reminder text through your phone's share sheet (Messages, WhatsApp, email; on a computer it copies the text), and **Venmo request** opens a Venmo page with the amount and a note filled in. The first time it asks for that person's Venmo username and remembers it on this device only.*
+
+*Meals: the grocery list now adds up real amounts. "2 onions" in one recipe and "1 onion" in another show as **onions (3)**; "1 cup flour" and "2 tbsp flour" as **flour (1 cup 2 tbsp)**. Cups and ounces are listed side by side, never converted into each other. A line with no amount ("salt") shows how many meals use it, as before. The same wording is used by Copy, Print and **Save as a buying list**.*
+
+*Your data: **Profile → Download everything** makes one zip on your device with your budget, transactions, shared expenses, assets and debts as spreadsheets, each note and recipe as a text file, and your journal with its photos. Nothing is uploaded.*
+
+*Journal: photos open full screen (arrow keys or the buttons move between them, Esc closes); each entry has a **⋯** menu to Copy, Share or Print just that entry; tags on an entry are buttons that filter to that tag; search words are highlighted; **Focus** fills the screen with the writing box (Esc leaves, saving leaves too); **Today / Yesterday** buttons set the date for catching up; a small "Draft kept" note shows your unsaved writing is safe.*
+
+*On the phone: the Journal has the "Need an idea?" prompts, a word count and a Share button on each entry; Home shows receipts that arrived by email since you last pressed Got it; Plan can share a day's list as text. These need your next EAS build.*

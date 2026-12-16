@@ -2393,6 +2393,7 @@ function render() {
   if (!state) return;
   // "Needs a category" only lasts while the person is on Transactions.
   if (currentView !== "transactions") ledgerNeedsCategoryOnly = false;
+  if (currentView !== "journal") { journalFocusMode = false; document.body.classList.remove("journal-focus-open"); }
   // Captured once per household so the server can format reminder-email due
   // times in the household's own timezone instead of the server container's
   // (see notificationCandidates/formatDueLabel in server/index.js).
@@ -5750,6 +5751,7 @@ const JOURNAL_PROMPTS = [
   "How did you take care of yourself today?", "What was hard today, and what helped?", "What would you tell yourself a year ago?",
   "What is a place you would love to be right now?", "What did the kids say or do today that you want to keep?", "If today had a title, what would it be?"
 ];
+let journalFocusMode = false; // the composer filling the screen for distraction-free writing
 let journalComposerMoreOpen = false; // the composer's "mood, gratitude, tags or photos" fold
 let journalSearchQuery = "";
 let journalActiveTagFilter = "";
@@ -5866,6 +5868,22 @@ function journalEntriesByMonth(entries) {
   return groups;
 }
 
+// Escapes text for the page and marks the search words in it (never inside an &amp;-style entity).
+function journalHighlight(text) {
+  const safe = escapeHtml(text || "");
+  const query = journalSearchQuery.trim();
+  if (!query) return safe;
+  const pattern = new RegExp(escapeHtml(query).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  return safe.split(/(&[a-z0-9#]+;)/i).map((part, index) => (index % 2 ? part : part.replace(pattern, (match) => `<mark>${match}</mark>`))).join("");
+}
+
+// One entry as plain text (what the text export writes for it, without the file heading).
+function journalEntryPlainText(entry) {
+  return journalExportText([entry]).split("\n").slice(2)
+    .filter((line) => !/^\(\d+ photos? not included in this export\)$/.test(line) && line !== "---")
+    .map((line, index) => (index === 0 ? line.replace(/^## /, "") : line)).join("\n").trim();
+}
+
 function renderJournalStats(entries) {
   return `<section class="card journal-stats-card">
     <div class="journal-stats-row">
@@ -5948,6 +5966,25 @@ function renderJournalOnThisDay(entries) {
   </section>`;
 }
 
+// journal.txt plus a photos folder for entries that carry photos; `prefix` puts them inside a folder of a bigger zip.
+function journalZipFiles(entries, prefix = "") {
+  const files = [];
+  const photoNames = new Map();
+  entries.forEach((entry) => {
+    const names = [];
+    (entry.photos || []).forEach((photo, index) => {
+      const decoded = dataUrlToBytes(photo.dataUrl);
+      if (!decoded) return;
+      const name = `${prefix}photos/${entry.entryDate}-${entry.id.slice(-6)}-${index + 1}.${decoded.extension}`;
+      files.push({ name, bytes: decoded.bytes });
+      names.push(`photos/${name.split("/photos/").pop().replace(/^photos\//, "")}`);
+    });
+    if (names.length) photoNames.set(entry.id, names);
+  });
+  files.unshift({ name: `${prefix}journal.txt`, bytes: new TextEncoder().encode(journalExportText(entries, photoNames)) });
+  return files;
+}
+
 function journalExportText(entries, photoNames = new Map()) {
   const lines = [`# Journal (exported ${new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })})`, ""];
   entries.forEach((entry) => {
@@ -6012,7 +6049,7 @@ function renderJournal() {
     <section class="journal-layout journal-layout-wide">
       <div class="journal-private-row"><p class="private-note journal-private">🔒 Private to you — never shared with other household members.</p><button type="button" class="ghost" data-journal-import title="Add entries from a file made by Export, a .txt or a .zip with photos (entries already in your journal are skipped)">⬆ Import entries</button><input type="file" id="journalImportInput" accept=".txt,.md,.zip,text/plain,application/zip" hidden></div>
       <div class="journal-layout-grid">
-        <form id="journalComposer" class="journal-composer card">
+        <form id="journalComposer" class="journal-composer card ${journalFocusMode ? "journal-composer-focus" : ""}">
           <div class="journal-prompt-row">
             <button type="button" class="ghost" id="journalPromptButton">💡 Need an idea?</button>
             <span class="journal-prompt" id="journalPromptText" hidden></span>
@@ -6020,9 +6057,10 @@ function renderJournal() {
             <button type="button" class="ghost" id="journalPromptNext" hidden>Another</button>
           </div>
           <textarea name="body" rows="3" class="journal-compose-body" placeholder="What's on your mind today? What happened, how are you feeling…" aria-label="Journal entry">${escapeHtml(draft.body || "")}</textarea>
-          <small class="muted journal-wordcount" id="journalWordCount">${journalWordCountText(draft.body || "")}</small>
+          <small class="muted journal-wordcount"><span id="journalWordCount">${journalWordCountText(draft.body || "")}</span> <span id="journalDraftState" role="status">${draft.body ? "· Draft kept" : ""}</span></small>
           <div class="journal-composer-row">
             <label>Date<input name="entryDate" type="date" value="${draft.entryDate || dateKey(new Date())}" required></label>
+            <span class="journal-date-chips"><button type="button" class="journal-tag-chip" data-journal-date-chip="0">Today</button><button type="button" class="journal-tag-chip" data-journal-date-chip="-1">Yesterday</button></span>
             <label class="journal-title-field">Title (optional)<input name="title" placeholder="Give the day a title" value="${escapeHtml(draft.title || "")}"></label>
           </div>
           <details class="journal-composer-more" data-keep-open ${moreOpen ? "open" : ""}>
@@ -6039,6 +6077,7 @@ function renderJournal() {
             <label class="journal-photo-picker">📷 Add photos (<span id="journalComposerPhotoCount">0</span>/8)<input id="journalComposerPhotoInput" name="photos" type="file" accept="image/*" multiple></label>
           </details>
           <div class="journal-composer-actions">
+            <button type="button" class="ghost" id="journalFocusButton" aria-pressed="${journalFocusMode ? "true" : "false"}" title="Fill the screen with the writing box (Esc to leave)">${journalFocusMode ? "Leave focus" : "⤢ Focus"}</button>
             <button type="button" id="journalReflectionButton" class="ghost" ${journalReflection?.loading ? "disabled" : ""}>${journalReflection?.loading ? "Thinking…" : "✨ Get a gentle reflection"}</button>
             <button type="submit">Save entry</button>
           </div>
@@ -6080,16 +6119,19 @@ function renderJournalEntryCard(entry) {
     <div class="journal-entry-card-head">
       <i class="journal-mood-bar"></i>
       <div class="journal-entry-card-heading">
-        <h3>${escapeHtml(entry.title || "Untitled entry")}</h3>
+        <h3>${entry.title ? journalHighlight(entry.title) : "Untitled entry"}</h3>
         <small>${escapeHtml(journalEntryFullDateLabel(entry.entryDate))}${entry.mood ? ` · ${journalMoodEmoji[entry.mood]} ${entry.mood}` : ""}</small>
       </div>
       <button class="journal-star ${entry.starred ? "on" : ""}" data-journal-star="${entry.id}" type="button" aria-pressed="${entry.starred ? "true" : "false"}" aria-label="${entry.starred ? "Remove the star from" : "Star"} ${escapeHtml(entry.title || "this entry")}" title="${entry.starred ? "Starred" : "Star this entry"}">${entry.starred ? "★" : "☆"}</button>
       <button class="ghost" data-edit-journal-entry="${entry.id}" type="button">Edit</button>
+      <details class="journal-entry-menu"><summary class="ghost" aria-label="More for this entry" title="Copy, share or print this entry">⋯</summary>
+        <div class="journal-entry-menu-list"><button type="button" data-journal-entry-copy="${entry.id}">Copy as text</button><button type="button" data-journal-entry-share="${entry.id}">Share…</button><button type="button" data-journal-entry-print="${entry.id}">Print</button></div>
+      </details>
     </div>
     ${entry.gratitude ? `<p class="journal-gratitude-callout">🙏 ${escapeHtml(entry.gratitude)}</p>` : ""}
-    ${entry.body ? (() => { const long = String(entry.body).length > 320 && !journalExpandedEntries.has(entry.id); return `<p class="journal-entry-body-text ${long ? "journal-clamped" : ""}">${escapeHtml(entry.body)}</p>${String(entry.body).length > 320 ? `<button type="button" class="journal-readmore" data-journal-expand="${entry.id}" aria-expanded="${long ? "false" : "true"}">${long ? "Read more" : "Show less"}</button>` : ""}`; })() : ""}
-    ${entry.photos?.length ? `<div class="journal-photos">${entry.photos.map((photo) => `<div class="journal-photo"><img src="${photo.dataUrl}" alt="Journal photo"></div>`).join("")}</div>` : ""}
-    ${entry.tags?.length ? `<div class="journal-tags">${entry.tags.map((tag) => `<span>#${escapeHtml(tag)}</span>`).join("")}</div>` : ""}
+    ${entry.body ? (() => { const long = String(entry.body).length > 320 && !journalExpandedEntries.has(entry.id); return `<p class="journal-entry-body-text ${long ? "journal-clamped" : ""}">${journalHighlight(entry.body)}</p>${String(entry.body).length > 320 ? `<button type="button" class="journal-readmore" data-journal-expand="${entry.id}" aria-expanded="${long ? "false" : "true"}">${long ? "Read more" : "Show less"}</button>` : ""}`; })() : ""}
+    ${entry.photos?.length ? `<div class="journal-photos">${entry.photos.map((photo, index) => `<button type="button" class="journal-photo" data-journal-photo="${entry.id}:${index}" aria-label="Open photo ${index + 1} of ${entry.photos.length}"><img src="${photo.dataUrl}" alt="Journal photo"></button>`).join("")}</div>` : ""}
+    ${entry.tags?.length ? `<div class="journal-tags">${entry.tags.map((tag) => `<button type="button" class="journal-tag-link" data-journal-tag-filter="${escapeHtml(tag)}" title="Show only #${escapeHtml(tag)}">#${escapeHtml(tag)}</button>`).join("")}</div>` : ""}
   </article>`;
 }
 
@@ -7959,7 +8001,7 @@ function personBalanceCard(group) {
   return `<div class="card iou-person-card ${isSettled ? "iou-person-settled" : ""}">
     <div class="iou-person-head">
       <div><span class="card-label">${escapeHtml(group.label)}</span><h3 class="${isSettled ? "" : group.direction === "owed_to_me" ? "positive" : "danger"}">${headline}</h3></div>
-      ${isSettled ? "" : `<div class="iou-person-actions"><button class="ghost" type="button" data-iou-copy-reminder="${escapeHtml(group.key)}" title="Copy a friendly message listing what is outstanding, to paste into a text or email">Copy reminder</button><button class="ghost" type="button" data-settle-up-person="${escapeHtml(group.key)}">Settle up</button></div>`}
+      ${isSettled ? "" : `<div class="iou-person-actions"><button class="ghost" type="button" data-iou-copy-reminder="${escapeHtml(group.key)}" title="Copy a friendly message listing what is outstanding, to paste into a text or email">Copy reminder</button>${group.direction === "owed_to_me" ? `<button class="ghost" type="button" data-iou-share="${escapeHtml(group.key)}" title="Send that message with your phone's share sheet (Messages, WhatsApp, email)">Share</button><button class="ghost" type="button" data-iou-venmo="${escapeHtml(group.key)}" title="Open a ready-to-send Venmo request for this amount">Venmo request</button>` : ""}<button class="ghost" type="button" data-settle-up-person="${escapeHtml(group.key)}">Settle up</button></div>`}
     </div>
     <details class="iou-person-records">
       <summary>${group.records.length} record${group.records.length === 1 ? "" : "s"}</summary>
@@ -9025,7 +9067,7 @@ function renderMeals() {
             ? `${progressNumberBlock("Daily calories", nutrition.calories, state.meals.nutritionGoals.calories, "kcal")}${progressNumberBlock("Daily protein", nutrition.protein, state.meals.nutritionGoals.protein, "g")}`
             : `<div class="empty-inline">Nothing planned to measure yet.</div>`}</section>
           <section class="card"><div class="card-label">Smart grocery list</div><h3>Auto-built from meals</h3>${groceryGroups.length ? `<div class="grocery-actions"><button type="button" class="ghost" data-grocery-copy>Copy list</button><button type="button" class="ghost" data-grocery-to-note title="Make a buying-list note from this list, to shop from your phone">🛒 Send to a buying list</button><button type="button" class="ghost" data-grocery-print>Print</button></div>` : ""}${groceryGroups.length
-            ? groceryGroups.map((group) => `<div class="grocery-aisle-group"><h4>${group.aisle}</h4>${group.items.slice(0, 8).map((item) => compactRow(escapeHtml(item.ingredient), "from meal plan", item.count > 1 ? `×${item.count}` : "")).join("")}</div>`).join("")
+            ? groceryGroups.map((group) => `<div class="grocery-aisle-group"><h4>${group.aisle}</h4>${group.items.slice(0, 8).map((item) => compactRow(escapeHtml(item.ingredient), item.count > 1 ? `${item.count} meals` : "from meal plan", escapeHtml(item.quantity || (item.count > 1 ? `×${item.count}` : "")))).join("")}</div>`).join("")
             : `<div class="empty-inline">Plan a meal to build your grocery list.</div>`}</section>
         </div>
       </div>
@@ -10843,13 +10885,21 @@ function renderProfile() {
     </div>
     <div class="profile-col">
     ${isDemo || !privateData ? "" : `<div class="card">
+      <div class="card-label">Your data</div>
+      <h3>Download everything</h3>
+      <p class="muted">One zip with your budget, transactions, shared expenses, assets, notes, recipes and journal (with photos). The spreadsheets open in Excel or Numbers. It is made on this device and goes nowhere else.</p>
+      <div class="button-row"><button type="button" class="ghost" data-download-everything>⬇ Download everything (zip)</button></div>
+    </div>
+    <div class="card">
       <div class="card-label">Email</div>
       <h3>Monthly summary</h3>
       <label class="canvas-auto"><input type="checkbox" id="monthlyDigestBox" ${privateData.plans?.monthlyDigest ? "checked" : ""}> <span>Email me a short summary on the 1st of each month: what the household spent and on what, net worth and how it moved, and how many days I wrote in my journal.</span></label>
       <small class="muted">The journal part is only a count; what you write never leaves the app. Sent to ${escapeHtml(sessionUser?.email || "your email")}.</small>
       <div class="button-row"><button type="button" class="ghost" id="monthlyDigestSampleButton" ${monthlySampleBusy ? "disabled" : ""}>${monthlySampleBusy ? "Sending…" : "Send me a sample now"}</button></div>
       <p class="muted" id="monthlyDigestSampleNote" role="status">${escapeHtml(monthlySampleNote)}</p>
-      <label class="canvas-auto"><input type="checkbox" id="overspendAlertBox" ${privateData.plans?.overspendAlert ? "checked" : ""}> <span>Email me when a budget line reaches 80% or goes over what I planned for it this month (checked once a day, each line told once per month).</span></label>
+      <label class="canvas-auto"><input type="checkbox" id="overspendAlertBox" ${privateData.plans?.overspendAlert ? "checked" : ""}> <span>Alert me when a budget line reaches 80% or goes over what I planned for it this month (email, and a notification on my phone if the app is installed; checked once a day, each line told once per month).</span></label>
+      <label class="canvas-auto"><input type="checkbox" id="billRemindersBox" ${privateData.plans?.billReminders ? "checked" : ""}> <span>Remind me about bills: two days before an unpaid monthly bill is due, and the day after if it is still unpaid (email and phone notification).</span></label>
+      <label class="canvas-auto"><input type="checkbox" id="weeklyDigestBox" ${privateData.plans?.weeklyDigest ? "checked" : ""}> <span>Email me a short summary every Sunday morning: last week's spending, bills due this week, what is on the calendar.</span></label>
     </div>`}
     ${learnedRulesCardHtml()}
     ${cleanupCardHtml()}
@@ -12190,17 +12240,14 @@ function groceryAisleFor(ingredient) {
 // display change; grouping by keyword-inferred aisle doesn't require one.
 function groceryListByAisle() {
   ensureMealWeekData();
-  const counts = new Map();
-  currentMealPlans().forEach((planned) => {
-    recipeIngredients(planned.recipeId).forEach((ingredient) => {
-      counts.set(ingredient, (counts.get(ingredient) || 0) + 1);
-    });
-  });
+  // Every ingredient line of every planned meal; the amounts in them are added up (lib/grocery-quantities.js).
+  const lines = [];
+  currentMealPlans().forEach((planned) => { recipeIngredients(planned.recipeId).forEach((ingredient) => lines.push(ingredient)); });
   const groups = new Map();
-  counts.forEach((count, ingredient) => {
-    const aisle = groceryAisleFor(ingredient);
+  grocerySummarize(lines).forEach((item) => {
+    const aisle = groceryAisleFor(item.ingredient);
     if (!groups.has(aisle)) groups.set(aisle, []);
-    groups.get(aisle).push({ ingredient, count });
+    groups.get(aisle).push(item);
   });
   return ["Produce", "Protein", "Dairy", "Pantry", "Other"]
     .filter((aisle) => groups.has(aisle))
@@ -13766,8 +13813,10 @@ function bindViewEvents() {
       updatedAt: now
     });
     journalComposerDraft = null;
+    journalFocusMode = false; // saving leaves focus mode
     autosaveJournal();
     render();
+    showToast("Entry saved.", { type: "info", duration: 2000 });
   });
 
   // Deliberately not a render() - a file input's selected files can't be
@@ -13975,9 +14024,35 @@ function bindViewEvents() {
   if (journalForm) {
     const bodyBox = journalForm.querySelector('textarea[name="body"]');
     const refreshWordCount = () => { const counter = $("#journalWordCount"); if (counter && bodyBox) counter.textContent = journalWordCountText(bodyBox.value); };
-    journalForm.addEventListener("input", () => { captureJournalComposerDraft(); refreshWordCount(); });
+    let draftTimer = 0;
+    journalForm.addEventListener("input", () => {
+      captureJournalComposerDraft();
+      refreshWordCount();
+      const state = $("#journalDraftState");
+      if (state) state.textContent = "";
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(() => { const label = $("#journalDraftState"); if (label && bodyBox?.value.trim()) label.textContent = "· Draft kept"; }, 700);
+    });
+    journalForm.querySelectorAll("[data-journal-date-chip]").forEach((chip) => chip.addEventListener("click", () => {
+      const day = new Date();
+      day.setDate(day.getDate() + Number(chip.dataset.journalDateChip));
+      const dateBox = journalForm.querySelector('input[name="entryDate"]');
+      if (dateBox) dateBox.value = dateKey(day);
+      captureJournalComposerDraft();
+    }));
+    $("#journalFocusButton")?.addEventListener("click", () => {
+      journalFocusMode = !journalFocusMode;
+      journalForm.classList.toggle("journal-composer-focus", journalFocusMode);
+      document.body.classList.toggle("journal-focus-open", journalFocusMode);
+      const button = $("#journalFocusButton");
+      button.textContent = journalFocusMode ? "Leave focus" : "⤢ Focus";
+      button.setAttribute("aria-pressed", journalFocusMode ? "true" : "false");
+      bodyBox?.focus();
+    });
+    document.body.classList.toggle("journal-focus-open", journalFocusMode);
     bodyBox?.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); journalForm.requestSubmit(); }
+      if (event.key === "Escape" && journalFocusMode) { event.preventDefault(); $("#journalFocusButton")?.click(); }
     });
     let promptIndex = Math.floor((Date.now() / 86400000) % JOURNAL_PROMPTS.length);
     const showPrompt = (next) => {
@@ -14058,28 +14133,7 @@ function bindViewEvents() {
     const withPhotos = entries.some((entry) => (entry.photos || []).length);
     if (!withPhotos) { downloadTextFile(`journal-${dateKey(new Date())}.txt`, "text/plain;charset=utf-8", journalExportText(entries)); return; }
     // Photos are kept in the entries as data, so they can be bundled: journal.txt plus a photos folder, in one zip.
-    const files = [];
-    const photoNames = new Map();
-    entries.forEach((entry) => {
-      const names = [];
-      (entry.photos || []).forEach((photo, index) => {
-        const decoded = dataUrlToBytes(photo.dataUrl);
-        if (!decoded) return;
-        const name = `photos/${entry.entryDate}-${entry.id.slice(-6)}-${index + 1}.${decoded.extension}`;
-        files.push({ name, bytes: decoded.bytes });
-        names.push(name);
-      });
-      if (names.length) photoNames.set(entry.id, names);
-    });
-    files.unshift({ name: "journal.txt", bytes: new TextEncoder().encode(journalExportText(entries, photoNames)) });
-    const blob = new Blob(zipStore(files), { type: "application/zip" });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = `journal-${dateKey(new Date())}.zip`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+    downloadZipFile(`journal-${dateKey(new Date())}.zip`, journalZipFiles(entries));
   });
 
   document.querySelectorAll("[data-plan-roll-over]").forEach((button) => button.addEventListener("click", moveUnfinishedPlanTasksToToday));
@@ -14163,6 +14217,16 @@ function bindViewEvents() {
     const item = planCanvasItems(wanted).find((candidate) => planCalendarTaskKey(candidate) === button.dataset.canvasAssignmentAdd);
     if (item) addCalendarItemsToPlan([item]);
   }));
+  $("#billRemindersBox")?.addEventListener("change", (event) => {
+    privateData.plans.billReminders = event.target.checked;
+    autosavePlans();
+    showToast(event.target.checked ? "You'll be reminded about unpaid bills." : "Bill reminders are off.", { type: "info" });
+  });
+  $("#weeklyDigestBox")?.addEventListener("change", (event) => {
+    privateData.plans.weeklyDigest = event.target.checked;
+    autosavePlans();
+    showToast(event.target.checked ? "You'll get a summary every Sunday morning." : "The weekly summary is off.", { type: "info" });
+  });
   $("#overspendAlertBox")?.addEventListener("change", (event) => {
     privateData.plans.overspendAlert = event.target.checked;
     autosavePlans();
@@ -23303,6 +23367,87 @@ document.addEventListener("blur", (event) => {
 const ZIP_CRC_TABLE = (() => { const table = new Uint32Array(256); for (let n = 0; n < 256; n += 1) { let c = n; for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; } return table; })();
 function zipCrc32(bytes) { let crc = 0xffffffff; for (let i = 0; i < bytes.length; i += 1) crc = ZIP_CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8); return (crc ^ 0xffffffff) >>> 0; }
 
+// A full-screen photo viewer (not part of the page's redraws): arrows or the buttons move between the photos, Esc or a click outside closes it.
+function openJournalPhotoViewer(urls, start, caption) {
+  document.querySelector(".journal-lightbox")?.remove();
+  let index = Math.max(0, Math.min(start, urls.length - 1));
+  const box = document.createElement("div");
+  box.className = "journal-lightbox";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-modal", "true");
+  box.setAttribute("aria-label", `Photo from ${caption}`);
+  box.innerHTML = `<button type="button" class="journal-lightbox-close" aria-label="Close photo">×</button>
+    ${urls.length > 1 ? `<button type="button" class="journal-lightbox-nav prev" aria-label="Previous photo">‹</button><button type="button" class="journal-lightbox-nav next" aria-label="Next photo">›</button>` : ""}
+    <img alt="${escapeHtml(caption)}"><p class="journal-lightbox-count"></p>`;
+  const image = box.querySelector("img");
+  const count = box.querySelector(".journal-lightbox-count");
+  const show = () => { image.src = urls[index]; count.textContent = urls.length > 1 ? `${index + 1} of ${urls.length}` : ""; };
+  const close = () => { box.remove(); document.removeEventListener("keydown", onKey, true); };
+  const move = (step) => { index = (index + step + urls.length) % urls.length; show(); };
+  const onKey = (event) => {
+    if (event.key === "Escape") { event.stopPropagation(); close(); }
+    else if (event.key === "ArrowLeft" && urls.length > 1) move(-1);
+    else if (event.key === "ArrowRight" && urls.length > 1) move(1);
+  };
+  box.addEventListener("click", (event) => {
+    if (event.target.closest(".journal-lightbox-close") || event.target === box) close();
+    else if (event.target.closest(".prev")) move(-1);
+    else if (event.target.closest(".next")) move(1);
+  });
+  document.addEventListener("keydown", onKey, true);
+  document.body.appendChild(box);
+  show();
+  box.querySelector(".journal-lightbox-close").focus();
+}
+
+function downloadZipFile(filename, files) {
+  const blob = new Blob(zipStore(files), { type: "application/zip" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+}
+
+// Everything the household has in the app, as files people can open anywhere: spreadsheets (CSV) for the money, plain text for notes, recipes and the journal.
+// Nothing is sent anywhere; the zip is built in the browser from what is already on the page.
+function backupZipFiles() {
+  const text = (name, value) => ({ name, bytes: new TextEncoder().encode(value) });
+  const csv = (name, rows) => text(name, csvFromRows(rows));
+  const safe = (value, fallback) => String(value || fallback).replace(/[\\/:*?"<>|]+/g, "-").trim().slice(0, 60) || fallback;
+  const lineNames = new Map();
+  const files = [];
+  const budgetRows = [["Category", "Line", "Planned", "Due day"]];
+  (state.budget.categories || []).forEach((category) => (category.lines || []).forEach((line) => {
+    lineNames.set(line.id, `${category.name} / ${line.name}`);
+    budgetRows.push([category.name, line.name, Number(line.planned || 0), line.dueDay || ""]);
+  }));
+  files.push(csv("budget.csv", budgetRows));
+  const txRows = [["Date", "Payee", "Amount", "Budget line", "Memo"]];
+  [...(state.transactions || [])].sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach((transaction) => {
+    txRows.push([transaction.date, transaction.payee || "", Number(transaction.amount || 0), lineNames.get(transaction.lineId) || (transaction.splits && transaction.splits.length ? "Split" : ""), transaction.memo || transaction.note || ""]);
+  });
+  files.push(csv("transactions.csv", txRows));
+  const ious = [["Date", "Person", "Direction", "Amount", "Reason", "Settled"]];
+  [...(state.ious || [])].sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach((iou) => ious.push([iou.date, iou.person, iou.direction === "owed_to_me" ? "They owe me" : "I owe them", iou.amount, iou.reason || "", iou.settled ? "yes" : "no"]));
+  files.push(csv("shared-expenses.csv", ious));
+  const worth = state.goals && state.goals.netWorth;
+  if (worth) {
+    const rows = [["Kind", "Name", "Value"]];
+    (worth.assets || []).forEach((asset) => rows.push(["Asset", asset.name, Number(asset.value || 0)]));
+    (worth.liabilities || []).forEach((debt) => rows.push(["Debt", debt.name, Number(debt.balance != null ? debt.balance : debt.value || 0)]));
+    files.push(csv("assets-and-debts.csv", rows));
+  }
+  ((state.notes && state.notes.entries) || []).forEach((note, index) => files.push(text(`notes/${String(index + 1).padStart(2, "0")}-${safe(note.title, "Note")}.txt`, noteToPlainText(note))));
+  ((state.meals && state.meals.recipes) || []).forEach((recipe, index) => files.push(text(`recipes/${String(index + 1).padStart(2, "0")}-${safe(recipe.name, "Recipe")}.txt`, recipeToPlainText(recipe))));
+  const entries = privateData && privateData.journal ? sortedJournalEntries() : [];
+  if (entries.length) files.push(...journalZipFiles(entries, "journal/"));
+  files.push(text("README.txt", `FamilyLoop backup, ${dateKey(new Date())}\n\nbudget.csv, transactions.csv, shared-expenses.csv and assets-and-debts.csv open in any spreadsheet.\nnotes/ and recipes/ hold one text file each.${entries.length ? "\njournal/ holds journal.txt, with your photos in journal/photos/." : ""}\n\nThis file was made in your browser and was not sent anywhere.\n`));
+  return files;
+}
+
 function zipStore(files) {
   const encoder = new TextEncoder();
   const chunks = [];
@@ -23466,8 +23611,13 @@ function noteToPrintHtml(note) {
   return `<h1>${escapeHtml(note.title || "Untitled note")}</h1>${note.body ? `<p>${escapeHtml(note.body)}</p>` : ""}${items.length ? `<ul>${items.map((item) => `<li class="chk ${item.parentId && byId.has(item.parentId) ? "sub" : ""}"><span class="box"></span><span class="${item.done ? "done" : ""}">${escapeHtml(item.text)}</span></li>`).join("")}</ul>` : ""}`;
 }
 
+// "onions (3)", "flour (1 cup 2 tbsp)", "salt ×2" (no amounts, used by two recipes) or just the name.
+function groceryItemLabel(item) {
+  return item.quantity ? `${item.ingredient} (${item.quantity})` : `${item.ingredient}${item.count > 1 ? ` ×${item.count}` : ""}`;
+}
+
 function groceryPlainText() {
-  return groceryListByAisle().map((group) => `${group.aisle}\n${group.items.map((item) => `- ${item.ingredient}${item.count > 1 ? ` x${item.count}` : ""}`).join("\n")}`).join("\n\n");
+  return groceryListByAisle().map((group) => `${group.aisle}\n${group.items.map((item) => `- ${groceryItemLabel(item)}`).join("\n")}`).join("\n\n");
 }
 
 function recipeToPlainText(recipe) {
@@ -23492,6 +23642,11 @@ function planDayLines() {
   const tasks = privateData.plans.tasks.filter((task) => task.bucket === "daily" && dailyTaskOccursOnDate(task, planSelectedDate));
   const timed = tasks.filter((task) => task.startTime).sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
   return [...timed, ...tasks.filter((task) => !task.startTime)].map((task) => ({ done: isDailyTaskDoneOnDate(task, planSelectedDate), title: task.title, time: task.startTime || "" }));
+}
+
+// A Venmo "charge" page for one person with the amount and note filled in; they only press Request.
+function venmoRequestUrl(handle, amount, note) {
+  return `https://venmo.com/${encodeURIComponent(handle)}?txn=charge&amount=${encodeURIComponent(Number(amount).toFixed(2))}&note=${encodeURIComponent(note)}`;
 }
 
 function ioReminderText(group) {
@@ -23538,7 +23693,7 @@ document.addEventListener("click", (event) => {
     if ("homeOpenReceipts" in homeReceipts.dataset) void goToViewAndRun("transactions", () => {}); else render();
     return;
   }
-  const target = event.target.closest("[data-export-investments], [data-export-prices], [data-export-partners-statement], [data-export-ious], [data-iou-copy-reminder], [data-note-copy-text], [data-note-print], [data-note-clear-checks], [data-grocery-copy], [data-grocery-to-note], [data-grocery-print], [data-recipe-print], [data-recipe-copy], [data-plan-copy-day], [data-plan-print-day], [data-journal-import], [data-print-budget], [data-print-reports]");
+  const target = event.target.closest("[data-export-investments], [data-export-prices], [data-export-partners-statement], [data-export-ious], [data-download-everything], [data-journal-entry-copy], [data-journal-entry-share], [data-journal-entry-print], [data-journal-photo], [data-iou-copy-reminder], [data-iou-share], [data-iou-venmo], [data-note-copy-text], [data-note-print], [data-note-clear-checks], [data-grocery-copy], [data-grocery-to-note], [data-grocery-print], [data-recipe-print], [data-recipe-copy], [data-plan-copy-day], [data-plan-print-day], [data-journal-import], [data-print-budget], [data-print-reports]");
   if (!target) return;
   const data = target.dataset;
   if ("exportInvestments" in data) {
@@ -23573,6 +23728,47 @@ document.addEventListener("click", (event) => {
   } else if ("iouCopyReminder" in data) {
     const group = netBalancesByPerson(state.ious).find((entry) => entry.key === data.iouCopyReminder);
     if (group) void copyTextToClipboard(ioReminderText(group), `Reminder for ${group.label} copied.`);
+  } else if ("journalEntryCopy" in data || "journalEntryShare" in data || "journalEntryPrint" in data) {
+    const id = data.journalEntryCopy || data.journalEntryShare || data.journalEntryPrint;
+    const entry = privateData?.journal?.entries.find((item) => item.id === id);
+    if (!entry) return;
+    target.closest("details")?.removeAttribute("open");
+    const plain = journalEntryPlainText(entry);
+    if ("journalEntryCopy" in data) void copyTextToClipboard(plain, "Entry copied as text.");
+    else if ("journalEntryShare" in data) {
+      if (navigator.share) navigator.share({ title: entry.title || "Journal entry", text: plain }).catch(() => {});
+      else void copyTextToClipboard(plain, "Entry copied. Paste it into a message.");
+    } else {
+      printHtmlDocument(entry.title || "Journal entry", `<h1>${escapeHtml(entry.title || "Journal entry")}</h1><p>${escapeHtml(journalEntryFullDateLabel(entry.entryDate))}${entry.mood ? ` · ${escapeHtml(entry.mood)}` : ""}</p>${entry.gratitude ? `<p>🙏 ${escapeHtml(entry.gratitude)}</p>` : ""}${String(entry.body || "").split(/\n{2,}/).map((part) => `<p>${escapeHtml(part).replace(/\n/g, "<br>")}</p>`).join("")}${(entry.photos || []).map((photo) => `<img src="${photo.dataUrl}" style="max-width:100%;margin:8px 0">`).join("")}${entry.tags?.length ? `<p>${entry.tags.map((tag) => `#${escapeHtml(tag)}`).join(" ")}</p>` : ""}`);
+    }
+  } else if ("journalPhoto" in data) {
+    const [entryId, index] = data.journalPhoto.split(":");
+    const entry = privateData?.journal?.entries.find((item) => item.id === entryId);
+    if (entry?.photos?.length) openJournalPhotoViewer(entry.photos.map((photo) => photo.dataUrl), Number(index) || 0, entry.title || journalEntryFullDateLabel(entry.entryDate));
+  } else if ("downloadEverything" in data) {
+    downloadZipFile(`familyloop-backup-${dateKey(new Date())}.zip`, backupZipFiles());
+    showToast("Your backup is downloading.", { type: "info", duration: 3000 });
+  } else if ("iouShare" in data) {
+    const group = netBalancesByPerson(state.ious).find((entry) => entry.key === data.iouShare);
+    if (!group) return;
+    if (navigator.share) {
+      navigator.share({ text: ioReminderText(group) }).catch(() => {}); // cancelling the share sheet is not an error
+    } else {
+      void copyTextToClipboard(ioReminderText(group), `Reminder for ${group.label} copied. Paste it into a message.`);
+    }
+  } else if ("iouVenmo" in data) {
+    const group = netBalancesByPerson(state.ious).find((entry) => entry.key === data.iouVenmo);
+    if (!group) return;
+    let handles = {};
+    try { handles = JSON.parse(localStorage.getItem("familyloop.venmoHandles") || "{}") || {}; } catch (_error) { handles = {}; }
+    let handle = handles[group.key] || "";
+    if (!handle) {
+      handle = String(window.prompt(`${group.label}'s Venmo username (kept on this device only):`, "") || "").trim().replace(/^@/, "");
+      if (!/^[A-Za-z0-9_-]{2,40}$/.test(handle)) { if (handle) showToast("That does not look like a Venmo username.", { type: "error" }); return; }
+      handles[group.key] = handle;
+      try { localStorage.setItem("familyloop.venmoHandles", JSON.stringify(handles)); } catch (_error) { /* private mode: asked again next time */ }
+    }
+    window.open(venmoRequestUrl(handle, Math.abs(group.net), group.records.map((iou) => iou.reason).filter(Boolean).slice(0, 3).join(", ") || "Shared expenses"), "_blank", "noopener");
   } else if ("noteCopyText" in data || "notePrint" in data || "noteClearChecks" in data) {
     const id = data.noteCopyText || data.notePrint || data.noteClearChecks;
     const note = state.notes.entries.find((item) => item.id === id);
@@ -23584,9 +23780,9 @@ document.addEventListener("click", (event) => {
   } else if ("groceryCopy" in data) {
     void copyTextToClipboard(groceryPlainText(), "Grocery list copied.");
   } else if ("groceryPrint" in data) {
-    printHtmlDocument("Grocery list", `<h1>Grocery list</h1>${groceryListByAisle().map((group) => `<h2>${escapeHtml(group.aisle)}</h2><ul>${group.items.map((item) => `<li class="chk"><span class="box"></span>${escapeHtml(item.ingredient)}${item.count > 1 ? ` ×${item.count}` : ""}</li>`).join("")}</ul>`).join("")}`);
+    printHtmlDocument("Grocery list", `<h1>Grocery list</h1>${groceryListByAisle().map((group) => `<h2>${escapeHtml(group.aisle)}</h2><ul>${group.items.map((item) => `<li class="chk"><span class="box"></span>${escapeHtml(groceryItemLabel(item))}</li>`).join("")}</ul>`).join("")}`);
   } else if ("groceryToNote" in data) {
-    const items = groceryListByAisle().flatMap((group) => group.items.map((item) => `${item.ingredient}${item.count > 1 ? ` ×${item.count}` : ""}`));
+    const items = groceryListByAisle().flatMap((group) => group.items.map((item) => groceryItemLabel(item)));
     if (!items.length) return;
     const now = new Date().toISOString();
     state.notes.entries.unshift({

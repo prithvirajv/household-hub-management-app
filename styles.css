@@ -11160,3 +11160,30 @@ html[data-theme="dark"] .journal-cal-day.active { color: #06241a; }
 .budget-print-row .ghost { min-height: 36px; padding: 0 0.8rem; font-size: 0.85rem; }
 .reports-toolbar .section-head .ghost { min-height: 36px; }
 .home-email-receipts .button-row { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+
+
+/* Journal: focus mode, entry menu, photo viewer, tag links, search marks, date chips */
+.journal-date-chips { display: inline-flex; gap: 0.35rem; align-self: end; padding-bottom: 0.2rem; }
+.journal-entry-menu { position: relative; }
+.journal-entry-menu > summary { list-style: none; cursor: pointer; padding: 0.3rem 0.65rem; border-radius: 8px; border: 1px solid var(--line, #d7dee8); line-height: 1.2; }
+.journal-entry-menu > summary::-webkit-details-marker { display: none; }
+.journal-entry-menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 10rem; display: grid; gap: 0.15rem; padding: 0.35rem; background: var(--panel, #fff); border: 1px solid var(--line, #d7dee8); border-radius: 10px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18); }
+.journal-entry-menu-list button { text-align: left; background: transparent; color: inherit; border: 0; padding: 0.45rem 0.6rem; border-radius: 6px; font: inherit; cursor: pointer; }
+.journal-entry-menu-list button:hover, .journal-entry-menu-list button:focus-visible { background: var(--line, #e8edf3); }
+button.journal-photo { padding: 0; border: 0; background: none; cursor: zoom-in; }
+button.journal-photo:hover img, button.journal-photo:focus-visible img { transform: scale(1.04); }
+.journal-tags .journal-tag-link { padding: 0.2rem 0.55rem; border-radius: 999px; background: var(--soft-blue); color: var(--blue); font: inherit; font-size: 0.72rem; font-weight: 800; border: 0; cursor: pointer; }
+.journal-tags .journal-tag-link:hover, .journal-tags .journal-tag-link:focus-visible { filter: brightness(0.95); outline: 2px solid var(--blue); outline-offset: 1px; }
+.journal-entry-body-text mark, .journal-entry-card h3 mark { background: #fde68a; color: #1f2937; border-radius: 3px; padding: 0 0.1em; }
+.journal-lightbox { position: fixed; inset: 0; z-index: 1000; background: rgba(8, 12, 20, 0.92); display: grid; place-items: center; padding: 1rem; }
+.journal-lightbox img { max-width: min(96vw, 1200px); max-height: 82vh; border-radius: 8px; object-fit: contain; }
+.journal-lightbox-count { position: absolute; bottom: 1rem; left: 0; right: 0; text-align: center; color: #e5e7eb; margin: 0; }
+.journal-lightbox button { position: absolute; background: rgba(255, 255, 255, 0.14); color: #fff; border: 0; border-radius: 999px; width: 2.8rem; height: 2.8rem; font-size: 1.7rem; line-height: 1; cursor: pointer; }
+.journal-lightbox button:hover, .journal-lightbox button:focus-visible { background: rgba(255, 255, 255, 0.28); }
+.journal-lightbox-close { top: 1rem; right: 1rem; }
+.journal-lightbox-nav.prev { left: 1rem; top: 50%; }
+.journal-lightbox-nav.next { right: 1rem; top: 50%; }
+body.journal-focus-open { overflow: hidden; }
+.journal-composer.journal-composer-focus { position: fixed; inset: 0; z-index: 900; margin: 0; border-radius: 0; overflow: auto; padding: clamp(1rem, 6vw, 4rem) clamp(1rem, 12vw, 10rem); display: flex; flex-direction: column; gap: 0.75rem; background: var(--panel, #fff); }
+.journal-composer.journal-composer-focus .journal-compose-body { flex: 1; min-height: 45vh; font-size: 1.15rem; line-height: 1.7; resize: none; }
+@media print { .journal-entry-menu, .journal-lightbox { display: none !important; } }

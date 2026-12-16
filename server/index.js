@@ -29,6 +29,8 @@ const { uploadGeminiVideo, deleteGeminiFile } = require("./gemini-files");
 const { plansForBrowser, plansWithStoredFeeds, registerCanvasRoutes, buildSchoolDigest } = require("./canvas-feeds");
 const { buildMonthlyDigest, lastMonthKey, currentMonthKey } = require("./monthly-digest");
 const { overspendLines, newOverspend, buildOverspendEmail } = require("./overspend-alerts");
+const { billReminders, buildBillEmail, todayKeyIn } = require("./bill-reminders");
+const { buildWeeklyDigest } = require("./weekly-digest");
 const { RECIPE_IMPORT_SYSTEM, RECIPE_VIDEO_TYPES, RECIPE_VIDEO_MAX_BYTES, buildRecipeImportParts, validateRecipeImportRequest, parseRecipeDraft, RECIPE_COMPARE_SYSTEM, validateRecipeCompareRequest, buildRecipeCompareParts, parseRecipeCompare, createImportLimiter } = require("../lib/recipe-import");
 const { HOUSEHOLD_STATE_BODY_LIMIT_BYTES, capHouseholdState, validateJournalPayload, buildDocumentObjectPath, sanitizeFilename, wouldCreateFolderCycle, collectDescendantFolderIds, SMS_CARRIERS, smsGatewayAddress, rollAnnualNotifyAtForward, choreNotifyAt, parseBankStatementPdfText, extractAccountActivityLabel, isValidEmail, parseImageReminderDraft, parseBatchSuggestions, parseHomeBriefing, parseAssistantPlan, pgDumpArgs, planReminderCandidates } = require("../lib/shared-logic");
 const pdfParse = require("pdf-parse");
@@ -561,6 +563,39 @@ async function notifyHouseholdMembers(householdId, message) {
   const tokens = [...new Set(devices.map((device) => device.token))];
   const { invalidTokens } = await sendExpoPush(tokens, message, "FamilyLoop");
   await prunePushDevices(invalidTokens);
+}
+
+// Push a short message to one person's registered phones (the overspend, bill and similar alerts); never throws.
+async function pushToUser(userId, message) {
+  try {
+    const devices = MEMORY_DB
+      ? memoryDb.pushDevices.filter((device) => device.user_id === userId)
+      : (await pool.query("SELECT token FROM push_devices WHERE user_id = $1", [userId])).rows;
+    const tokens = [...new Set(devices.map((device) => device.token))];
+    if (!tokens.length) return;
+    const { invalidTokens } = await sendExpoPush(tokens, message, "FamilyLoop");
+    await prunePushDevices(invalidTokens);
+  } catch (error) {
+    console.error("Push to one person failed:", error.message);
+  }
+}
+
+// Everyone who turned a Profile switch on (`plans.<flag> = true`), with their private plans and where they live.
+async function peopleWithPlanFlag(flag) {
+  if (MEMORY_DB) {
+    return memoryDb.privateData.filter((record) => record.plans?.[flag] === true).map((record) => {
+      const user = memoryDb.users.find((item) => item.id === record.user_id);
+      const membership = memoryDb.memberships.find((item) => item.user_id === record.user_id);
+      return user ? { userId: user.id, email: user.email, name: user.name || "", householdId: membership?.household_id, plans: record.plans } : null;
+    }).filter(Boolean);
+  }
+  const rows = await pool.query(
+    `SELECT p.user_id, p.plans, u.email, u.name,
+            (SELECT household_id FROM household_memberships m WHERE m.user_id = p.user_id ORDER BY m.created_at ASC LIMIT 1) AS household_id
+     FROM user_private_data p JOIN users u ON u.id = p.user_id
+     WHERE p.plans->>$1 = 'true'`, [flag]
+  );
+  return rows.rows.map((row) => ({ userId: row.user_id, email: row.email, name: row.name || "", householdId: row.household_id, plans: row.plans }));
 }
 
 async function prunePushDevices(tokens) {
@@ -4419,11 +4454,81 @@ app.post("/api/internal/overspend-alerts", requireNotificationSecret, async (req
         if (!email) { skipped += 1; continue; }
         const result = await sendTransactionalEmail({ to: person.email, subject: email.subject, text: email.text, html: `<pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(email.text)}</pre>` });
         if (result?.error) { skipped += 1; continue; }
+        await pushToUser(person.userId, email.subject); // the same heads-up on their phone, when the app is installed
         const latest = (await loadStoredPlans(person.userId)) || person.plans;
         await saveStoredPlans(person.userId, { ...latest, alertServer: { monthKey, sent: [...new Set([...already, ...fresh.map((line) => `${line.id}:${line.level}`)])] } });
         sent += 1;
       } catch (error) {
         console.error("Overspend alert failed for one person:", error.message);
+      }
+    }
+    res.json({ ok: true, sent, skipped });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Bill reminders, for people who turned them on in Profile. Called daily by Cloud Scheduler: an email and a phone notification two days before a monthly
+// bill is due when it is unpaid, and the day after it was due when it still is. What was sent is recorded so a retry never repeats it.
+app.post("/api/internal/bill-reminders", requireNotificationSecret, async (req, res, next) => {
+  try {
+    let sent = 0;
+    let skipped = 0;
+    for (const person of await peopleWithPlanFlag("billReminders")) {
+      try {
+        if (!person.householdId) { skipped += 1; continue; }
+        const timeZone = await householdTimeZone(person.householdId);
+        const todayKey = todayKeyIn(timeZone);
+        const loaded = await loadHouseholdStateVersioned(person.householdId);
+        if (!loaded) { skipped += 1; continue; }
+        const found = billReminders(loaded.state, todayKey);
+        const already = new Set(person.plans?.billServer?.sent || []);
+        const soon = found.soon.filter((bill) => !already.has(`${bill.id}:soon:${bill.dueDate}`));
+        const late = found.late.filter((bill) => !already.has(`${bill.id}:late:${bill.dueDate}`));
+        const email = buildBillEmail({ soon, late, currency: loaded.state.household?.currency, name: String(person.name || "").split(" ")[0] });
+        if (!email) { skipped += 1; continue; }
+        const result = await sendTransactionalEmail({ to: person.email, subject: email.subject, text: email.text, html: `<pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(email.text)}</pre>` });
+        if (result?.error) { skipped += 1; continue; }
+        await pushToUser(person.userId, email.push);
+        const latest = (await loadStoredPlans(person.userId)) || person.plans;
+        const sentKeys = [...already, ...soon.map((bill) => `${bill.id}:soon:${bill.dueDate}`), ...late.map((bill) => `${bill.id}:late:${bill.dueDate}`)].slice(-80);
+        await saveStoredPlans(person.userId, { ...latest, billServer: { sent: sentKeys } });
+        sent += 1;
+      } catch (error) {
+        console.error("Bill reminder failed for one person:", error.message);
+      }
+    }
+    res.json({ ok: true, sent, skipped });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// The weekly summary email, for people who turned it on in Profile. Called by Cloud Scheduler on Sunday mornings; never twice within 5 days.
+app.post("/api/internal/weekly-digest", requireNotificationSecret, async (req, res, next) => {
+  try {
+    let sent = 0;
+    let skipped = 0;
+    for (const person of await peopleWithPlanFlag("weeklyDigest")) {
+      try {
+        if (!person.householdId) { skipped += 1; continue; }
+        const lastAt = Date.parse(person.plans?.weeklyServer?.sentAt || "");
+        if (Number.isFinite(lastAt) && Date.now() - lastAt < 5 * 86400000) { skipped += 1; continue; }
+        const timeZone = await householdTimeZone(person.householdId);
+        const loaded = await loadHouseholdStateVersioned(person.householdId);
+        if (!loaded) { skipped += 1; continue; }
+        const digest = buildWeeklyDigest({ state: loaded.state, todayKey: todayKeyIn(timeZone), name: String(person.name || "").split(" ")[0] });
+        if (digest) {
+          const result = await sendTransactionalEmail({ to: person.email, subject: digest.subject, text: digest.text, html: `<pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(digest.text)}</pre>` });
+          if (result?.error) { skipped += 1; continue; }
+          sent += 1;
+        } else {
+          skipped += 1;
+        }
+        const latest = (await loadStoredPlans(person.userId)) || person.plans;
+        await saveStoredPlans(person.userId, { ...latest, weeklyServer: { sentAt: new Date().toISOString() } });
+      } catch (error) {
+        console.error("Weekly digest failed for one person:", error.message);
       }
     }
     res.json({ ok: true, sent, skipped });

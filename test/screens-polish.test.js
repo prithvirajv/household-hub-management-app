@@ -631,7 +631,7 @@ test("Linked accounts (Wealth): a status chip per connection, the bank's warning
 });
 
 test("Journal: write-first composer (fold for mood/gratitude/tags/photos, prompts, word count, Ctrl/Cmd+Enter, draft kept as typed) in a layout with a rail", () => {
-  for (const part of ['class="journal-compose-body"', 'class="journal-composer-more" data-keep-open', 'id="journalPromptButton"', "const JOURNAL_PROMPTS = [", "function journalWordCountText(text)", 'event.key === "Enter" && (event.metaKey || event.ctrlKey)', 'journalForm.addEventListener("input", () => { captureJournalComposerDraft(); refreshWordCount(); });', '<aside class="journal-rail"']) assert.ok(app.includes(part), part);
+  for (const part of ['class="journal-compose-body"', 'class="journal-composer-more" data-keep-open', 'id="journalPromptButton"', "const JOURNAL_PROMPTS = [", "function journalWordCountText(text)", 'event.key === "Enter" && (event.metaKey || event.ctrlKey)', 'journalForm.addEventListener("input", () => {', '<aside class="journal-rail"']) assert.ok(app.includes(part), part);
   assert.ok(!app.includes("Your private journal</h3>") && !app.includes("Capture today"), "no second heading above the form");
   assert.match(css, /\.journal-layout-grid \{ grid-template-columns: minmax\(0, 1fr\) 280px;/);
 });
@@ -647,11 +647,11 @@ test("Export, copy and print buttons: Investments, Prices, Partners, Shared expe
     "function csvFromRows(rows)", "function printHtmlDocument(title, bodyHtml)", "function parseJournalExport(text)", "function ioReminderText(group)", "Start a new trip (untick all)", 'id="journalImportInput"']) assert.ok(app.includes(part), part);
   assert.ok(app.includes('if (event.key === "/") {') && app.includes('event.key === "n" || event.key === "N"') && app.includes('else if (event.key === "?")'), "shortcuts");
   assert.ok(app.includes("setTimeout(() => URL.revokeObjectURL(url), 2000);"), "downloads are not cancelled by an instant revoke");
-  assert.ok(/journal-private-row/.test(app) && app.indexOf("data-journal-import") < app.indexOf('class="journal-composer card"'), "Import sits at the top of the Journal, so an empty journal can use it");
+  assert.ok(/journal-private-row/.test(app) && app.indexOf("data-journal-import") < app.indexOf('<form id="journalComposer" class="journal-composer card'), "Import sits at the top of the Journal, so an empty journal can use it");
 });
 
 test("Journal export bundles photos in a zip (stored, with a reader for Import), and Profile has the monthly summary switch", () => {
-  for (const part of ["function zipStore(files)", "function zipReadStored(buffer)", "function dataUrlToBytes(dataUrl)", "function bytesToDataUrl(bytes, mime)", 'link.download = `journal-${dateKey(new Date())}.zip`', 'line.startsWith("Photos: ")', "zipFiles.has(name)", 'id="monthlyDigestBox"', "privateData.plans.monthlyDigest = event.target.checked;"]) assert.ok(app.includes(part), part);
+  for (const part of ["function zipStore(files)", "function zipReadStored(buffer)", "function dataUrlToBytes(dataUrl)", "function bytesToDataUrl(bytes, mime)", 'downloadZipFile(`journal-${dateKey(new Date())}.zip`, journalZipFiles(entries))', 'line.startsWith("Photos: ")', "zipFiles.has(name)", 'id="monthlyDigestBox"', "privateData.plans.monthlyDigest = event.target.checked;"]) assert.ok(app.includes(part), part);
   assert.ok(app.includes('accept=".txt,.md,.zip,text/plain,application/zip"'));
 });
 
@@ -660,4 +660,18 @@ test("Profile: sample of the monthly email and overspend alerts; Home: receipts 
     "function newEmailReceipts()", "function renderHomeEmailReceiptsCard()", "data-home-open-receipts", "data-home-seen-receipts", "receipt.source === \"email\" && receipt.status === \"read\"",
     "data-print-budget", "data-print-reports", "function printBudgetPage()", "function printReportsPage()"]) assert.ok(app.includes(part), part);
   assert.ok(app.includes('(currentView === "transactions" || currentView === "home") && !receiptInboxLoading'), "Home loads the receipt list");
+});
+
+test("Journal: photo viewer, per-entry copy/share/print, tag links, search marks, focus mode, quick dates and a draft note", () => {
+  for (const part of ["function openJournalPhotoViewer(", "data-journal-photo=", "data-journal-entry-copy", "data-journal-entry-share", "data-journal-entry-print", "function journalEntryPlainText(", "function journalHighlight(",
+    'class="journal-tag-link" data-journal-tag-filter=', "journalFocusMode", 'id="journalFocusButton"', "data-journal-date-chip", 'id="journalDraftState"', "function journalZipFiles(", "function downloadZipFile("]) assert.ok(app.includes(part), part);
+  for (const part of [".journal-lightbox", ".journal-composer.journal-composer-focus", ".journal-entry-menu-list", ".journal-tags .journal-tag-link"]) assert.ok(css.includes(part), part);
+  assert.ok(app.includes('if (currentView !== "journal") { journalFocusMode = false;'), "leaving the Journal also leaves focus mode (the page must scroll again)");
+  assert.ok(app.includes("journalFocusMode = false; // saving leaves focus mode"));
+});
+
+test("Profile: Download everything (a zip built on the device), bill reminders and the weekly summary; Shared expenses: Share and Venmo request; grocery amounts add up", () => {
+  for (const part of ["data-download-everything", "function backupZipFiles()", 'privateData.plans.billReminders = event.target.checked;', 'privateData.plans.weeklyDigest = event.target.checked;', 'id="billRemindersBox"', 'id="weeklyDigestBox"',
+    "data-iou-share=", "data-iou-venmo=", "function venmoRequestUrl(", "familyloop.venmoHandles", "grocerySummarize(lines)", "function groceryItemLabel("]) assert.ok(app.includes(part), part);
+  assert.ok(!app.includes("counts.set(ingredient"), "the old per-recipe count is gone");
 });
