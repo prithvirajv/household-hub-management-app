@@ -689,3 +689,8 @@ test("Wealth: the account rows' balance block has a fixed width on a wide screen
   assert.ok(css.includes(".account-balance-row .split-stat { flex: 0 0 15rem; }") && css.includes(".account-balance-row .account-trend-empty { flex: 0 0 min(280px, 100%); }"));
   assert.ok(/@media \(min-width: 900px\) \{\s*\.account-balance-row \.split-stat \{ flex: 0 0 15rem; \}/.test(css), "only on a wide screen; narrower ones keep the stretching row");
 });
+
+test("Wealth: the Closed / Synced / Imported tags stack one below the other in their own column, so how many a card has never moves anything else", () => {
+  assert.ok(/<div class="account-sync-tags">\s*\$\{account\.closedAt[\s\S]*?\$\{account\.syncedThrough[\s\S]*?<\/div>\s*<\/div>`;/.test(app), "the four tags share one container inside the balance row");
+  assert.ok(css.includes(".account-sync-tags { display: flex; flex-direction: column; align-items: flex-start;") && css.includes(".account-sync-tags:not(:has(.pill)) { display: none; }"));
+});

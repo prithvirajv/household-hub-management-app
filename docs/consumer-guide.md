@@ -1545,3 +1545,5 @@ access — safe to explore the whole app without setting anything up first.
 *Wealth: every investment and holdings card now uses the same fixed widths for the value box and for Edit account / ×, so Name, Asset class and Holdings line up from one card to the next. On a narrower laptop screen the value box and the buttons move below the card's fields; on a phone they stack.*
 
 *Wealth: on a wide screen the account rows (bank, card, savings) line up too: the balance block has the same width on every card, so the chart and the "Synced from / Synced through" tags start in the same place on each one.*
+
+*Wealth: the "Synced from", "Imported back to" and "Synced through" tags on an account now stack one below the other after the chart, so a card with three tags and a card with none look the same everywhere else.*

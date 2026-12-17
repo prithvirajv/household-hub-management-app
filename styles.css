@@ -3273,6 +3273,11 @@ html[data-theme="dark"] .compact-row.overdue {
   .account-balance-row .account-trend-empty { flex: 0 0 min(280px, 100%); }
 }
 
+/* The Closed / Synced from / Imported back / Synced through tags stack one below the other in their own column after the chart, so how many a card has
+   never changes where anything else sits. */
+.account-sync-tags { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; min-width: 0; }
+.account-sync-tags:not(:has(.pill)) { display: none; }
+
 .account-type-dot {
   width: 12px;
   height: 12px;
