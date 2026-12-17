@@ -694,3 +694,11 @@ test("Wealth: the Closed / Synced / Imported tags stack one below the other in t
   assert.ok(/<div class="account-sync-tags">\s*\$\{account\.closedAt[\s\S]*?\$\{account\.syncedThrough[\s\S]*?<\/div>\s*<\/div>`;/.test(app), "the four tags share one container inside the balance row");
   assert.ok(css.includes(".account-sync-tags { display: flex; flex-direction: column; align-items: flex-start;") && css.includes(".account-sync-tags:not(:has(.pill)) { display: none; }"));
 });
+
+test("Wealth: on a wide screen the sync tags sit at the right end of the row, right-aligned with Edit and remove", () => {
+  assert.ok(/@media \(min-width: 900px\) \{ \.account-sync-tags \{ margin-left: auto; align-items: flex-end; \} \}/.test(css));
+});
+
+test("Wealth: an investment card's columns, value box and buttons are all top-aligned", () => {
+  assert.ok(/\.stock-group-grid \{[^}]*align-items: start;/.test(css) && !/\.stock-group-grid \{[^}]*align-items: end;/.test(css), "Name, Asset class and Holdings start on the same line");
+});

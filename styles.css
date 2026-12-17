@@ -3277,6 +3277,8 @@ html[data-theme="dark"] .compact-row.overdue {
    never changes where anything else sits. */
 .account-sync-tags { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; min-width: 0; }
 .account-sync-tags:not(:has(.pill)) { display: none; }
+/* On a wide screen the tags sit at the right end of the row, right-aligned with the Edit and remove buttons above them. */
+@media (min-width: 900px) { .account-sync-tags { margin-left: auto; align-items: flex-end; } }
 
 .account-type-dot {
   width: 12px;
@@ -4890,7 +4892,7 @@ html[data-theme="dark"] .compact-row.overdue {
   display: grid;
   grid-template-columns: minmax(160px, 1.5fr) minmax(90px, 0.8fr) minmax(140px, 1fr);
   gap: 0.65rem;
-  align-items: end;
+  align-items: start; /* every column's label starts on the same line, whatever is under it */
 }
 
 .stock-group-grid .name-field,
