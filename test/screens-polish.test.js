@@ -524,8 +524,8 @@ test("Decisions is out of the sidebar, search and Home's activity, but its page 
 test("Investments: opening the tab fetches fresh prices once; account cards keep Edit and remove beside the market value", () => {
   assert.ok(app.includes('currentView === "investments" && lastRenderedView !== "investments"') && app.includes("void investmentsRefreshPrices();"));
   assert.ok(app.includes('<div class="stock-group-head">') && !app.includes('<div class="stock-group-foot">'));
-  assert.ok(css.includes(".stock-group-head { display: flex; justify-content: flex-end; flex: 0 0 auto; order: 2; }") && css.includes(".stock-group-side {"), "Edit account and the remove button sit at the right end of the market value box's row");
-  assert.ok(css.includes(".stock-group-head { display: flex; justify-content: flex-end; flex: 0 0 auto; order: 2; }") && css.includes("flex: 0 0 auto; order: 1; }"), "the value box first, the buttons last");
+  assert.ok(css.includes(".stock-group-head { display: flex; flex: 0 0 12.5rem; width: 12.5rem; order: 2; }") && css.includes(".stock-group-side {"), "Edit account and the remove button sit at the right end of the market value box's row");
+  assert.ok(css.includes(".stock-group-side .stock-group-value-panel { flex: 0 0 17rem; width: 17rem;") && css.includes("order: 1; box-sizing: border-box; }"), "the value box first, with a fixed width so every card's columns line up; the buttons last");
   assert.ok(/<div class="stock-group-side">\s*<div class="stock-group-head">[\s\S]*?<\/div>\s*\$\{valuePanel\}\s*<\/div>/.test(app), "the buttons and the value panel share one row");
 });
 

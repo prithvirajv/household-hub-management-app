@@ -10902,11 +10902,17 @@ html[data-theme="dark"] .positive { --green: #6ee5be; }
 .notes-is-searching .note-items-toggle { display: none; }
 
 /* Investment account cards: Edit account and the remove button sit at the top right, like the other accounts. */
-/* The market value (or balance) box, then Edit account and the remove button at the right end of the same row. On narrow screens the buttons stack above the box. */
+/* The market value (or balance) box, then Edit account and the remove button at the right end of the same row. Both have a fixed width, so every card
+   has the same columns (Name / Asset class / Holdings line up from one card to the next) whatever the box says. On narrow screens the side column drops
+   below the card's fields, and on a phone the buttons stack above the box. */
 .stock-group-side { display: flex; flex-direction: row; align-items: flex-start; gap: 0.6rem; align-self: stretch; flex: 0 0 auto; }
-.stock-group-head { display: flex; justify-content: flex-end; flex: 0 0 auto; order: 2; }
-.stock-group-side .stock-group-value-panel { flex: 0 0 auto; order: 1; }
-@media (max-width: 899px) { .stock-group-side { width: 100%; flex-direction: column; align-items: stretch; } .stock-group-head { order: 0; } .stock-group-side .stock-group-value-panel { flex: 1 1 auto; } }
+.stock-group-head { display: flex; flex: 0 0 12.5rem; width: 12.5rem; order: 2; }
+.stock-group-head .account-edit-actions { display: flex; width: 100%; gap: 0.4rem; }
+.stock-group-head .account-edit-toggle { flex: 1 1 auto; justify-content: center; text-align: center; white-space: nowrap; }
+.stock-group-side .stock-group-value-panel { flex: 0 0 17rem; width: 17rem; min-width: 0; order: 1; box-sizing: border-box; }
+.stock-group-card .stock-group-main { min-width: 22rem; }
+@media (max-width: 1199px) { .stock-group-card .stock-group-side { flex: 1 0 100%; } .stock-group-side .stock-group-value-panel { flex: 1 1 auto; width: auto; } .stock-group-head { flex: 0 0 12.5rem; } }
+@media (max-width: 899px) { .stock-group-side { width: 100%; flex-direction: column; align-items: stretch; } .stock-group-head { order: 0; width: 100%; flex: 0 0 auto; } .stock-group-head .account-edit-actions { justify-content: flex-end; } .stock-group-head .account-edit-toggle { flex: 0 1 auto; } .stock-group-side .stock-group-value-panel { flex: 1 1 auto; width: auto; } .stock-group-card .stock-group-main { min-width: 0; } }
 .stock-group-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .budget-history-fix h3 { margin: 0.1rem 0 0.2rem; }
 
