@@ -4798,7 +4798,6 @@ html[data-theme="dark"] .compact-row.overdue {
 
 .account-item.stock-group-card {
   padding-left: 1.9rem;
-  padding-top: 2.4rem;
 }
 
 .net-worth-item:not(.liability):not(.stock) {
@@ -10626,7 +10625,7 @@ html[data-theme="dark"] :is(.bills-due-good, .bills-paid-check, .budget-ledger-c
 .account-summary-head .account-remove-button, .account-edit-actions .account-remove-button { width: 30px; min-width: 30px; height: 30px; min-height: 30px; flex: 0 0 auto; }
 .account-edit-actions { display: flex; align-items: center; gap: 0.5rem; }
 .account-edit-actions .account-edit-toggle { justify-self: auto; }
-.stock-group-card.account-item { padding-top: 0.9rem; }
+.stock-group-card.account-item { padding-top: 0.7rem; }
 
 /* Net worth rows (other assets, loans): one summary line - name, kind, amount, documents, Edit, remove - with the fields behind Edit, like accounts, debts and goals. */
 .net-worth-item.net-worth-item-folded { display: block; padding: 0.7rem 0.8rem 0.7rem 1.8rem; }
@@ -10903,10 +10902,11 @@ html[data-theme="dark"] .positive { --green: #6ee5be; }
 .notes-is-searching .note-items-toggle { display: none; }
 
 /* Investment account cards: Edit account and the remove button sit at the top right, like the other accounts. */
-.stock-group-card.account-item { position: relative; }
-.stock-group-head { position: absolute; top: 0.6rem; right: 0.7rem; z-index: 1; display: flex; justify-content: flex-end; }
-.stock-group-card .stock-group-main { padding-top: 1.7rem; }
-@media (min-width: 900px) { .stock-group-card .stock-group-value-panel { margin-top: 2.5rem; } }
+/* The Edit account button and the remove button sit directly above the market value (or balance), in the same right-hand column. */
+.stock-group-side { display: flex; flex-direction: column; align-items: stretch; gap: 0.45rem; min-width: 190px; align-self: stretch; }
+.stock-group-head { display: flex; justify-content: flex-end; }
+.stock-group-side .stock-group-value-panel { flex: 1; }
+@media (max-width: 899px) { .stock-group-side { width: 100%; } }
 .stock-group-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .budget-history-fix h3 { margin: 0.1rem 0 0.2rem; }
 

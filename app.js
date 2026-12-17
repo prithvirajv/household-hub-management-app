@@ -10279,12 +10279,6 @@ function netWorthStockGroupCard(group, { account = null, accountIndex = -1, bala
   return `<article class="account-item stock-group-card ${account ? "investment-account-card" : ""}" draggable="true" ${dragAttrs}>
     <span class="net-worth-drag-handle" aria-hidden="true" title="Drag to reorder">⠿</span>
     <div class="stock-group-main">
-      <div class="stock-group-head">
-        <div class="account-edit-actions">
-          <button type="button" class="ghost account-edit-toggle" data-toggle-account-edit="${editKey}" aria-expanded="${editing ? "true" : "false"}">${editing ? "Hide account details" : "Edit account"}</button>
-          <button class="icon-button danger-button account-remove-button" ${account ? `data-delete-account="${accountIndex}"` : `data-delete-stock-group="${group.groupId}"`} type="button" aria-label="Remove ${escapeHtml(name)}">×</button>
-        </div>
-      </div>
       <div class="stock-group-grid">
         <div class="name-field"><span>Name</span><strong>${escapeHtml(name)}</strong>${account?.closedAt ? `<span class="pill pill-warning" title="No new transactions can be added after ${formatShortDate(account.closedAt)}">Closed ${formatShortDate(account.closedAt)}</span>` : ""}</div>
         <div class="stock-group-stat"><span>Asset class</span><strong>${account && !group.items.length ? "Investment account" : assetClassLabelForHoldings(group.items)}</strong></div>
@@ -10292,7 +10286,15 @@ function netWorthStockGroupCard(group, { account = null, accountIndex = -1, bala
       </div>
       <div class="stock-group-chips">${group.items.map((item) => `<span class="stock-chip">${escapeHtml(holdingChipLabel(item))}</span>`).join("")}</div>
     </div>
-    ${valuePanel}
+    <div class="stock-group-side">
+      <div class="stock-group-head">
+        <div class="account-edit-actions">
+          <button type="button" class="ghost account-edit-toggle" data-toggle-account-edit="${editKey}" aria-expanded="${editing ? "true" : "false"}">${editing ? "Hide account details" : "Edit account"}</button>
+          <button class="icon-button danger-button account-remove-button" ${account ? `data-delete-account="${accountIndex}"` : `data-delete-stock-group="${group.groupId}"`} type="button" aria-label="Remove ${escapeHtml(name)}">×</button>
+        </div>
+      </div>
+      ${valuePanel}
+    </div>
     ${editing ? `<div class="account-edit-region">
       ${(account ? `<div class="account-edit-panel">
         ${accountEditGridHtml(account, accountIndex)}
