@@ -1559,3 +1559,9 @@ access — safe to explore the whole app without setting anything up first.
 *Money moving inside an investment account (shares transferred in or out, buys, sells, reinvestments) is no longer treated as spending or income; the row shows "Investment movement, not spending". Money coming in that has no category no longer reduces your spending in the cash flow, and Savings can never show more than 100% of income. If money coming in really is a refund, give it the category it refunds.*
 
 *Reports: in a transaction list (click the cash flow chart, or a subcategory inside the Category report) you can tick several transactions, or Select all, choose a subcategory and press Move. Activity's search now finds transactions by category name, by "Category - Subcategory", and by the subcategories inside a split.*
+
+## Forecast
+
+*Wealth, then Forecast, carries your net worth forward year by year from what you own and owe today. The monthly saving is filled from your recent months (those with both income and spending); type your own if it looks wrong, and add anything saved straight from your paycheck. Set investment growth, inflation and how many years to look ahead, and show later years in today's money or in the dollars of that year.*
+
+*Add life events: College, A car every few years, Buy a home, Retirement, One-time cost and Money coming in. Type amounts in today's money. The solid line includes your events and the dashed line leaves them out, and the page warns you in which year money would run short. "Year by year" lists each year. It is an estimate with the same growth every year and no taxes, not financial advice.*

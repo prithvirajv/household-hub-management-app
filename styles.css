@@ -11242,3 +11242,40 @@ button.report-subcategory-row:last-of-type { border-bottom: none; }
   .tag-transaction-row.with-category { grid-template-columns: auto minmax(0, 1fr) auto auto; row-gap: 0.3rem; }
   .tag-transaction-row.with-category > select, .tag-transaction-row.with-category > small.muted:last-child { grid-column: 2 / -1; }
 }
+
+/* Forecast (Wealth): the line, its assumptions and the life events. */
+.fc-figures { display: flex; flex-wrap: wrap; gap: 0.6rem 2rem; margin: 0.4rem 0; }
+.fc-figures div { display: flex; flex-direction: column; }
+.fc-figures span { font-size: 0.75rem; color: var(--muted); }
+.fc-figures strong { font-size: 1.35rem; }
+.fc-warning { margin: 0.5rem 0 0; padding: 0.55rem 0.7rem; border: 1px solid var(--coral); border-radius: 8px; }
+.fc-chart { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.6rem; row-gap: 0.3rem; margin: 0.9rem 0 0.4rem; font-size: 0.7rem; color: var(--muted); }
+.fc-chart-y { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; line-height: 1; }
+.fc-chart-plot { position: relative; height: 15rem; margin-right: 1.4rem; }
+.fc-chart-plot svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.fc-chart-plot svg * { vector-effect: non-scaling-stroke; fill: none; }
+.fc-grid { stroke: var(--line); stroke-width: 1; }
+.fc-zero { stroke: var(--muted); stroke-width: 1; }
+.fc-line { stroke: var(--green); stroke-width: 2.5; }
+.fc-line-without { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.fc-dot { position: absolute; width: 0.65rem; height: 0.65rem; border-radius: 50%; background: var(--gold); border: 2px solid var(--green); transform: translate(-50%, -50%); }
+.fc-chart-x { position: relative; height: 1rem; margin-right: 1.4rem; }
+.fc-chart-x span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.fc-chart-x span:first-child { transform: none; }
+.fc-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; font-size: 0.8rem; margin-bottom: 0.4rem; }
+.fc-key::before { content: ""; display: inline-block; width: 1.4rem; margin-right: 0.4rem; vertical-align: middle; border-top: 3px solid var(--green); }
+.fc-key.without::before { border-top: 2px dashed var(--muted); }
+.fc-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.6rem; margin: 0.5rem 0; align-items: end; }
+.fc-fields input { width: 100%; min-width: 0; }
+.fc-check { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; margin: 0.4rem 0; }
+.fc-check input { width: 1.1rem; height: 1.1rem; min-height: 0; margin: 0; }
+.fc-add { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.4rem 0 0.7rem; }
+.fc-events { display: grid; gap: 0.6rem; }
+.fc-event { border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.7rem; }
+.fc-event-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.fc-years summary { cursor: pointer; font-weight: 700; padding: 0.3rem 0; }
+.fc-table-wrap { overflow-x: auto; margin: 0.4rem 0; }
+.fc-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.fc-table th, .fc-table td { padding: 0.3rem 0.5rem; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.fc-table th:first-child, .fc-table td:first-child, .fc-table th:last-child, .fc-table td:last-child { text-align: left; }
+@media (max-width: 760px) { .fc-chart-plot { height: 11rem; } .fc-figures strong { font-size: 1.1rem; } .fc-fields { grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); } }

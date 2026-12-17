@@ -13,7 +13,7 @@ const welcome = read("welcome.html");
 const HELP_GUIDE_FOR_VIEW = {
   budget: "budget", bills: "bills", transactions: "transactions", paychecks: "paycheck", calendar: "calendar", notes: "notes", journal: "journal",
   plan: "plan", documents: "documents", decisions: "decisions", ious: "shared-expenses", partners: "partners", meals: "meals", recipes: "meals",
-  goals: "goals", calculators: "calculators", wealth: "wealth", investments: "investments", prices: "prices", sharing: "sharing", reports: "reports"
+  goals: "goals", calculators: "calculators", wealth: "wealth", investments: "investments", prices: "prices", forecast: "forecast", sharing: "sharing", reports: "reports"
 };
 const NO_GUIDE_NEEDED = new Set(["home", "profile", "help", "admin"]);
 

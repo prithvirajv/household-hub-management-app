@@ -18,6 +18,7 @@ const views = [
   ["wealth", "Wealth", "🏦"],
   ["investments", "Investments", "📊"],
   ["prices", "Prices", "🏷️"],
+  ["forecast", "Forecast", "🔮"],
   ["sharing", "Sharing", "🤝"],
   ["reports", "Reports", "📈"],
   ["profile", "Profile", "👤"],
@@ -36,7 +37,7 @@ const views = [
 const VIEW_GROUPS = {
   budget: { label: "Budget", icon: "📊", tabs: [["budget", "Plan"], ["bills", "Bills"], ["paychecks", "Income"]] },
   transactions: { label: "Activity", icon: "💳", tabs: [["transactions", "Transactions"], ["reports", "Reports"], ["ious", "Shared expenses"], ["prices", "Prices"]] },
-  wealth: { label: "Wealth", icon: "🏦", tabs: [["wealth", "Net worth"], ["investments", "Investments"], ["partners", "Partners"], ["goals", "Goals"]] },
+  wealth: { label: "Wealth", icon: "🏦", tabs: [["wealth", "Net worth"], ["investments", "Investments"], ["forecast", "Forecast"], ["partners", "Partners"], ["goals", "Goals"]] },
   notes: { label: "Notes", icon: "📝", tabs: [["notes", "Notes"], ["documents", "Documents"]] },
   meals: { label: "Meals", icon: "🍲", tabs: [["meals", "Week plan"], ["recipes", "Recipes"]] },
   plan: { label: "Plan", icon: "📋", tabs: [["plan", "Plan"], ["journal", "Journal"]] },
@@ -2231,6 +2232,8 @@ function renderShell() {
                         ? "Item prices"
                         : currentView === "investments"
                         ? "Investments"
+                        : currentView === "forecast"
+                        ? "Forecast"
                         : currentView === "partners"
                         ? "Property partners"
                         : isProfileView
@@ -2279,9 +2282,9 @@ function renderShell() {
   const selectedHousehold = households.find((household) => household.selected);
   $("#defaultHouseholdButton").disabled = Boolean(selectedHousehold?.isDefault);
   $("#defaultHouseholdButton").textContent = selectedHousehold?.isDefault ? "Default household" : "Set as default";
-  $(".month-control").hidden = isAdminView || isNotesView || isHelpView || isRecipesView || isGoalsView || isWealthView || isJournalView || isPlanView || isDocumentsView || isDecisionsView || isIousView || currentView === "partners" || currentView === "investments" || currentView === "prices" || isProfileView || isHomeView || currentView === "calculators";
+  $(".month-control").hidden = isAdminView || isNotesView || isHelpView || isRecipesView || isGoalsView || isWealthView || isJournalView || isPlanView || isDocumentsView || isDecisionsView || isIousView || currentView === "forecast" || currentView === "partners" || currentView === "investments" || currentView === "prices" || isProfileView || isHomeView || currentView === "calculators";
   $("#syncButton").hidden = isAdminView || isHelpView;
-  $("#downloadCsvButton").hidden = isAdminView || isNotesView || isHelpView || isJournalView || isPlanView || isDocumentsView || isDecisionsView || isIousView || currentView === "partners" || currentView === "investments" || currentView === "prices" || isProfileView || isHomeView || currentView === "calculators";
+  $("#downloadCsvButton").hidden = isAdminView || isNotesView || isHelpView || isJournalView || isPlanView || isDocumentsView || isDecisionsView || isIousView || currentView === "forecast" || currentView === "partners" || currentView === "investments" || currentView === "prices" || isProfileView || isHomeView || currentView === "calculators";
   renderNav();
   renderMobileTabBar();
   renderNotificationBell();
@@ -2379,6 +2382,7 @@ function metricsForView() {
   if (currentView === "calculators") return [];
   if (currentView === "prices") return [];
   if (currentView === "investments") return [];
+  if (currentView === "forecast") return [];
   if (currentView === "partners") return [];
   return [["Income", money.format(state.budget.income), "ready to assign"], ["Assigned", money.format(plannedTotal()), "planned this month"], ["Available", money.format(state.budget.income - plannedTotal()), "left to budget"], ["Overdue", money.format(0), "no urgent items"]];
 }
@@ -2424,6 +2428,7 @@ function render() {
   ensureFriendsData();
   state.budget.income = budgetIncomeFromPaychecks();
   syncHistoryToView();
+  if (currentView === "forecast") { ensureDebtNetWorthSync(); ensureAccountsData(); } // the forecast starts from the same figures as Wealth
   if (currentView === "wealth") { ensureDebtNetWorthSync(); ensureAccountsData(); if (ensureDebtPaymentsAppliedFromLedger()) autosaveState(); }
   renderShell();
   // Lists with their own scrollbar (the ledger) are rebuilt on every edit; put each back where it was so editing a row
@@ -2499,6 +2504,7 @@ const renderers = {
   goals: renderGoals,
   wealth: renderWealth,
   investments: renderInvestments,
+  forecast: renderForecast,
   prices: renderPrices,
   calculators: renderCalculators,
   sharing: renderSharing,
@@ -9480,6 +9486,143 @@ async function investmentsRefreshPrices() {
   render();
 }
 
+// The Forecast page (Wealth): today's net worth carried forward with the household's life events. The maths is lib/forecast.js.
+function forecastData() {
+  const meta = forecastSanitize(state.goals.forecast);
+  const todayKey = dateKey(new Date());
+  // The twelve months before this one.
+  const history = forecastSavingFromHistory(computeCashFlowByMonth(state, computeTrailingMonthKeys(todayKey.slice(0, 7), 13).slice(0, 12)));
+  const monthlySaving = meta.monthlySaving ?? history.amount ?? 0;
+  const start = forecastStart(state.goals.netWorth.assets, state.goals.netWorth.liabilities, state.goals.debts, assetValue);
+  // In the second half of a year the first year forecast is the next one, so a few remaining weeks do not count as a whole year.
+  const thisYear = Number(todayKey.slice(0, 4)) + (Number(todayKey.slice(5, 7)) > 6 ? 1 : 0);
+  const withEvents = runForecast({ start, settings: meta, monthlySaving, thisYear });
+  const without = meta.events.length ? runForecast({ start, settings: meta, monthlySaving, thisYear, events: [] }) : null;
+  return { meta, history, monthlySaving, start, thisYear, withEvents, without };
+}
+
+function forecastChartHtml(data) {
+  const valueOf = (point) => (data.meta.todayMoney ? point.netWorthToday : point.netWorth);
+  const lines = [data.withEvents, data.without].filter(Boolean);
+  const values = lines.flatMap((line) => line.points.map(valueOf));
+  const max = Math.max(0, ...values);
+  const min = Math.min(0, ...values);
+  const range = max - min || 1;
+  const count = data.withEvents.points.length - 1;
+  const x = (index) => (index / count) * 100;
+  const y = (value) => (1 - (value - min) / range) * 100;
+  const path = (line) => line.points.map((point, index) => `${x(index).toFixed(2)},${y(valueOf(point)).toFixed(2)}`).join(" ");
+  const every = count > 40 ? 10 : count > 15 ? 5 : count > 8 ? 2 : 1;
+  const compact = new Intl.NumberFormat("en-US", { style: "currency", currency: state.household.currency || "USD", notation: "compact", maximumFractionDigits: 1 });
+  return `<div class="fc-chart" role="img" aria-label="Net worth forecast from ${money.format(valueOf(data.withEvents.points[0]))} today to ${money.format(valueOf(data.withEvents.points[count]))}">
+    <div class="fc-chart-y"><span>${compact.format(max)}</span><span>${compact.format((max + min) / 2)}</span><span>${compact.format(min)}</span></div>
+    <div class="fc-chart-plot">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <line class="fc-grid" x1="0" x2="100" y1="0" y2="0"></line><line class="fc-grid" x1="0" x2="100" y1="50" y2="50"></line>
+        <line class="fc-zero" x1="0" x2="100" y1="${y(0).toFixed(2)}" y2="${y(0).toFixed(2)}"></line>
+        ${data.without ? `<polyline class="fc-line-without" points="${path(data.without)}"></polyline>` : ""}
+        <polyline class="fc-line" points="${path(data.withEvents)}"></polyline>
+      </svg>
+      ${data.withEvents.points.map((point, index) => (point.events.length ? `<span class="fc-dot" style="left:${x(index).toFixed(2)}%;top:${y(valueOf(point)).toFixed(2)}%" title="${point.year}: ${escapeHtml(point.events.join(", "))}"></span>` : "")).join("")}
+    </div>
+    <span></span>
+    <div class="fc-chart-x">${data.withEvents.points.map((point, index) => (index % every === 0 ? `<span style="left:${x(index).toFixed(2)}%">${point.today ? "Today" : point.year}</span>` : "")).join("")}</div>
+  </div>`;
+}
+
+function forecastEventHtml(event, data) {
+  const spec = FORECAST_EVENT_KINDS[event.kind];
+  const past = event.year < data.thisYear && ["once", "income", "home"].includes(event.kind);
+  return `<div class="fc-event">
+    <div class="fc-event-head"><strong>${escapeHtml(spec.label)}</strong><button type="button" class="icon-button danger-button" data-fc-remove="${escapeHtml(event.id)}" aria-label="Remove ${escapeHtml(event.name)}">×</button></div>
+    <div class="fc-fields">${spec.fields.map(([field, label]) => `<label>${label}<input ${field === "name" ? `type="text" maxlength="60"` : field === "year" ? `type="number" step="1" min="2000" max="2100"` : `type="number" step="any" min="0" inputmode="decimal"`} value="${escapeHtml(String(event[field] ?? ""))}" data-fc-event="${escapeHtml(event.id)}" data-fc-field="${field}" data-fc-key="${escapeHtml(event.id)}-${field}"></label>`).join("")}</div>
+    ${past ? `<small class="muted">${event.year} is in the past, so this is not counted.</small>` : ""}
+    ${event.kind === "home" && event.price > event.downPayment ? `<small class="muted">Loan payment about ${money.format(forecastLoanPayment(event.price - event.downPayment, event.rate, 30))} a month for 30 years, in today's money.</small>` : ""}
+  </div>`;
+}
+
+function renderForecast() {
+  const data = forecastData();
+  const { meta, history, start, withEvents } = data;
+  const valueOf = (point) => (meta.todayMoney ? point.netWorthToday : point.netWorth);
+  const last = withEvents.points[withEvents.points.length - 1];
+  const tenth = withEvents.points[Math.min(10, withEvents.points.length - 1)];
+  const owed = start.debts.reduce((sum, debt) => sum + debt.balance, 0);
+  const setting = (key, label, value, extra = "") => `<label>${label}<input type="number" step="any" value="${value}" data-fc-setting="${key}" data-fc-key="${key}" ${extra}></label>`;
+  return `
+    <section class="card fc-summary">
+      <div class="card-label">Looking ahead</div><h3>Net worth forecast</h3>
+      <div class="fc-figures">
+        <div><span>Today</span><strong>${money.format(withEvents.points[0].netWorth)}</strong></div>
+        ${tenth !== last ? `<div><span>End of ${tenth.year}</span><strong>${money.format(valueOf(tenth))}</strong></div>` : ""}
+        <div><span>End of ${last.year}</span><strong>${money.format(valueOf(last))}</strong></div>
+      </div>
+      <small class="muted">${meta.todayMoney ? "Later years are shown in today's money." : "Later years are shown in the dollars of that year."}</small>
+      ${withEvents.firstShortYear ? `<p class="fc-warning" role="status"><b>Money runs short in ${withEvents.firstShortYear}.</b> Cash and investments are used up before these events are paid for.</p>` : ""}
+      ${forecastChartHtml(data)}
+      <div class="fc-legend"><span class="fc-key">With your life events</span>${data.without ? `<span class="fc-key without">Without them</span>` : ""}</div>
+      <small class="muted">Starting from investments ${money.format(start.invested)}, cash ${money.format(start.cash)}, property ${money.format(start.property)}${start.other ? `, other ${money.format(start.other)}` : ""} and debts ${money.format(owed)}.</small>
+    </section>
+    <section class="card">
+      <div class="card-label">Your numbers</div><h3>Assumptions</h3>
+      <div class="fc-fields">
+        ${setting("monthlySaving", "Saved each month", meta.monthlySaving ?? "", `placeholder="${history.amount ?? 0}"`)}
+        ${setting("returnRate", "Investment growth % a year", meta.returnRate)}
+        ${setting("inflation", "Inflation % a year", meta.inflation)}
+        ${setting("years", "Years to look ahead", meta.years, `min="5" max="60"`)}
+      </div>
+      <label class="fc-check"><input type="checkbox" data-fc-today-money ${meta.todayMoney ? "checked" : ""}> Show amounts in today's money</label>
+      <small class="muted">${history.amount === null
+        ? "There are not yet three months with both income and spending, so type what you save each month."
+        : meta.monthlySaving === null ? `Saving is the average of your last ${history.months} months with income and spending: ${money.format(history.amount)}. Add anything saved straight from your paycheck, such as a 401(k).`
+          : `You typed this figure. Your last ${history.months} months averaged ${money.format(history.amount)}.`}</small>
+      ${meta.monthlySaving !== null && history.amount !== null ? `<button type="button" class="ghost" data-fc-use-history>Use my average</button>` : ""}
+    </section>
+    <section class="card">
+      <div class="card-label">What is coming</div><h3>Life events</h3>
+      <p class="muted">Type amounts in today's money. Inflation is added for you.</p>
+      <div class="fc-add">${Object.entries(FORECAST_EVENT_KINDS).map(([kind, spec]) => `<button type="button" class="ghost" data-fc-add="${kind}">+ ${spec.label}</button>`).join("")}</div>
+      ${meta.events.length ? `<div class="fc-events">${meta.events.map((event) => forecastEventHtml(event, data)).join("")}</div>` : `<div class="empty-inline">No events yet. Add one and the line above changes.</div>`}
+    </section>
+    <section class="card">
+      <details class="fc-years" data-keep-open><summary>Year by year</summary>
+        <div class="fc-table-wrap"><table class="fc-table"><thead><tr><th>Year</th><th>Added or taken</th><th>Net worth</th><th>Events</th></tr></thead>
+          <tbody>${withEvents.points.slice(1).map((point) => `<tr><td>${point.year}</td><td>${money.format(point.saved)}</td><td>${money.format(valueOf(point))}</td><td>${escapeHtml(point.events.join(", "))}</td></tr>`).join("")}</tbody>
+        </table></div>
+      </details>
+      <small class="muted">An estimate, not financial advice. It assumes the same growth every year, which real markets do not give, ignores taxes, and grows property with inflation.</small>
+    </section>`;
+}
+
+// Saves a change to the forecast, then re-draws with the cursor left in the same box.
+function forecastUpdate(change) {
+  const meta = forecastSanitize(state.goals.forecast);
+  change(meta);
+  state.goals.forecast = forecastSanitize(meta);
+  autosaveState();
+  setTimeout(() => {
+    const key = document.activeElement?.dataset?.fcKey;
+    render();
+    if (key) document.querySelector(`[data-fc-key="${CSS.escape(key)}"]`)?.focus();
+  }, 0);
+}
+
+function bindForecastEvents() {
+  if (currentView !== "forecast") return;
+  document.querySelectorAll("[data-fc-setting]").forEach((input) => input.addEventListener("change", () => forecastUpdate((meta) => { meta[input.dataset.fcSetting] = input.value === "" ? null : Number(input.value); })));
+  document.querySelector("[data-fc-today-money]")?.addEventListener("change", (event) => { const checked = event.currentTarget.checked; forecastUpdate((meta) => { meta.todayMoney = checked; }); });
+  document.querySelector("[data-fc-use-history]")?.addEventListener("click", () => forecastUpdate((meta) => { meta.monthlySaving = null; }));
+  document.querySelectorAll("[data-fc-add]").forEach((button) => button.addEventListener("click", () => {
+    const thisYear = forecastData().thisYear;
+    forecastUpdate((meta) => { meta.events.push(forecastNewEvent(button.dataset.fcAdd, thisYear, uniqueId("event"))); });
+  }));
+  document.querySelectorAll("[data-fc-remove]").forEach((button) => button.addEventListener("click", () => forecastUpdate((meta) => { meta.events = meta.events.filter((event) => event.id !== button.dataset.fcRemove); })));
+  document.querySelectorAll("[data-fc-event]").forEach((input) => input.addEventListener("change", () => forecastUpdate((meta) => {
+    const event = meta.events.find((item) => item.id === input.dataset.fcEvent);
+    if (event) event[input.dataset.fcField] = input.value;
+  })));
+}
+
 function renderInvestments() {
   const meta = investmentsSanitizeMeta(state.goals.investmentsView);
   const snap = investmentsSnapshot(state.goals.netWorth.assets, meta);
@@ -11147,6 +11290,14 @@ function renderHelp() {
         "Enter each holding's <strong>Avg. cost</strong> in Manage list to see gain/loss in dollars and percent, per holding and totaled on the card - holdings with no cost basis entered are left out of the total rather than counted as break-even.",
         "No real ticker for a holding (like a proprietary 401(k) fund)? Type its dollar value straight into <strong>Market value</strong> in Manage list instead of shares × price - shares default to 1 and price adjusts to match."
       ] },
+    { icon: "🔮", title: "Forecast", id: "forecast",
+      steps: [
+        "Open <strong>Wealth</strong>, then <strong>Forecast</strong>. It starts from what you own and owe today.",
+        "Check the <strong>monthly saving</strong>: it is filled from your recent months. Type your own figure if it looks wrong, and add anything saved straight from your paycheck.",
+        "Add <strong>life events</strong> (college, a car, a home, retirement, a one-time cost or money coming in) and watch the line change. The dashed line is without them.",
+        "It is an estimate with steady growth and no taxes, not advice."
+      ]
+    },
     { icon: "📈", title: "Investments", id: "investments",
       steps: [
         "Add your stocks and funds under <strong>Wealth</strong> (or <strong>Edit holdings</strong> on an account card here); this page reads them as one portfolio.",
@@ -12854,6 +13005,7 @@ function bindViewEvents() {
   bindInvestmentsEvents();
   bindPricesEvents();
   bindCalculatorEvents();
+  bindForecastEvents();
   if (googleMapsApiKey) attachLocationAutocomplete();
   updateLocationDirectionsPreview();
   $("#calendarQuickAdd [name='location']")?.addEventListener("input", updateLocationDirectionsPreview);
