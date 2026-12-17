@@ -11279,3 +11279,35 @@ button.report-subcategory-row:last-of-type { border-bottom: none; }
 .fc-table th, .fc-table td { padding: 0.3rem 0.5rem; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .fc-table th:first-child, .fc-table td:first-child, .fc-table th:last-child, .fc-table td:last-child { text-align: left; }
 @media (max-width: 760px) { .fc-chart-plot { height: 11rem; } .fc-figures strong { font-size: 1.1rem; } .fc-fields { grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); } }
+
+/* Looking ahead: the cash outlook and repeating charges (Bills), the emergency fund line (Wealth) and a second forecast plan. */
+.fc-line-b { stroke: var(--blue); stroke-width: 2.5; }
+.fc-key.b::before { border-top-color: var(--blue); }
+.fc-plan-name { display: block; font-size: 0.8rem; margin-top: 0.4rem; }
+.fc-plan-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.cash-ok { margin: 0.5rem 0 0; }
+.cash-chart { margin: 0.7rem 0 0.4rem; font-size: 0.7rem; color: var(--muted); }
+.cash-chart svg { display: block; width: 100%; height: 6rem; overflow: visible; }
+.cash-chart svg * { vector-effect: non-scaling-stroke; fill: none; }
+.cash-line { stroke: var(--green); stroke-width: 2; }
+.cash-zero { stroke: var(--line); stroke-width: 1; }
+.cash-floor { stroke: var(--coral); stroke-width: 1; stroke-dasharray: 4 4; }
+.cash-chart-x { display: flex; justify-content: space-between; }
+.cash-event { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) auto; gap: 0.6rem; align-items: center; padding: 0.3rem 0.2rem; border-bottom: 1px solid var(--line); font-size: 0.88rem; }
+.cash-event span { min-width: 0; overflow-wrap: anywhere; }
+.cash-in { color: var(--green); }
+.cash-more summary { cursor: pointer; padding: 0.35rem 0.2rem; font-size: 0.85rem; }
+.cash-settings { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem 1.2rem; margin: 0.6rem 0; }
+.cash-settings input[type="number"] { width: 9rem; }
+.repeat-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.7rem; align-items: center; padding: 0.4rem 0.2rem; border-bottom: 1px solid var(--line); }
+.repeat-row > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; min-width: 0; }
+.repeat-row strong { min-width: 0; overflow-wrap: anywhere; }
+.emergency-fund { margin: 0.7rem 0; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 8px; }
+.emergency-fund-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.7rem; }
+.emergency-fund-text > span { font-size: 0.75rem; color: var(--muted); }
+.emergency-fund-bar { height: 0.45rem; margin-top: 0.4rem; border-radius: 999px; background: var(--soft-blue); overflow: hidden; }
+.emergency-fund-bar i { display: block; height: 100%; background: var(--green); }
+.repeat-hide { background: transparent; color: var(--muted); border: 1px solid var(--line); box-shadow: none; }
+.repeat-hide:hover { color: var(--coral); }
+/* Small amber pills on a plain card need darker ink to stay readable. */
+.cash-outlook .pill-warning, .repeating-charges .pill-warning { color: color-mix(in srgb, var(--gold) 45%, var(--text)); }

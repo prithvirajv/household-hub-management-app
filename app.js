@@ -3151,6 +3151,7 @@ function renderHome() {
   return `
     <section class="work-grid">
       <div class="main-stack">
+        ${cashWarningCardHtml()}
         ${renderBankSyncOkLine()}
         ${renderHomeBriefingCard()}
         ${(() => {
@@ -3271,6 +3272,147 @@ function billRow(bill) {
     </div>`;
 }
 
+// "Will checking cover what is coming?" The arithmetic is lib/cash-outlook.js; this gathers the household's accounts, paydays and bills.
+function cashOutlookSettings() {
+  const saved = state.goals.cashOutlook || {};
+  return { floor: Math.max(0, Number(saved.floor) || 0), everyday: saved.everyday !== false, savings: saved.savings === true };
+}
+
+function cashOutlookData() {
+  const settings = cashOutlookSettings();
+  const today = dateKey(new Date());
+  const accounts = (state.accounts || []).filter((account) => !account.closedAt && (account.type === "checking" || account.type === "cash" || (settings.savings && account.type === "savings")));
+  if (!accounts.length) return null;
+  const accountIds = accounts.map((account) => account.id);
+  const month = today.slice(0, 7);
+  const dismissed = state.budget.dismissedReminders?.[month] || [];
+  // Money moved from these accounts to a card is how card spending leaves checking.
+  const cardIds = (state.accounts || []).filter((account) => account.type === "credit_card").map((account) => account.id);
+  const cardPayments = (state.transfers || []).filter((transfer) => accountIds.includes(transfer.fromAccountId) && cardIds.includes(transfer.toAccountId))
+    .map((transfer) => ({ accountId: transfer.fromAccountId, date: transfer.date, amount: transfer.amount, payee: "Credit card payment" }));
+  const moneyOut = [...(state.transactions || []), ...cardPayments];
+  const since = cashAddDays(today, -90);
+  const paysCards = settings.everyday && moneyOut.some((row) => accountIds.includes(row.accountId) && row.date > since && Number(row.amount) > 0 && CASH_CARD_PAYMENT.test(String(row.payee || "")));
+  const onCard = [];
+  const bills = allLines().map((line) => {
+    // A bill last paid by card reaches checking as part of the card payment, so it is not counted a second time on its due date.
+    const lastPaid = (state.transactions || []).filter((row) => row.lineId === line.id && Number(row.amount) > 0).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+    if (paysCards && lastPaid && cardIds.includes(lastPaid.accountId)) { if (line.dueDay || line.recurringBill?.enabled) onCard.push(line.id); return null; }
+    const recurring = line.recurringBill;
+    if (recurring?.enabled && recurring.frequency && recurring.frequency !== "monthly") {
+      return recurring.dueDate ? { id: line.id, name: line.name, amount: Number(recurring.amount) || 0, nextDue: nextRecurringBudgetDueDate(recurring, month) } : null;
+    }
+    if (!line.dueDay) return null;
+    const planned = Number(line.planned || 0);
+    const spent = spentByLineInMonth(state.transactions, line.id, month);
+    return { id: line.id, name: line.name, amount: planned, dueDay: Number(line.dueDay), left: Math.max(0, planned - spent), paid: spent >= planned || dismissed.includes(`bill:${line.id}`) };
+  }).filter(Boolean);
+  const scheduled = (state.recurringExpenses || []).filter((item) => !onCard.includes(item.lineId) && !cardIds.includes(item.accountId));
+  const everyday = settings.everyday ? cashEverydaySpending(moneyOut, accountIds, bills.map((bill) => bill.id), today, scheduled.map((item) => item.payee)) : 0;
+  const events = cashComing({ today, accountIds, paychecks: state.paychecks || [], bills, scheduled });
+  const startBalance = accounts.reduce((sum, account) => sum + currentAccountBalance(account.id), 0);
+  const cardsOwed = (state.accounts || []).filter((account) => !account.closedAt && account.type === "credit_card").reduce((sum, account) => sum + Math.max(0, currentAccountBalance(account.id)), 0);
+  return { settings, accounts, events, everyday, startBalance, cardsOwed, onCard: onCard.length, hasPay: events.some((event) => event.kind === "pay"), outlook: cashOutlook({ today, startBalance, events, everydayPerDay: everyday, floor: settings.floor }) };
+}
+
+function cashOutlookChartHtml(outlook, floor) {
+  const values = outlook.days.map((day) => day.balance);
+  const max = Math.max(floor, ...values);
+  const min = Math.min(0, floor, ...values);
+  const range = max - min || 1;
+  const y = (value) => ((1 - (value - min) / range) * 100).toFixed(2);
+  const points = values.map((value, index) => `${((index / (values.length - 1)) * 100).toFixed(2)},${y(value)}`).join(" ");
+  return `<div class="cash-chart" role="img" aria-label="Balance over the next ${values.length - 1} days, lowest ${money.format(outlook.lowest.balance)}">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line class="cash-zero" x1="0" x2="100" y1="${y(0)}" y2="${y(0)}"></line>${floor > 0 ? `<line class="cash-floor" x1="0" x2="100" y1="${y(floor)}" y2="${y(floor)}"></line>` : ""}<polyline class="cash-line" points="${points}"></polyline></svg>
+    <div class="cash-chart-x"><span>Today</span><span>${formatShortDate(outlook.end.date)}</span></div>
+  </div>`;
+}
+
+function cashOutlookCardHtml() {
+  const data = cashOutlookData();
+  const head = `<div class="card-label">Looking ahead</div><h3>Will your checking cover what is coming?</h3>`;
+  if (!data) return `<section class="card cash-outlook">${head}<div class="empty-inline">Add a checking account on the Wealth page to see the next ${CASH_OUTLOOK_DAYS} days.</div></section>`;
+  const { outlook, settings, events, everyday, startBalance, cardsOwed, onCard, hasPay } = data;
+  const row = (event) => `<div class="cash-event"><small>${formatShortDate(event.date)}</small><span>${escapeHtml(event.label)}${event.late ? ` <span class="pill pill-warning">past its date</span>` : ""}</span><b class="${event.amount > 0 ? "cash-in" : ""}">${event.amount > 0 ? "+" : ""}${money.format(event.amount)}</b></div>`;
+  return `<section class="card cash-outlook">
+    ${head}
+    <div class="fc-figures">
+      <div><span>In ${data.accounts.length} account${data.accounts.length === 1 ? "" : "s"} today</span><strong>${money.format(startBalance)}</strong></div>
+      <div><span>Lowest, ${formatShortDate(outlook.lowest.date)}</span><strong>${money.format(outlook.lowest.balance)}</strong></div>
+      <div><span>In ${CASH_OUTLOOK_DAYS} days</span><strong>${money.format(outlook.end.balance)}</strong></div>
+    </div>
+    <p class="${outlook.below ? "fc-warning" : "cash-ok"}" role="status">${outlook.below
+      ? `<b>It drops below ${money.format(settings.floor)} on ${formatShortDate(outlook.below.date)}.</b>`
+      : `It stays above ${money.format(settings.floor)} for the next ${CASH_OUTLOOK_DAYS} days.`}</p>
+    ${hasPay ? "" : `<p class="fc-warning">No paydays found ahead, so only money going out is counted. <button type="button" class="ghost" data-goto-view="paychecks">Set your pay to repeat</button></p>`}
+    ${cashOutlookChartHtml(outlook, settings.floor)}
+    ${cardsOwed > 0 ? `<p class="muted">You also owe ${money.format(cardsOwed)} on cards. Paying all of it would take the lowest point to ${money.format(outlook.lowest.balance - cardsOwed)}.</p>` : ""}
+    <div class="cash-events">${events.slice(0, 8).map(row).join("") || `<div class="empty-inline">No paydays or bills with a date in this time.</div>`}</div>
+    ${events.length > 8 ? `<details data-keep-open class="cash-more"><summary>${events.length - 8} more</summary>${events.slice(8).map(row).join("")}</details>` : ""}
+    <div class="cash-settings">
+      <label>Warn me below<input type="number" min="0" step="any" value="${settings.floor}" data-cash-floor></label>
+      <label class="fc-check"><input type="checkbox" data-cash-setting="everyday" ${settings.everyday ? "checked" : ""}> Include everyday spending${settings.everyday && everyday ? ` (about ${money.format(everyday)} a day)` : ""}</label>
+      <label class="fc-check"><input type="checkbox" data-cash-setting="savings" ${settings.savings ? "checked" : ""}> Include savings accounts</label>
+    </div>
+    <small class="muted">From your paychecks, bills with a due date, scheduled payments${settings.everyday ? " and the last 90 days of other spending from these accounts" : ""}.${onCard ? ` ${onCard} bill${onCard === 1 ? "" : "s"} you pay by card ${onCard === 1 ? "is" : "are"} counted through your card payments.` : ""} An estimate: check your bank before moving money.</small>
+  </section>`;
+}
+
+// Home shows one line only when the balance is heading under the household's floor within 30 days.
+function cashWarningCardHtml() {
+  const data = cashOutlookData();
+  const below = data?.outlook.below;
+  // Without a payday ahead every household would seem to be running out, so nothing is said on Home then.
+  if (!below || !data.hasPay || below.date > cashAddDays(dateKey(new Date()), 30)) return "";
+  return `<section class="card home-cash-warning"><div class="home-next-up-row"><span class="card-label">Heads up</span><strong>Checking may drop below ${money.format(data.settings.floor)} on ${formatShortDate(below.date)}</strong></div><button type="button" class="ghost" data-goto-view="bills">See what is coming</button></section>`;
+}
+
+// Charges that repeat (lib/recurring-charges.js): what they add up to and which went up.
+function repeatingChargesCardHtml() {
+  const hidden = new Set(state.goals.hiddenRepeating || []);
+  const all = repeatingCharges(state.transactions, dateKey(new Date()));
+  const found = all.filter((item) => !hidden.has(item.key));
+  const yearly = found.reduce((sum, item) => sum + item.perYear, 0);
+  const rose = found.filter((item) => item.rise).length;
+  const row = (item) => `<div class="repeat-row">
+    <div><strong>${escapeHtml(item.payee)}</strong><small class="muted">${item.cadence === "yearly" ? "Yearly" : "Monthly"} · last ${formatShortDate(item.lastDate)}</small>
+      ${item.rise ? `<span class="pill pill-warning">Up from ${exactMoney.format(item.rise.from)}</span>` : ""}${item.varies ? `<span class="pill pill-info">Amount varies</span>` : ""}</div>
+    <b>${item.varies ? "about " : ""}${exactMoney.format(item.amount)}</b>
+    <button type="button" class="icon-button repeat-hide" data-repeat-hide="${escapeHtml(item.key)}" aria-label="Do not list ${escapeHtml(item.payee)}" title="Not something to watch">×</button>
+  </div>`;
+  return `<section class="card repeating-charges">
+    <div class="card-label">Watch</div><h3>Charges that repeat</h3>
+    ${found.length ? `<p><b>${money.format(yearly / 12)}</b> a month, <b>${money.format(yearly)}</b> a year across ${found.length} charge${found.length === 1 ? "" : "s"}.${rose ? ` <b>${rose} went up.</b>` : ""}</p>
+      ${[...found].sort((a, b) => Number(Boolean(b.rise)) - Number(Boolean(a.rise)) || b.perYear - a.perYear).slice(0, 10).map(row).join("")}
+      ${found.length > 10 ? `<details data-keep-open class="cash-more"><summary>${found.length - 10} more</summary>${[...found].sort((a, b) => Number(Boolean(b.rise)) - Number(Boolean(a.rise)) || b.perYear - a.perYear).slice(10).map(row).join("")}</details>` : ""}`
+      : `<div class="empty-inline">Nothing found yet. A charge shows here after it has come three months running (or two years running).</div>`}
+    ${all.length > found.length ? `<button type="button" class="ghost" data-repeat-show-all>Show ${all.length - found.length} hidden</button>` : ""}
+  </section>`;
+}
+
+function bindMoneyAheadEvents() {
+  const save = (change) => { change(); autosaveState(); render(); };
+  document.querySelector("[data-cash-floor]")?.addEventListener("change", (event) => { const floor = Math.max(0, Number(event.currentTarget.value) || 0); save(() => { state.goals.cashOutlook = { ...cashOutlookSettings(), floor }; }); });
+  document.querySelectorAll("[data-cash-setting]").forEach((box) => box.addEventListener("change", () => save(() => { state.goals.cashOutlook = { ...cashOutlookSettings(), [box.dataset.cashSetting]: box.checked }; })));
+  document.querySelectorAll("[data-repeat-hide]").forEach((button) => button.addEventListener("click", () => save(() => { state.goals.hiddenRepeating = [...new Set([...(state.goals.hiddenRepeating || []), button.dataset.repeatHide])]; })));
+  document.querySelector("[data-repeat-show-all]")?.addEventListener("click", () => save(() => { state.goals.hiddenRepeating = []; }));
+}
+
+// Wealth: how many months of spending the money in the bank would cover.
+function emergencyFundHtml() {
+  const cash = (state.accounts || []).filter((account) => !account.closedAt && ["checking", "savings", "cash"].includes(account.type)).reduce((sum, account) => sum + currentAccountBalance(account.id), 0);
+  const today = dateKey(new Date());
+  const months = computeCashFlowByMonth(state, computeTrailingMonthKeys(today.slice(0, 7), 7).slice(0, 6)).filter((month) => month.expenses > 0);
+  const recorded = months.length < 2 ? 0 : months.reduce((sum, month) => sum + month.expenses, 0) / months.length;
+  // Where the ledger holds less than half of what is budgeted, spending is not all recorded, so the budget is the better guide.
+  const useBudget = recorded < plannedTotal() * 0.5;
+  const usual = useBudget ? plannedTotal() : recorded;
+  if (!(usual > 0) || !(cash > 0)) return "";
+  const covers = cash / usual;
+  return `<div class="emergency-fund"><div class="emergency-fund-text"><span>Emergency fund</span><strong>${covers >= 24 ? "Over 24" : covers.toFixed(1)} months</strong><small class="muted">${money.format(cash)} in the bank against ${useBudget ? `a budget of ${money.format(usual)}` : `about ${money.format(usual)} of spending`} a month. Many people aim for 3 to 6.</small></div>
+    <div class="emergency-fund-bar" aria-hidden="true"><i style="width:${Math.min(100, (covers / 6) * 100).toFixed(0)}%"></i></div></div>`;
+}
+
 function renderBills() {
   const today = new Date().getDate();
   const allBills = billsRows();
@@ -3290,6 +3432,7 @@ function renderBills() {
   return `
     <section class="work-grid">
       <div class="main-stack">
+        ${cashOutlookCardHtml()}
         <section class="card">
           <div class="section-head">
             <div><span class="card-label">Bills</span><h3>Upcoming</h3></div>
@@ -3301,6 +3444,7 @@ function renderBills() {
             ${filtered.length ? filtered.map(billRow).join("") : `<div class="empty-inline">No bills match this filter.</div>`}
           </div>
         </section>
+        ${repeatingChargesCardHtml()}
       </div>
       <div class="side-stack">
         <section class="card">
@@ -9487,47 +9631,68 @@ async function investmentsRefreshPrices() {
 }
 
 // The Forecast page (Wealth): today's net worth carried forward with the household's life events. The maths is lib/forecast.js.
+let forecastPlanShown = "a"; // which of the two plans the boxes and events edit
 function forecastData() {
   const meta = forecastSanitize(state.goals.forecast);
   const todayKey = dateKey(new Date());
   // The twelve months before this one.
   const history = forecastSavingFromHistory(computeCashFlowByMonth(state, computeTrailingMonthKeys(todayKey.slice(0, 7), 13).slice(0, 12)));
-  const monthlySaving = meta.monthlySaving ?? history.amount ?? 0;
   const start = forecastStart(state.goals.netWorth.assets, state.goals.netWorth.liabilities, state.goals.debts, assetValue);
   // In the second half of a year the first year forecast is the next one, so a few remaining weeks do not count as a whole year.
   const thisYear = Number(todayKey.slice(0, 4)) + (Number(todayKey.slice(5, 7)) > 6 ? 1 : 0);
-  const withEvents = runForecast({ start, settings: meta, monthlySaving, thisYear });
-  const without = meta.events.length ? runForecast({ start, settings: meta, monthlySaving, thisYear, events: [] }) : null;
-  return { meta, history, monthlySaving, start, thisYear, withEvents, without };
+  const inputsFor = (plan) => ({ start, settings: meta, monthlySaving: plan.monthlySaving ?? history.amount ?? 0, paycheckSaving: plan.paycheckSaving, thisYear, events: plan.events });
+  const runFor = (plan) => ({ plan, ...runForecast(inputsFor(plan)), chance: forecastChance(inputsFor(plan)) });
+  const a = runFor(meta);
+  const b = meta.planB ? runFor(meta.planB) : null;
+  if (!b) forecastPlanShown = "a";
+  const without = !b && meta.events.length ? runForecast({ ...inputsFor(meta), events: [] }) : null;
+  const shown = forecastPlanShown === "b" ? b : a;
+  return { meta, history, start, thisYear, a, b, without, shown };
 }
 
 function forecastChartHtml(data) {
   const valueOf = (point) => (data.meta.todayMoney ? point.netWorthToday : point.netWorth);
-  const lines = [data.withEvents, data.without].filter(Boolean);
+  const lines = [data.a, data.b, data.without].filter(Boolean);
   const values = lines.flatMap((line) => line.points.map(valueOf));
   const max = Math.max(0, ...values);
   const min = Math.min(0, ...values);
   const range = max - min || 1;
-  const count = data.withEvents.points.length - 1;
+  const count = data.a.points.length - 1;
   const x = (index) => (index / count) * 100;
   const y = (value) => (1 - (value - min) / range) * 100;
   const path = (line) => line.points.map((point, index) => `${x(index).toFixed(2)},${y(valueOf(point)).toFixed(2)}`).join(" ");
   const every = count > 40 ? 10 : count > 15 ? 5 : count > 8 ? 2 : 1;
   const compact = new Intl.NumberFormat("en-US", { style: "currency", currency: state.household.currency || "USD", notation: "compact", maximumFractionDigits: 1 });
-  return `<div class="fc-chart" role="img" aria-label="Net worth forecast from ${money.format(valueOf(data.withEvents.points[0]))} today to ${money.format(valueOf(data.withEvents.points[count]))}">
+  return `<div class="fc-chart" role="img" aria-label="Net worth forecast from ${money.format(valueOf(data.a.points[0]))} today to ${money.format(valueOf(data.a.points[count]))}">
     <div class="fc-chart-y"><span>${compact.format(max)}</span><span>${compact.format((max + min) / 2)}</span><span>${compact.format(min)}</span></div>
     <div class="fc-chart-plot">
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <line class="fc-grid" x1="0" x2="100" y1="0" y2="0"></line><line class="fc-grid" x1="0" x2="100" y1="50" y2="50"></line>
         <line class="fc-zero" x1="0" x2="100" y1="${y(0).toFixed(2)}" y2="${y(0).toFixed(2)}"></line>
         ${data.without ? `<polyline class="fc-line-without" points="${path(data.without)}"></polyline>` : ""}
-        <polyline class="fc-line" points="${path(data.withEvents)}"></polyline>
+        ${data.b ? `<polyline class="fc-line-b" points="${path(data.b)}"></polyline>` : ""}
+        <polyline class="fc-line" points="${path(data.a)}"></polyline>
       </svg>
-      ${data.withEvents.points.map((point, index) => (point.events.length ? `<span class="fc-dot" style="left:${x(index).toFixed(2)}%;top:${y(valueOf(point)).toFixed(2)}%" title="${point.year}: ${escapeHtml(point.events.join(", "))}"></span>` : "")).join("")}
+      ${data.shown.points.map((point, index) => (point.events.length ? `<span class="fc-dot" style="left:${x(index).toFixed(2)}%;top:${y(valueOf(point)).toFixed(2)}%" title="${point.year}: ${escapeHtml(point.events.join(", "))}"></span>` : "")).join("")}
     </div>
     <span></span>
-    <div class="fc-chart-x">${data.withEvents.points.map((point, index) => (index % every === 0 ? `<span style="left:${x(index).toFixed(2)}%">${point.today ? "Today" : point.year}</span>` : "")).join("")}</div>
+    <div class="fc-chart-x">${data.a.points.map((point, index) => (index % every === 0 ? `<span style="left:${x(index).toFixed(2)}%">${point.today ? "Today" : point.year}</span>` : "")).join("")}</div>
   </div>`;
+}
+
+// One plan's headline figures.
+function forecastFiguresHtml(run, data, name) {
+  const valueOf = (point) => (data.meta.todayMoney ? point.netWorthToday : point.netWorth);
+  const last = run.points[run.points.length - 1];
+  const tenth = run.points[Math.min(10, run.points.length - 1)];
+  return `${name ? `<strong class="fc-plan-name">${name}</strong>` : ""}
+    <div class="fc-figures">
+      <div><span>Today</span><strong>${money.format(run.points[0].netWorth)}</strong></div>
+      ${tenth !== last ? `<div><span>End of ${tenth.year}</span><strong>${money.format(valueOf(tenth))}</strong></div>` : ""}
+      <div><span>End of ${last.year}</span><strong>${money.format(valueOf(last))}</strong></div>
+      <div><span>Chance the money lasts</span><strong>${run.chance.percent} in 100</strong></div>
+    </div>
+    ${run.firstShortYear ? `<p class="fc-warning" role="status"><b>Money runs short in ${run.firstShortYear}.</b> Cash and investments are used up before these events are paid for.</p>` : ""}`;
 }
 
 function forecastEventHtml(event, data) {
@@ -9543,30 +9708,27 @@ function forecastEventHtml(event, data) {
 
 function renderForecast() {
   const data = forecastData();
-  const { meta, history, start, withEvents } = data;
-  const valueOf = (point) => (meta.todayMoney ? point.netWorthToday : point.netWorth);
-  const last = withEvents.points[withEvents.points.length - 1];
-  const tenth = withEvents.points[Math.min(10, withEvents.points.length - 1)];
+  const { meta, history, start, a, b, shown } = data;
+  const plan = shown.plan;
   const owed = start.debts.reduce((sum, debt) => sum + debt.balance, 0);
   const setting = (key, label, value, extra = "") => `<label>${label}<input type="number" step="any" value="${value}" data-fc-setting="${key}" data-fc-key="${key}" ${extra}></label>`;
+  const planPills = b ? `<div class="reports-scope-pills" role="group" aria-label="Plan to edit">${[["a", "Plan A"], ["b", "Plan B"]].map(([key, label]) => `<button type="button" class="${forecastPlanShown === key ? "active" : ""}" data-fc-plan="${key}">${label}</button>`).join("")}</div>` : "";
   return `
     <section class="card fc-summary">
       <div class="card-label">Looking ahead</div><h3>Net worth forecast</h3>
-      <div class="fc-figures">
-        <div><span>Today</span><strong>${money.format(withEvents.points[0].netWorth)}</strong></div>
-        ${tenth !== last ? `<div><span>End of ${tenth.year}</span><strong>${money.format(valueOf(tenth))}</strong></div>` : ""}
-        <div><span>End of ${last.year}</span><strong>${money.format(valueOf(last))}</strong></div>
-      </div>
-      <small class="muted">${meta.todayMoney ? "Later years are shown in today's money." : "Later years are shown in the dollars of that year."}</small>
-      ${withEvents.firstShortYear ? `<p class="fc-warning" role="status"><b>Money runs short in ${withEvents.firstShortYear}.</b> Cash and investments are used up before these events are paid for.</p>` : ""}
+      ${forecastFiguresHtml(a, data, b ? "Plan A" : "")}
+      ${b ? forecastFiguresHtml(b, data, "Plan B") : ""}
+      <small class="muted">${meta.todayMoney ? "Later years are shown in today's money." : "Later years are shown in the dollars of that year."} "Chance the money lasts" runs each plan through 500 market histories with good and bad years.</small>
       ${forecastChartHtml(data)}
-      <div class="fc-legend"><span class="fc-key">With your life events</span>${data.without ? `<span class="fc-key without">Without them</span>` : ""}</div>
+      <div class="fc-legend"><span class="fc-key">${b ? "Plan A" : "With your life events"}</span>${b ? `<span class="fc-key b">Plan B</span>` : data.without ? `<span class="fc-key without">Without them</span>` : ""}</div>
       <small class="muted">Starting from investments ${money.format(start.invested)}, cash ${money.format(start.cash)}, property ${money.format(start.property)}${start.other ? `, other ${money.format(start.other)}` : ""} and debts ${money.format(owed)}.</small>
     </section>
     <section class="card">
-      <div class="card-label">Your numbers</div><h3>Assumptions</h3>
+      <div class="section-head"><div><span class="card-label">Your numbers</span><h3>Assumptions</h3></div>${b ? `<div class="fc-plan-tools">${planPills}<button type="button" class="ghost" data-fc-remove-plan>Remove plan B</button></div>` : `<button type="button" class="ghost" data-fc-compare>Compare with a second plan</button>`}</div>
+      ${b ? `<p class="muted">The two saving boxes and the life events below belong to <b>Plan ${forecastPlanShown.toUpperCase()}</b>. Growth, inflation and years apply to both.</p>` : ""}
       <div class="fc-fields">
-        ${setting("monthlySaving", "Saved each month", meta.monthlySaving ?? "", `placeholder="${history.amount ?? 0}"`)}
+        ${setting("monthlySaving", "Saved each month", plan.monthlySaving ?? "", `placeholder="${history.amount ?? 0}"`)}
+        ${setting("paycheckSaving", "Also saved from your paycheck", plan.paycheckSaving || "", `placeholder="0" min="0" title="401(k), HSA and other savings taken out before pay reaches your bank, each month"`)}
         ${setting("returnRate", "Investment growth % a year", meta.returnRate)}
         ${setting("inflation", "Inflation % a year", meta.inflation)}
         ${setting("years", "Years to look ahead", meta.years, `min="5" max="60"`)}
@@ -9574,30 +9736,30 @@ function renderForecast() {
       <label class="fc-check"><input type="checkbox" data-fc-today-money ${meta.todayMoney ? "checked" : ""}> Show amounts in today's money</label>
       <small class="muted">${history.amount === null
         ? "There are not yet three months with both income and spending, so type what you save each month."
-        : meta.monthlySaving === null ? `Saving is the average of your last ${history.months} months with income and spending: ${money.format(history.amount)}. Add anything saved straight from your paycheck, such as a 401(k).`
-          : `You typed this figure. Your last ${history.months} months averaged ${money.format(history.amount)}.`}</small>
-      ${meta.monthlySaving !== null && history.amount !== null ? `<button type="button" class="ghost" data-fc-use-history>Use my average</button>` : ""}
+        : plan.monthlySaving === null ? `"Saved each month" is the average of your last ${history.months} months with income and spending: ${money.format(history.amount)}.`
+          : `You typed "Saved each month". Your last ${history.months} months averaged ${money.format(history.amount)}.`} Put 401(k) and other savings taken from your pay in the second box.</small>
+      ${plan.monthlySaving !== null && history.amount !== null ? `<button type="button" class="ghost" data-fc-use-history>Use my average</button>` : ""}
     </section>
     <section class="card">
-      <div class="card-label">What is coming</div><h3>Life events</h3>
+      <div class="section-head"><div><span class="card-label">What is coming</span><h3>Life events</h3></div>${planPills}</div>
       <p class="muted">Type amounts in today's money. Inflation is added for you.</p>
       <div class="fc-add">${Object.entries(FORECAST_EVENT_KINDS).map(([kind, spec]) => `<button type="button" class="ghost" data-fc-add="${kind}">+ ${spec.label}</button>`).join("")}</div>
-      ${meta.events.length ? `<div class="fc-events">${meta.events.map((event) => forecastEventHtml(event, data)).join("")}</div>` : `<div class="empty-inline">No events yet. Add one and the line above changes.</div>`}
+      ${plan.events.length ? `<div class="fc-events">${plan.events.map((event) => forecastEventHtml(event, data)).join("")}</div>` : `<div class="empty-inline">No events yet. Add one and the line above changes.</div>`}
     </section>
     <section class="card">
-      <details class="fc-years" data-keep-open><summary>Year by year</summary>
+      <details class="fc-years" data-keep-open><summary>Year by year${b ? `, Plan ${forecastPlanShown.toUpperCase()}` : ""}</summary>
         <div class="fc-table-wrap"><table class="fc-table"><thead><tr><th>Year</th><th>Added or taken</th><th>Net worth</th><th>Events</th></tr></thead>
-          <tbody>${withEvents.points.slice(1).map((point) => `<tr><td>${point.year}</td><td>${money.format(point.saved)}</td><td>${money.format(valueOf(point))}</td><td>${escapeHtml(point.events.join(", "))}</td></tr>`).join("")}</tbody>
+          <tbody>${shown.points.slice(1).map((point) => `<tr><td>${point.year}</td><td>${money.format(point.saved)}</td><td>${money.format(meta.todayMoney ? point.netWorthToday : point.netWorth)}</td><td>${escapeHtml(point.events.join(", "))}</td></tr>`).join("")}</tbody>
         </table></div>
       </details>
-      <small class="muted">An estimate, not financial advice. It assumes the same growth every year, which real markets do not give, ignores taxes, and grows property with inflation.</small>
+      <small class="muted">An estimate, not financial advice. The line assumes the same growth every year; the chance figure lets growth swing by about ${FORECAST_VOLATILITY} points a year. Taxes are ignored and property grows with inflation.</small>
     </section>`;
 }
 
-// Saves a change to the forecast, then re-draws with the cursor left in the same box.
+// Saves a change to the forecast, then re-draws with the cursor left in the same box. `change` gets the settings and the plan being edited.
 function forecastUpdate(change) {
   const meta = forecastSanitize(state.goals.forecast);
-  change(meta);
+  change(meta, forecastPlanShown === "b" && meta.planB ? meta.planB : meta);
   state.goals.forecast = forecastSanitize(meta);
   autosaveState();
   setTimeout(() => {
@@ -9609,16 +9771,25 @@ function forecastUpdate(change) {
 
 function bindForecastEvents() {
   if (currentView !== "forecast") return;
-  document.querySelectorAll("[data-fc-setting]").forEach((input) => input.addEventListener("change", () => forecastUpdate((meta) => { meta[input.dataset.fcSetting] = input.value === "" ? null : Number(input.value); })));
+  document.querySelectorAll("[data-fc-setting]").forEach((input) => input.addEventListener("change", () => forecastUpdate((meta, plan) => {
+    const key = input.dataset.fcSetting;
+    (key === "monthlySaving" || key === "paycheckSaving" ? plan : meta)[key] = input.value === "" ? null : Number(input.value);
+  })));
   document.querySelector("[data-fc-today-money]")?.addEventListener("change", (event) => { const checked = event.currentTarget.checked; forecastUpdate((meta) => { meta.todayMoney = checked; }); });
-  document.querySelector("[data-fc-use-history]")?.addEventListener("click", () => forecastUpdate((meta) => { meta.monthlySaving = null; }));
+  document.querySelector("[data-fc-use-history]")?.addEventListener("click", () => forecastUpdate((_meta, plan) => { plan.monthlySaving = null; }));
+  document.querySelector("[data-fc-compare]")?.addEventListener("click", () => {
+    forecastPlanShown = "b";
+    forecastUpdate((meta) => { meta.planB = { monthlySaving: meta.monthlySaving, paycheckSaving: meta.paycheckSaving, events: meta.events.map((event) => ({ ...event })) }; });
+  });
+  document.querySelector("[data-fc-remove-plan]")?.addEventListener("click", () => { forecastPlanShown = "a"; forecastUpdate((meta) => { meta.planB = null; }); });
+  document.querySelectorAll("[data-fc-plan]").forEach((button) => button.addEventListener("click", () => { forecastPlanShown = button.dataset.fcPlan; render(); }));
   document.querySelectorAll("[data-fc-add]").forEach((button) => button.addEventListener("click", () => {
     const thisYear = forecastData().thisYear;
-    forecastUpdate((meta) => { meta.events.push(forecastNewEvent(button.dataset.fcAdd, thisYear, uniqueId("event"))); });
+    forecastUpdate((_meta, plan) => { plan.events.push(forecastNewEvent(button.dataset.fcAdd, thisYear, uniqueId("event"))); });
   }));
-  document.querySelectorAll("[data-fc-remove]").forEach((button) => button.addEventListener("click", () => forecastUpdate((meta) => { meta.events = meta.events.filter((event) => event.id !== button.dataset.fcRemove); })));
-  document.querySelectorAll("[data-fc-event]").forEach((input) => input.addEventListener("change", () => forecastUpdate((meta) => {
-    const event = meta.events.find((item) => item.id === input.dataset.fcEvent);
+  document.querySelectorAll("[data-fc-remove]").forEach((button) => button.addEventListener("click", () => forecastUpdate((_meta, plan) => { plan.events = plan.events.filter((event) => event.id !== button.dataset.fcRemove); })));
+  document.querySelectorAll("[data-fc-event]").forEach((input) => input.addEventListener("change", () => forecastUpdate((_meta, plan) => {
+    const event = plan.events.find((item) => item.id === input.dataset.fcEvent);
     if (event) event[input.dataset.fcField] = input.value;
   })));
 }
@@ -10410,7 +10581,7 @@ function renderWealth() {
           </article>`; }).join("") : `<div class="onboarding-empty compact-onboarding"><div class="empty-symbol" aria-hidden="true">↓</div><h3>Add a debt when you are ready</h3><p>Track its balance, rate, payment, and the asset it secures.</p></div>`}
         </section>
       </div>
-      <section class="card wealth-holdings"><div class="section-head"><div><span class="card-label">Net worth</span><h3>Assets, investments and liabilities</h3></div><div class="wealth-currency-row"><select id="wealthCurrencySelect" aria-label="Display currency">${[...new Set([state.household.currency || "USD", "USD", "EUR", "GBP", "INR"])].map((code) => `<option value="${code}" ${wealthDisplayCurrency() === code ? "selected" : ""}>${code}</option>`).join("")}</select><details class="add-menu" id="wealthAddMenu"><summary class="add-menu-button">+ Add</summary><div class="add-menu-list" role="menu"><button id="addAccountButton" type="button" role="menuitem"><strong>Bank account or card</strong><small>Checking, savings, cash or a credit card</small></button><button id="addInvestmentAccountButton" type="button" role="menuitem"><strong>Investment account</strong><small>Brokerage, retirement or 529 - track what it holds</small></button><button id="addNetWorthItemButton" type="button" role="menuitem"><strong>Property or other asset</strong><small>A home, a car, or a stock you hold outside an account</small></button></div></details></div></div><div class="net-worth-strip"><strong data-net-worth-total>${wealthMoney(netWorth().total)}</strong><span>Assets <b data-net-worth-assets>${wealthMoney(netWorth().assets)}</b> Liabilities <b data-net-worth-liabilities>${wealthMoney(netWorth().liabilities)}</b></span></div>${wealthDisplayCurrency() !== (state.household.currency || "USD") ? `<p class="muted wealth-currency-note">Converted from ${state.household.currency || "USD"} using real exchange rates${wealthFxRates ? "" : " — loading…"}. Individual accounts and holdings below still show ${state.household.currency || "USD"}.</p>` : ""}<div class="net-worth-accounts"><div class="net-worth-subhead">Accounts</div>${wealthAccountsHtml()}</div>${wealthItemGroupsHtml()}${state.goals.netWorth.assets.length || state.goals.netWorth.liabilities.length || state.accounts.length ? "" : `<div class="empty-inline">No assets, investments or liabilities yet</div>`}<div class="net-worth-transfers"><div class="net-worth-subhead">Transfers</div>${wealthTransfersHtml()}</div></section>
+      <section class="card wealth-holdings"><div class="section-head"><div><span class="card-label">Net worth</span><h3>Assets, investments and liabilities</h3></div><div class="wealth-currency-row"><select id="wealthCurrencySelect" aria-label="Display currency">${[...new Set([state.household.currency || "USD", "USD", "EUR", "GBP", "INR"])].map((code) => `<option value="${code}" ${wealthDisplayCurrency() === code ? "selected" : ""}>${code}</option>`).join("")}</select><details class="add-menu" id="wealthAddMenu"><summary class="add-menu-button">+ Add</summary><div class="add-menu-list" role="menu"><button id="addAccountButton" type="button" role="menuitem"><strong>Bank account or card</strong><small>Checking, savings, cash or a credit card</small></button><button id="addInvestmentAccountButton" type="button" role="menuitem"><strong>Investment account</strong><small>Brokerage, retirement or 529 - track what it holds</small></button><button id="addNetWorthItemButton" type="button" role="menuitem"><strong>Property or other asset</strong><small>A home, a car, or a stock you hold outside an account</small></button></div></details></div></div><div class="net-worth-strip"><strong data-net-worth-total>${wealthMoney(netWorth().total)}</strong><span>Assets <b data-net-worth-assets>${wealthMoney(netWorth().assets)}</b> Liabilities <b data-net-worth-liabilities>${wealthMoney(netWorth().liabilities)}</b></span></div>${wealthDisplayCurrency() !== (state.household.currency || "USD") ? `<p class="muted wealth-currency-note">Converted from ${state.household.currency || "USD"} using real exchange rates${wealthFxRates ? "" : " — loading…"}. Individual accounts and holdings below still show ${state.household.currency || "USD"}.</p>` : ""}${emergencyFundHtml()}<div class="net-worth-accounts"><div class="net-worth-subhead">Accounts</div>${wealthAccountsHtml()}</div>${wealthItemGroupsHtml()}${state.goals.netWorth.assets.length || state.goals.netWorth.liabilities.length || state.accounts.length ? "" : `<div class="empty-inline">No assets, investments or liabilities yet</div>`}<div class="net-worth-transfers"><div class="net-worth-subhead">Transfers</div>${wealthTransfersHtml()}</div></section>
     </section>`;
 }
 
@@ -11141,7 +11312,9 @@ function renderHelp() {
         "Use the <strong>All / Due soon / Overdue</strong> pills to narrow the list.",
         "Select <strong>Mark paid</strong> when you've paid a bill by hand; it also clears itself once a transaction on that line reaches the planned amount.",
         "<strong>By category</strong> on the right totals your recurring bills per budget category.",
-        "To add a bill or change an amount, select <strong>Open Budget</strong>."
+        "To add a bill or change an amount, select <strong>Open Budget</strong>.",
+        "<strong>Will your checking cover what is coming?</strong> looks 45 days ahead from your paychecks, bills and scheduled payments, and shows the lowest your balance gets. Set <strong>Warn me below</strong> to the cushion you want; Home warns you when it is within 30 days.",
+        "<strong>Charges that repeat</strong> lists monthly and yearly charges found in your transactions and marks price rises. Select × on one you do not need to watch."
       ],
       tips: ["Marking a bill paid here also clears it from Home's Bills &amp; Goals card - they are the same reminder."] },
     { icon: "☰", title: "Transactions", id: "transactions",
@@ -11281,7 +11454,8 @@ function renderHelp() {
         "Add a real bank or credit-card <strong>Account</strong> with its opening balance.",
         "Let the balance update itself from there on — it's computed live from linked transactions, paychecks, and transfers, never entered by hand.",
         "Link an account to a <strong>Net worth</strong> asset or liability so that entry updates automatically as the account does.",
-        "For debt, check the <strong>Debt payoff tracker</strong> — it estimates a payoff date and suggested payment from the balance, rate, and term you enter."
+        "For debt, check the <strong>Debt payoff tracker</strong> — it estimates a payoff date and suggested payment from the balance, rate, and term you enter.",
+        "<strong>Emergency fund</strong> shows how many months of spending the money in your bank accounts would cover."
       ],
       tips: [
         "Move an account-to-account payment (like paying a credit card from checking) to a Transfer instead of leaving it as a regular expense/income pair — the ⇄ icon on a matched transaction does this in one step.",
@@ -11293,9 +11467,11 @@ function renderHelp() {
     { icon: "🔮", title: "Forecast", id: "forecast",
       steps: [
         "Open <strong>Wealth</strong>, then <strong>Forecast</strong>. It starts from what you own and owe today.",
-        "Check the <strong>monthly saving</strong>: it is filled from your recent months. Type your own figure if it looks wrong, and add anything saved straight from your paycheck.",
+        "Check <strong>Saved each month</strong>: it is filled from your recent months. Type your own figure if it looks wrong, and put 401(k) and other savings taken from your pay in <strong>Also saved from your paycheck</strong>.",
         "Add <strong>life events</strong> (college, a car, a home, retirement, a one-time cost or money coming in) and watch the line change. The dashed line is without them.",
-        "It is an estimate with steady growth and no taxes, not advice."
+        "<strong>Compare with a second plan</strong> to try another retirement year or spending level beside the first.",
+        "<strong>Chance the money lasts</strong> runs the plan through 500 market histories with good and bad years.",
+        "It is an estimate with no taxes, not advice."
       ]
     },
     { icon: "📈", title: "Investments", id: "investments",
@@ -13006,6 +13182,7 @@ function bindViewEvents() {
   bindPricesEvents();
   bindCalculatorEvents();
   bindForecastEvents();
+  bindMoneyAheadEvents();
   if (googleMapsApiKey) attachLocationAutocomplete();
   updateLocationDirectionsPreview();
   $("#calendarQuickAdd [name='location']")?.addEventListener("input", updateLocationDirectionsPreview);

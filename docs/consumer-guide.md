@@ -1565,3 +1565,13 @@ access — safe to explore the whole app without setting anything up first.
 *Wealth, then Forecast, carries your net worth forward year by year from what you own and owe today. The monthly saving is filled from your recent months (those with both income and spending); type your own if it looks wrong, and add anything saved straight from your paycheck. Set investment growth, inflation and how many years to look ahead, and show later years in today's money or in the dollars of that year.*
 
 *Add life events: College, A car every few years, Buy a home, Retirement, One-time cost and Money coming in. Type amounts in today's money. The solid line includes your events and the dashed line leaves them out, and the page warns you in which year money would run short. "Year by year" lists each year. It is an estimate with the same growth every year and no taxes, not financial advice.*
+
+## Looking ahead
+
+**Will your checking cover what is coming?** (top of Bills) carries today's checking balance forward 45 days through your paydays, bills with a due date and scheduled payments, plus the everyday spending of the last 90 days. It shows the lowest point and the first day under your "Warn me below" amount; Home says so when that day is within 30 days. A bill you last paid by card is counted through your card payments. Bills not marked paid and past their date are counted as due now, so mark paid ones as paid.
+
+**Charges that repeat** (Bills) lists charges that came three months running, or two years running, with what they cost a month and a year. A rise in price is marked. Select × to stop listing one.
+
+**Emergency fund** (Wealth) shows how many months your bank money would cover, against your recent spending, or your budget where not much spending is recorded.
+
+**Forecast** now takes savings from your paycheck (401(k) and the like) in their own box, compares two plans side by side, and shows the chance the money lasts across 500 market histories in which growth swings from year to year.
