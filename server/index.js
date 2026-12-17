@@ -30,6 +30,7 @@ const { plansForBrowser, plansWithStoredFeeds, registerCanvasRoutes, buildSchool
 const { buildMonthlyDigest, lastMonthKey, currentMonthKey } = require("./monthly-digest");
 const { overspendLines, newOverspend, buildOverspendEmail } = require("./overspend-alerts");
 const { billReminders, buildBillEmail, todayKeyIn } = require("./bill-reminders");
+const { holdingSymbols, applyQuotes } = require("./price-refresh");
 const { buildWeeklyDigest } = require("./weekly-digest");
 const { RECIPE_IMPORT_SYSTEM, RECIPE_VIDEO_TYPES, RECIPE_VIDEO_MAX_BYTES, buildRecipeImportParts, validateRecipeImportRequest, parseRecipeDraft, RECIPE_COMPARE_SYSTEM, validateRecipeCompareRequest, buildRecipeCompareParts, parseRecipeCompare, createImportLimiter } = require("../lib/recipe-import");
 const { HOUSEHOLD_STATE_BODY_LIMIT_BYTES, capHouseholdState, validateJournalPayload, buildDocumentObjectPath, sanitizeFilename, wouldCreateFolderCycle, collectDescendantFolderIds, SMS_CARRIERS, smsGatewayAddress, rollAnnualNotifyAtForward, choreNotifyAt, parseBankStatementPdfText, extractAccountActivityLabel, isValidEmail, parseImageReminderDraft, parseBatchSuggestions, parseHomeBriefing, parseAssistantPlan, pgDumpArgs, planReminderCandidates } = require("../lib/shared-logic");
@@ -2139,18 +2140,60 @@ registerReceiptMailRoutes({
   poll: RECEIPT_MAILBOX_USER && RECEIPT_MAILBOX_PASS ? () => pollReceiptMailbox({ config: receiptMailboxConfig, ingest: receiptMailIngest }) : null
 });
 
+// Today's price for one ticker, or null when the quote service has none.
+async function fetchStockPrice(symbol) {
+  const response = await fetch(`${FINNHUB_QUOTE_URL}?symbol=${encodeURIComponent(symbol)}&token=${encodeURIComponent(FINNHUB_API_KEY)}`);
+  const body = await response.json().catch(() => ({}));
+  const price = Number(body.c);
+  return response.ok && Number.isFinite(price) && price > 0 ? price : null;
+}
+
+// The nightly price refresh, called by Cloud Scheduler. Each ticker is quoted once however many households hold it, spaced to stay under the quote
+// service's per-minute limit; a household being edited at the same moment is reloaded and written again rather than overwritten.
+const PRICE_REFRESH_DELAY_MS = Number(process.env.PRICE_REFRESH_DELAY_MS ?? 1100);
+app.post("/api/internal/refresh-prices", requireNotificationSecret, async (_req, res, next) => {
+  try {
+    if (!FINNHUB_API_KEY) return res.json({ ok: true, skipped: "Live stock pricing is not configured" });
+    const householdIds = MEMORY_DB ? memoryDb.households.map((item) => item.id) : (await pool.query("SELECT id FROM households")).rows.map((row) => row.id);
+    const quotes = new Map();
+    let households = 0;
+    let holdings = 0;
+    let failed = 0;
+    for (const householdId of householdIds) {
+      try {
+        const first = await loadHouseholdStateVersioned(householdId);
+        const symbols = holdingSymbols(first?.state);
+        if (!symbols.length) continue;
+        for (const symbol of symbols.filter((item) => !quotes.has(item))) {
+          if (quotes.size && PRICE_REFRESH_DELAY_MS > 0) await new Promise((resolve) => setTimeout(resolve, PRICE_REFRESH_DELAY_MS));
+          quotes.set(symbol, await fetchStockPrice(symbol).catch(() => null));
+        }
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const loaded = attempt === 0 ? first : await loadHouseholdStateVersioned(householdId);
+          if (!loaded) break;
+          const priced = applyQuotes(loaded.state, quotes, new Date().toISOString());
+          if (!priced) break;
+          if (await saveHouseholdStateIfVersion(householdId, loaded.state, loaded.version)) { households += 1; holdings += priced; break; }
+          if (attempt === 2) failed += 1;
+        }
+      } catch (error) {
+        failed += 1;
+        console.error("Price refresh failed for one household:", error.message);
+      }
+    }
+    res.json({ ok: true, households, holdings, symbols: quotes.size, noQuote: [...quotes.values()].filter((price) => price === null).length, failed });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/stock-quote", requireSession, async (req, res, next) => {
   try {
     const symbol = String(req.query.symbol || "").trim().toUpperCase();
     if (!symbol) return res.status(400).json({ error: "Enter a stock symbol first" });
     if (!FINNHUB_API_KEY) return res.status(503).json({ error: "Live stock pricing is not configured for this deployment" });
-    const quoteUrl = `${FINNHUB_QUOTE_URL}?symbol=${encodeURIComponent(symbol)}&token=${encodeURIComponent(FINNHUB_API_KEY)}`;
-    const response = await fetch(quoteUrl);
-    const body = await response.json().catch(() => ({}));
-    const price = Number(body.c);
-    if (!response.ok || !Number.isFinite(price) || price <= 0) {
-      return res.status(404).json({ error: `No live price found for ${symbol}` });
-    }
+    const price = await fetchStockPrice(symbol);
+    if (price === null) return res.status(404).json({ error: `No live price found for ${symbol}` });
     res.json({ symbol, price });
   } catch (error) {
     next(error);

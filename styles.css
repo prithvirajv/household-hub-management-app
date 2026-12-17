@@ -10088,6 +10088,8 @@ body {
   .account-item,
   .net-worth-item { min-width: 0; grid-template-columns: minmax(0, 1fr); }
   .account-balance-row { flex-wrap: wrap; }
+  /* "No balance changes yet" takes its own line: beside the balance it squeezed the amount onto two lines. */
+  .account-balance-row .account-trend-empty { flex: 1 1 100%; }
   .button-row,
   .section-head { flex-wrap: wrap; }
   .split-stat { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -417,6 +417,22 @@ if ! gcloud scheduler jobs "${weekly_verb}" http "${WEEKLY_JOB:-familyloop-weekl
   echo "Warning: could not ${weekly_verb} the Cloud Scheduler job for the weekly summary email (profile): sunday mornings, only to people who turned it on.; it will not run." >&2
 fi
 
+# Holding prices (Wealth): every night, before the linked-account sync, so that sync reconciles cash against current prices.
+PRICES_URI="${APP_BASE_URL:-${SERVICE_URL}}/api/internal/refresh-prices"
+if gcloud scheduler jobs describe "${PRICES_JOB:-familyloop-price-refresh}" --project "${PROJECT_ID}" --location "${REGION}" >/dev/null 2>&1; then
+  prices_verb="update"; prices_headers="--update-headers"
+else
+  prices_verb="create"; prices_headers="--headers"
+fi
+if ! gcloud scheduler jobs "${prices_verb}" http "${PRICES_JOB:-familyloop-price-refresh}" \
+  --project "${PROJECT_ID}" --location "${REGION}" \
+  --schedule "${PRICES_SCHEDULE:-30 2 * * *}" --time-zone "${LINKED_SYNC_TIME_ZONE}" \
+  --uri "${PRICES_URI}" --http-method POST \
+  "${prices_headers}" "Authorization=Bearer ${NOTIFICATION_SECRET},Content-Type=application/json" \
+  --message-body "{}" --attempt-deadline 300s --max-retry-attempts 1 >/dev/null 2>&1; then
+  echo "Warning: could not ${prices_verb} the Cloud Scheduler job for the nightly price refresh; holding prices will only update from the Wealth page." >&2
+fi
+
 echo "Cloud Run URL: ${SERVICE_URL}"
 if [[ "${USE_CLOUD_SQL}" == "true" ]]; then
   echo "Cloud SQL instance: ${CONNECTION_NAME}"

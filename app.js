@@ -271,7 +271,9 @@ let holdingsCostEntryMode = {};
 // drops that one holding's update, never aborts the batch - used by the
 // per-group "Live price" button, the holdings modal's "Refresh all", and
 // the background auto-poll below, so all three share one failure behavior.
+// Returns how many holdings were priced.
 async function refreshHoldingQuotes(items) {
+  let priced = 0;
   await Promise.all(items.map(async (asset) => {
     const symbol = (asset.symbol || "").trim().toUpperCase();
     if (!symbol) return;
@@ -279,10 +281,13 @@ async function refreshHoldingQuotes(items) {
       const result = await api(`/api/stock-quote?symbol=${encodeURIComponent(symbol)}`);
       asset.price = result.price;
       asset.value = assetValue(asset);
+      asset.priceUpdatedAt = new Date().toISOString();
+      priced += 1;
     } catch {
       // leave this one holding's price as-is
     }
   }));
+  return priced;
 }
 
 // Real wall-clock timestamps (not a session-local "did this fire yet?"
@@ -313,8 +318,7 @@ async function refreshAllStockGroupPrices() {
   const groupsWithSymbols = groups.filter((group) => group.items.some((item) => (item.symbol || "").trim()));
   if (!groupsWithSymbols.length) return;
   await Promise.all(groupsWithSymbols.map(async (group) => {
-    await refreshHoldingQuotes(group.items);
-    markStockGroupRefreshed(group.groupId);
+    if (await refreshHoldingQuotes(group.items)) markStockGroupRefreshed(group.groupId);
   }));
   autosaveState();
   render();
@@ -10272,7 +10276,7 @@ function netWorthStockGroupCard(group, { account = null, accountIndex = -1, bala
       <strong>${money.format(totalValue)}</strong>
       ${account && hasCash ? `<small class="muted">+ ${money.format(cash)} cash = ${money.format(balance)} in the account</small>` : ""}
       ${gainLoss.hasCostBasis ? `<small class="gain-loss ${gainLoss.amount < 0 ? "loss" : "gain"}">${gainLoss.amount >= 0 ? "+" : ""}${money.format(gainLoss.amount)} (${gainLoss.percent >= 0 ? "+" : ""}${gainLoss.percent.toFixed(1)}%)</small>` : ""}
-      ${group.items.length ? `<button type="button" class="live-price-pill" data-refresh-stock-group="${group.groupId}">↻ Live price</button><small class="muted">${liveCaption}</small>` : ""}
+      ${group.items.some((item) => item.holdingType !== "cash" && (item.symbol || "").trim()) ? `<button type="button" class="live-price-pill" data-refresh-stock-group="${group.groupId}">↻ Live price</button><small class="muted">${liveCaption}</small>` : group.items.length ? `<small class="muted">No ticker symbol, so there is no live price</small>` : ""}
     </div>`;
   const editKey = account ? account.id : `holding:${group.groupId}`;
   const editing = wealthEditingAccounts.has(editKey);

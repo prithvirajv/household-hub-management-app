@@ -776,3 +776,7 @@ Both are opt-in per person (Profile; `plans.billReminders`, `plans.weeklyDigest`
 ## Linked accounts: "my new account is not in Choose accounts"
 
 `GET /api/linked-accounts/:id/remote-accounts` returns `{ accounts, notices }`: for SimpleFIN, `notices` are the Bridge's own `errors` messages (`bridgeNotices`, up to 5), shown in the chooser. The list is exactly what the Bridge returned (`balances-only`), with no filtering, so a missing account is either not yet in the Bridge's data (it refreshes about daily), blocked by a bank message shown in `notices`, or the link was made from an older Setup Token than the connection the person changed (unlink and link again, token pasted in-app only). Do not query a household's live link to diagnose; ask the person what the chooser and Home show.
+
+## Nightly holding price refresh
+
+Scheduler job `familyloop-price-refresh` (02:30 America/New_York, before the 03:30 linked sync) calls `POST /api/internal/refresh-prices` with the notification secret. It quotes each ticker once through Finnhub (spaced `PRICE_REFRESH_DELAY_MS`, default 1100 ms, to stay under the per-minute limit) and writes price, value and `priceLastUpdated` to each household with a version-checked save. The response reports `households`, `holdings`, `symbols`, `noQuote` and `failed`. A ticker the quote service does not know (some mutual funds and 529 portfolios) keeps its last price and counts in `noQuote`. Without `FINNHUB_API_KEY` it does nothing.

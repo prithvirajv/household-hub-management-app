@@ -1551,3 +1551,5 @@ access — safe to explore the whole app without setting anything up first.
 *Wealth: on an investment or holdings card, Name, Asset class and Holdings now all start on the same line (they used to sit at different heights), level with the value box and with Edit account / ×.*
 
 *Wealth: on a wide screen (1200px and up) the balance chart on each account grows to fill the row, so there is no empty gap between it and the sync tags, and it is the same width on every card whether or not the card has tags.*
+
+*Wealth: stock and fund prices for holdings with a ticker symbol now refresh by themselves every night, so net worth is current even if you have not opened Wealth. A holding with no ticker (for example a balance adjustment) has no live price, and its card says so.*

@@ -706,3 +706,9 @@ test("Wealth: an investment card's columns, value box and buttons are all top-al
 test("Wealth: from 1200px the account chart grows into the free space and the tag column keeps a fixed width, so no gap and the same chart width on every card", () => {
   assert.ok(/@media \(min-width: 1200px\) \{\s*\.account-balance-row \.account-trend \{ flex: 1 1 280px; min-width: 240px; \}\s*\.account-sync-tags \{ flex: 0 0 15rem; width: 15rem; \}\s*\.account-sync-tags:not\(:has\(\.pill\)\) \{ display: flex; \}/.test(css));
 });
+
+test("Wealth: on a phone the no-chart note takes its own line, so the balance is never split; a card with no ticker does not offer a live price", () => {
+  assert.ok(css.includes(".account-balance-row .account-trend-empty { flex: 1 1 100%; }"));
+  assert.ok(app.includes("No ticker symbol, so there is no live price") && app.includes('group.items.some((item) => item.holdingType !== "cash" && (item.symbol || "").trim())'));
+  assert.ok(app.includes("if (await refreshHoldingQuotes(group.items)) markStockGroupRefreshed(group.groupId);"), "a card only says it was updated when a price came back");
+});
