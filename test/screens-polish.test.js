@@ -675,3 +675,10 @@ test("Profile: Download everything (a zip built on the device), bill reminders a
     "data-iou-share=", "data-iou-venmo=", "function venmoRequestUrl(", "familyloop.venmoHandles", "grocerySummarize(lines)", "function groceryItemLabel("]) assert.ok(app.includes(part), part);
   assert.ok(!app.includes("counts.set(ingredient"), "the old per-recipe count is gone");
 });
+
+test("Linked accounts: the chooser shows what the Bridge says (or how many accounts it reported), so a missing account is explained", () => {
+  for (const part of ["const { accounts, notices } = await api(`/api/linked-accounts/${linkId}/remote-accounts`);", "notices: notices || []", 'class="linked-bridge-notices"', "linked-bridge-count", "The Bridge says:"]) assert.ok(app.includes(part), part);
+  assert.ok(css.includes(".linked-bridge-notices") && css.includes('html[data-theme="dark"] .linked-bridge-notices'));
+  const server = fs.readFileSync(path.join(__dirname, "..", "server", "linked-accounts.js"), "utf8");
+  assert.ok(server.includes("notices = bridgeNotices(fetched.errors)") && server.includes("res.json({ accounts, notices });"));
+});

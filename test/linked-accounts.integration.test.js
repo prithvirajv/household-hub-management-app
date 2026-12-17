@@ -143,6 +143,7 @@ test("SimpleFIN link flow end to end: not configured without a key, SSRF-pinned 
     assert.equal(remote.status, 200);
     assert.deepEqual(remote.body.accounts.map((a) => [a.remoteId, a.name, a.orgName, a.balance]), [["ACT-1", "Everyday Checking", "Sample Bank", 1250.5], ["ACT-2", "Sample Card", "Sample Bank", -310]]);
     assert.ok(stub.requests.some((r) => r.url.includes("balances-only=1")), "listing accounts asks for balances only");
+    assert.deepEqual(remote.body.notices, ["Connection to Sample Bank may need attention"], "what the Bridge says about each bank comes back with the list, so a missing account can be explained");
     assert.equal((await configured.request("/api/linked-accounts", { headers: { cookie } })).body.links[0].lastSyncAt, null, "only listing accounts must not move the point the first real sync looks back from");
 
     const mapped = await configured.request(`/api/linked-accounts/${id}/mappings`, { method: "PUT", headers: { cookie }, body: JSON.stringify({ mappings: { "ACT-1": { accountId: "local-checking" }, "ACT-2": {} } }) });

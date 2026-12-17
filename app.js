@@ -17408,14 +17408,14 @@ function bindViewEvents() {
   // ---- Linked accounts (Wealth page) ----
   const openLinkedMapping = async (linkId) => {
     try {
-      const { accounts } = await api(`/api/linked-accounts/${linkId}/remote-accounts`);
+      const { accounts, notices } = await api(`/api/linked-accounts/${linkId}/remote-accounts`);
       const link = (linkedAccounts?.links || []).find((item) => item.id === linkId);
       const choices = {};
       accounts.forEach((remote) => {
         const existing = link?.mappings?.[remote.remoteId];
         choices[remote.remoteId] = existing ? (existing.accountId || (existing.debtId ? `debt:${existing.debtId}` : (existing.groupId ? (link?.provider === "simplefin" ? `group:${existing.groupId}` : existing.groupId) : "skip"))) : "skip";
       });
-      linkedMapping = { linkId, remote: accounts, choices };
+      linkedMapping = { linkId, remote: accounts, choices, notices: notices || [] };
       linkedFeedback = "";
     } catch (error) {
       linkedFeedback = error.message;
@@ -20202,6 +20202,7 @@ function renderLinkedMappingPanel() {
   };
   return `<div class="linked-mapping-panel">
     <h4>Where should each account go?</h4>
+    ${(linkedMapping.notices || []).length ? `<div class="linked-bridge-notices" role="status"><strong>${isBrokerage ? "" : "The Bridge says:"}</strong><ul>${linkedMapping.notices.map((message) => `<li>${escapeHtml(message)}</li>`).join("")}</ul><small>An account that is not in the list below is not being sent by the bank. If this mentions signing in or attention, fix it on the Bridge (reconnect that bank), then open this again.</small></div>` : `<p class="muted linked-bridge-count">${linkedMapping.remote.length} account${linkedMapping.remote.length === 1 ? "" : "s"} reported by ${isBrokerage ? "your brokerage connection" : "the Bridge"}. A new account missing here has not reached the Bridge yet; that can take a while (often until its next daily refresh) after you add it.</p>`}
     ${linkedMapping.remote.length ? linkedMapping.remote.map((remote) => `<div class="linked-mapping-row">
       <div><strong>${escapeHtml(remote.name)}</strong>${link.mappings && !Object.prototype.hasOwnProperty.call(link.mappings, remote.remoteId) ? ` <span class="pill pill-info">New</span>` : ""}<small>${escapeHtml(remote.orgName)}${remote.balance !== null ? ` · ${exactMoney.format(remote.balance)}` : ""}</small></div>
       <select data-linked-choice="${escapeHtml(remote.remoteId)}" aria-label="Where ${escapeHtml(remote.name)} goes">${options(remote)}</select>

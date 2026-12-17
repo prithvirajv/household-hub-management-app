@@ -11187,3 +11187,8 @@ body.journal-focus-open { overflow: hidden; }
 .journal-composer.journal-composer-focus { position: fixed; inset: 0; z-index: 900; margin: 0; border-radius: 0; overflow: auto; padding: clamp(1rem, 6vw, 4rem) clamp(1rem, 12vw, 10rem); display: flex; flex-direction: column; gap: 0.75rem; background: var(--panel, #fff); }
 .journal-composer.journal-composer-focus .journal-compose-body { flex: 1; min-height: 45vh; font-size: 1.15rem; line-height: 1.7; resize: none; }
 @media print { .journal-entry-menu, .journal-lightbox { display: none !important; } }
+
+.linked-bridge-notices { border: 1px solid #f59e0b; background: #fffbeb; color: #78350f; border-radius: 10px; padding: 0.6rem 0.8rem; margin: 0.4rem 0 0.8rem; }
+.linked-bridge-notices ul { margin: 0.25rem 0 0.35rem 1.1rem; padding: 0; }
+.linked-bridge-notices small { display: block; opacity: 0.9; }
+html[data-theme="dark"] .linked-bridge-notices { background: #3a2a0a; color: #fde68a; border-color: #b45309; }

@@ -772,3 +772,7 @@ Both are opt-in per person (Profile; `plans.billReminders`, `plans.weeklyDigest`
 ## Grocery quantities, backup zip, Venmo handles
 
 `lib/grocery-quantities.js` (classic script, names prefixed `grocery`) sums ingredient amounts per name within a unit family (volume in tsp, weight in oz, counts, cans, cloves...); different families are listed side by side, never converted; free text it cannot read counts once per recipe. `backupZipFiles()` in app.js builds Profile → Download everything entirely in the browser (reuses `zipStore`, `journalZipFiles`). Venmo usernames typed for "Venmo request" live in `localStorage` key `familyloop.venmoHandles` (per device, never sent to the server).
+
+## Linked accounts: "my new account is not in Choose accounts"
+
+`GET /api/linked-accounts/:id/remote-accounts` returns `{ accounts, notices }`: for SimpleFIN, `notices` are the Bridge's own `errors` messages (`bridgeNotices`, up to 5), shown in the chooser. The list is exactly what the Bridge returned (`balances-only`), with no filtering, so a missing account is either not yet in the Bridge's data (it refreshes about daily), blocked by a bank message shown in `notices`, or the link was made from an older Setup Token than the connection the person changed (unlink and link again, token pasted in-app only). Do not query a household's live link to diagnose; ask the person what the chooser and Home show.

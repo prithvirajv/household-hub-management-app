@@ -624,11 +624,17 @@ function registerLinkedAccountRoutes({ forwardPartnerRows = null, app, requireSe
     const link = await loadLink(req);
     try {
       const credentials = credentialsOf(link);
-      const accounts = link.provider === "simplefin"
-        ? (await fetchSimplefinAccounts(credentials.accessUrl, { "balances-only": 1 }, { fetchImpl, allowInsecureHosts })).accounts.map(normalizeSimplefinAccount)
-        : await getAdapter().listAccounts(credentials);
+      let notices = [];
+      let accounts;
+      if (link.provider === "simplefin") {
+        const fetched = await fetchSimplefinAccounts(credentials.accessUrl, { "balances-only": 1 }, { fetchImpl, allowInsecureHosts });
+        accounts = fetched.accounts.map(normalizeSimplefinAccount);
+        notices = bridgeNotices(fetched.errors); // what the Bridge says about each bank ("needs attention", a sign-in to redo), so a missing account can be explained
+      } else {
+        accounts = await getAdapter().listAccounts(credentials);
+      }
       await recordOutcome(req, link, null, accounts, { touchLastSync: false });
-      res.json({ accounts });
+      res.json({ accounts, notices });
     } catch (error) {
       await recordOutcome(req, link, error);
       throw error;
