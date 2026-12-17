@@ -1543,3 +1543,5 @@ access — safe to explore the whole app without setting anything up first.
 *Wealth: on an investment account or holdings card, **Edit account** and the remove button now sit at the right end of the same row as the Market value (or Balance) box, just after it (above it on a phone), instead of far up in the corner.*
 
 *Wealth: every investment and holdings card now uses the same fixed widths for the value box and for Edit account / ×, so Name, Asset class and Holdings line up from one card to the next. On a narrower laptop screen the value box and the buttons move below the card's fields; on a phone they stack.*
+
+*Wealth: on a wide screen the account rows (bank, card, savings) line up too: the balance block has the same width on every card, so the chart and the "Synced from / Synced through" tags start in the same place on each one.*

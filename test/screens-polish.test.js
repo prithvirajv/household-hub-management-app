@@ -684,3 +684,8 @@ test("Linked accounts: the chooser shows what the Bridge says (or how many accou
   const server = fs.readFileSync(path.join(__dirname, "..", "server", "linked-accounts.js"), "utf8");
   assert.ok(server.includes("notices = bridgeNotices(fetched.errors)") && server.includes("res.json({ accounts, notices });"));
 });
+
+test("Wealth: the account rows' balance block has a fixed width on a wide screen, so the chart and the sync tags start in the same place on every card", () => {
+  assert.ok(css.includes(".account-balance-row .split-stat { flex: 0 0 15rem; }") && css.includes(".account-balance-row .account-trend-empty { flex: 0 0 min(280px, 100%); }"));
+  assert.ok(/@media \(min-width: 900px\) \{\s*\.account-balance-row \.split-stat \{ flex: 0 0 15rem; \}/.test(css), "only on a wide screen; narrower ones keep the stretching row");
+});

@@ -3266,6 +3266,13 @@ html[data-theme="dark"] .compact-row.overdue {
   min-width: 0;
 }
 
+/* On a wide screen the balance block and the chart have fixed widths, so the chart and the sync tags start in the same place on every account's row
+   (the block used to stretch to whatever the tags left over, so each card put them somewhere different). */
+@media (min-width: 900px) {
+  .account-balance-row .split-stat { flex: 0 0 15rem; }
+  .account-balance-row .account-trend-empty { flex: 0 0 min(280px, 100%); }
+}
+
 .account-type-dot {
   width: 12px;
   height: 12px;
