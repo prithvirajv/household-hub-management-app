@@ -46,7 +46,8 @@ test("deleting a Ledger row, skipping a Bank stream row and importing a statemen
 
 test("every way a category is changed by hand is learned: a single change, a bulk apply, and rules follow a moved or deleted Subcategory", () => {
   assert.match(app, /await learnFromCategoryChange\(index\)/);
-  assert.match(app, /ledgerBulkApplyButton[\s\S]{0,1800}learnPayeeLine\(payee, lineId\)/);
+  assert.match(app, /ledgerBulkApplyButton[\s\S]{0,400}moveRowsToLine\(/);
+  assert.match(app, /function moveRowsToLine\(rows, lineId\)[\s\S]{0,1200}learnPayeeLine\(payee, lineId\)/);
   assert.match(app, /goingLineIds[\s\S]{0,500}state\.transactionCategorizationRules\[key\] = targetLineId/);
 });
 

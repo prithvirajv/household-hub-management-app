@@ -1557,3 +1557,5 @@ access — safe to explore the whole app without setting anything up first.
 *Reports: click a category or subcategory on the cash flow breakdown and each transaction in the list now has its own subcategory dropdown, so a wrong category can be fixed right there. The app remembers the choice for that payee, as it does in Activity.*
 
 *Money moving inside an investment account (shares transferred in or out, buys, sells, reinvestments) is no longer treated as spending or income; the row shows "Investment movement, not spending". Money coming in that has no category no longer reduces your spending in the cash flow, and Savings can never show more than 100% of income. If money coming in really is a refund, give it the category it refunds.*
+
+*Reports: in a transaction list (click the cash flow chart, or a subcategory inside the Category report) you can tick several transactions, or Select all, choose a subcategory and press Move. Activity's search now finds transactions by category name, by "Category - Subcategory", and by the subcategories inside a split.*

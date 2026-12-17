@@ -1575,12 +1575,21 @@ function ledgerAccountFilterMatches(row) {
 const ledgerMonthMatches = (row) => ledgerNeedsCategoryOnly || (ledgerAccountFilter && ledgerAllMonths) || row.date?.slice(0, 7) === state.budget.month;
 const needsCategory = (row) => !row.lineId && !row.notSpending && !(row.splits || []).length;
 // A search looks across every month; a row matches when every word is somewhere in its payee, note, subcategory, account name, date or amount.
-function ledgerSearchWords() { return String(ledgerSearch || "").toLowerCase().split(/\s+/).filter(Boolean); }
+// Punctuation on its own is not a word, so "Utilities - Internet" (how a subcategory reads in the dropdowns) finds those rows.
+function ledgerSearchWords() { return String(ledgerSearch || "").toLowerCase().split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)); }
+// The category and subcategory names a row is filed under; a split row has one pair per part.
+function ledgerSearchLabels(row) {
+  return (row.splits?.length ? row.splits : [row]).map((part) => {
+    if (!part.lineId) return "";
+    const line = allLines().find((item) => item.id === part.lineId);
+    return line ? `${line.category} ${line.name}` : `${row.categoryName || ""} ${lineName(part.lineId)}`;
+  }).join(" ");
+}
 function ledgerSearchMatches(row) {
   const words = ledgerSearchWords();
   if (!words.length) return true;
   const amount = Math.abs(Number(row.amount) || 0);
-  const haystack = [row.payee, row.note, row.memo, row.lineId ? lineName(row.lineId) : "", row.accountId ? accountName(row.accountId) : "", row.date, amount.toFixed(2), String(amount)].join(" ").toLowerCase();
+  const haystack = [row.payee, row.note, row.memo, ledgerSearchLabels(row), row.accountId ? accountName(row.accountId) : "", row.date, amount.toFixed(2), String(amount)].join(" ").toLowerCase();
   return words.every((word) => haystack.includes(word));
 }
 
@@ -4492,6 +4501,26 @@ async function learnFromCategoryChange(ledgerIndex) {
     autosaveState();
   }
   render();
+}
+
+// Files several ledger rows under one Subcategory and learns their payees.
+function moveRowsToLine(rows, lineId) {
+  const snapshot = lineSnapshot(lineId);
+  let skippedSplits = 0;
+  // Every payee in the selection is learned (one rule per payee), like a single category change - without the per-payee "move earlier ones?" questions.
+  const learned = new Set();
+  let waitingUpdated = 0;
+  rows.forEach((transaction) => {
+    if (!transaction) return;
+    // A row split across categories has no single category to overwrite; leave it alone rather than corrupt its splits.
+    if (transaction.splits?.length) { skippedSplits += 1; return; }
+    Object.assign(transaction, { lineId }, snapshot);
+    const payee = String(transaction.payee || "").trim();
+    if (payee && !learned.has(payee.toLowerCase())) { learned.add(payee.toLowerCase()); waitingUpdated += learnPayeeLine(payee, lineId); }
+  });
+  if (learned.size) showToast(`Learned: ${learned.size} payee${learned.size === 1 ? "" : "s"} will go to this Subcategory from now on${waitingUpdated ? ` (${waitingUpdated} waiting row${waitingUpdated === 1 ? "" : "s"} updated)` : ""}. You can change this under Category rules.`, { type: "info" });
+  if (skippedSplits) showToast(`${skippedSplits} split transaction${skippedSplits === 1 ? " was" : "s were"} skipped - remove the split first to recategorize.`, { type: "info" });
+  refreshPaybackLines();
 }
 
 // The waiting rows left once the two-waiting-rows pairs have been taken out, so one row is never offered in two bulk moves.
@@ -10596,6 +10625,33 @@ function yoyBadgeHtml(delta) {
   return `<span class="reports-yoy-badge ${up ? "good" : "danger"}">${up ? "▲" : "▼"} ${Math.abs(delta)}% vs last year</span>`;
 }
 
+// Report lists can be edited: a picker on each row, and ticks to move several rows to one Subcategory.
+let reportsPickedRows = new Set(); // the transactions ticked in a report list
+let reportsListRows = {}; // list key -> the rows it is showing, in order
+function reportsEditableListHtml(transactions, key, emptyText) {
+  const rows = [...transactions].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  reportsListRows[key] = rows;
+  if (!rows.length) return `<div class="tag-transaction-list"><div class="empty-inline">${emptyText}</div></div>`;
+  const movable = rows.filter((transaction) => !transaction.splits?.length);
+  const picked = movable.filter((transaction) => reportsPickedRows.has(transaction)).length;
+  return `<div class="reports-bulk" data-reports-bulk="${key}">
+      <label class="reports-bulk-all"><input type="checkbox" data-reports-pick-all="${key}" ${movable.length && picked === movable.length ? "checked" : ""}> Select all</label>
+      <div class="reports-bulk-move" ${picked ? "" : "hidden"}>
+        <strong data-reports-picked-count>${picked} selected</strong>
+        <select data-reports-bulk-line aria-label="Subcategory to move the selected transactions to"><option value="" disabled selected>Choose a subcategory…</option>${allLines().map((line) => `<option value="${line.id}">${escapeHtml(line.category)} - ${escapeHtml(line.name)}</option>`).join("")}</select>
+        <button type="button" data-reports-bulk-apply="${key}">Move</button>
+      </div>
+    </div>
+    <div class="tag-transaction-list">${rows.map((transaction, position) => `
+      <div class="tag-transaction-row with-category">
+        <input type="checkbox" data-reports-pick="${key}" data-row="${position}" aria-label="Select ${escapeHtml(transaction.payee)}" ${reportsPickedRows.has(transaction) ? "checked" : ""} ${transaction.splits?.length ? "disabled" : ""}>
+        <span>${escapeHtml(transaction.payee)}</span>
+        <small>${formatShortDate(transaction.date)}</small>
+        <b>${money.format(transaction.amount)}</b>
+        ${transaction.splits?.length ? `<small class="muted">Split - change it in Activity</small>` : `<select aria-label="Subcategory for ${escapeHtml(transaction.payee)}" data-ledger-entry-line="${state.transactions.indexOf(transaction)}" data-lazy-options="line">${lazyLineOptionsHtml(transaction.lineId)}</select>`}
+      </div>`).join("")}</div>`;
+}
+
 function renderReports() {
   const scope = currentReportsScope();
   const monthKeys = monthKeysForScope(scope);
@@ -10717,17 +10773,10 @@ function renderReports() {
         ${showCard("cashflowbreakdown") ? `<section class="card">
           <div class="section-head"><div><span class="card-label">Breakdown</span><h3>Cash flow breakdown</h3></div><span>${money.format(totalIncome)} income this period</span></div>
           ${sankeySegments.length ? cashFlowSankeySvg(sankeySegments, totalIncome) : `<div class="empty-inline">No income or spend in this period</div>`}
-          ${sankeySegments.some((segment) => segment.lineIds.length || segment.children.length) ? `<small class="muted">Click a category or subcategory band for its transactions.</small>` : ""}
+          ${sankeySegments.some((segment) => segment.lineIds.length || segment.children.length) ? `<small class="muted">Click a category or subcategory band to see its transactions and change their subcategory.</small>` : ""}
           ${expandedSankeySegment ? `
             <div class="tag-summary-total"><span>${escapeHtml(expandedSankeySegment.label)} total</span><b>${money.format(expandedSankeySegment.value)}</b></div>
-            <div class="tag-transaction-list">${expandedSankeyTransactions.length ? [...expandedSankeyTransactions].sort((a, b) => (b.date || "").localeCompare(a.date || "")).map((transaction) => `
-              <div class="tag-transaction-row with-category">
-                <span>${escapeHtml(transaction.payee)}</span>
-                <small>${formatShortDate(transaction.date)}</small>
-                <b>${money.format(transaction.amount)}</b>
-                ${transaction.splits?.length ? `<small class="muted">Split - change it in Activity</small>` : `<select aria-label="Subcategory for ${escapeHtml(transaction.payee)}" data-ledger-entry-line="${state.transactions.indexOf(transaction)}" data-lazy-options="line">${lazyLineOptionsHtml(transaction.lineId)}</select>`}
-              </div>
-            `).join("") : `<div class="empty-inline">No transactions found for this category.</div>`}</div>
+            ${reportsEditableListHtml(expandedSankeyTransactions, "sankey", "No transactions found for this category.")}
           ` : ""}
         </section>` : ""}
         ${showCard("category") ? (() => {
@@ -10742,7 +10791,7 @@ function renderReports() {
               </div>
               ${category.lines.length ? `<details class="report-subcategory-details">
                 <summary>${category.lines.length} subcategor${category.lines.length === 1 ? "y" : "ies"}</summary>
-                ${category.lines.map((line) => `<div class="report-subcategory-row"><span>${escapeHtml(line.name)}</span><b>${money.format(line.value)}</b></div>`).join("")}
+                ${category.lines.map((line) => `<button type="button" class="report-subcategory-row" data-report-line="${line.id}" title="See and change these transactions"><span>${escapeHtml(line.name)}</span><b>${money.format(line.value)}</b></button>`).join("")}
               </details>` : ""}
             </div>
           `).join("");
@@ -10794,13 +10843,7 @@ function renderReports() {
           </select></label>` : `<div class="empty-inline">No category spend in this range yet.</div>`}
           ${reportsSelectedCategoryLine && categoryLineLabel ? `
             <div class="tag-summary-total"><span>${escapeHtml(categoryLineLabel)} total</span><b>${money.format(categoryLineTotal)}</b></div>
-            <div class="tag-transaction-list">${categoryLineTransactions.length ? [...categoryLineTransactions].sort((a, b) => (b.date || "").localeCompare(a.date || "")).map((transaction) => `
-              <div class="tag-transaction-row">
-                <span>${escapeHtml(transaction.payee)}</span>
-                <small>${formatShortDate(transaction.date)}</small>
-                <b>${money.format(transaction.amount)}</b>
-              </div>
-            `).join("") : `<div class="empty-inline">No transactions found.</div>`}</div>
+            ${reportsEditableListHtml(categoryLineTransactions, "categoryline", "No transactions found.")}
           ` : ""}
         </section>` : ""}
         ${showCard("tags") ? `<section class="card">
@@ -15497,7 +15540,61 @@ function bindViewEvents() {
     render();
   });
 
+  // A subcategory in the Category report opens its transactions in the editable list below.
+  document.querySelectorAll("[data-report-line]").forEach((button) => {
+    button.addEventListener("click", () => {
+      reportsSelectedCategoryLine = `line:${button.dataset.reportLine}`;
+      if (reportsCardFilter === "category") reportsCardFilter = "all";
+      reportsPickedRows.clear();
+      render();
+      $("#reportsCategoryLineFilter")?.closest(".card")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+  });
+  // Ticking rows updates the bar in place (a re-draw would scroll the list back to its top).
+  const syncReportsBulk = (key) => {
+    const bar = document.querySelector(`[data-reports-bulk="${key}"]`);
+    if (!bar) return;
+    const movable = (reportsListRows[key] || []).filter((transaction) => !transaction.splits?.length);
+    const picked = movable.filter((transaction) => reportsPickedRows.has(transaction)).length;
+    bar.querySelector(".reports-bulk-move").hidden = !picked;
+    bar.querySelector("[data-reports-picked-count]").textContent = `${picked} selected`;
+    bar.querySelector("[data-reports-pick-all]").checked = movable.length > 0 && picked === movable.length;
+  };
+  document.querySelectorAll("[data-reports-pick]").forEach((box) => {
+    box.addEventListener("change", () => {
+      const transaction = reportsListRows[box.dataset.reportsPick]?.[Number(box.dataset.row)];
+      if (!transaction) return;
+      if (box.checked) reportsPickedRows.add(transaction); else reportsPickedRows.delete(transaction);
+      syncReportsBulk(box.dataset.reportsPick);
+    });
+  });
+  document.querySelectorAll("[data-reports-pick-all]").forEach((all) => {
+    all.addEventListener("change", () => {
+      const key = all.dataset.reportsPickAll;
+      document.querySelectorAll(`[data-reports-pick="${key}"]`).forEach((box) => {
+        const transaction = reportsListRows[key]?.[Number(box.dataset.row)];
+        if (!transaction || box.disabled) return;
+        box.checked = all.checked;
+        if (all.checked) reportsPickedRows.add(transaction); else reportsPickedRows.delete(transaction);
+      });
+      syncReportsBulk(key);
+    });
+  });
+  document.querySelectorAll("[data-reports-bulk-apply]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const key = button.dataset.reportsBulkApply;
+      const lineId = button.closest("[data-reports-bulk]").querySelector("[data-reports-bulk-line]").value;
+      const rows = (reportsListRows[key] || []).filter((transaction) => reportsPickedRows.has(transaction));
+      if (!lineId || !rows.length) return;
+      moveRowsToLine(rows, lineId);
+      reportsPickedRows.clear();
+      autosaveState();
+      render();
+    });
+  });
+
   $("#reportsCategoryLineFilter")?.addEventListener("change", (event) => {
+    reportsPickedRows.clear();
     reportsSelectedCategoryLine = event.currentTarget.value;
     render();
   });
@@ -15508,6 +15605,7 @@ function bindViewEvents() {
   document.querySelectorAll("[data-sankey-lines]").forEach((el) => {
     el.addEventListener("click", () => {
       const key = el.dataset.sankeyLines;
+      reportsPickedRows.clear();
       reportsExpandedSankeyLineKey = reportsExpandedSankeyLineKey === key ? null : key;
       render();
     });
@@ -15973,22 +16071,7 @@ function bindViewEvents() {
   $("#ledgerBulkApplyButton")?.addEventListener("click", () => {
     const lineId = $("#ledgerBulkLineSelect")?.value;
     if (!lineId) return;
-    const snapshot = lineSnapshot(lineId);
-    let skippedSplits = 0;
-    // Every payee in the selection is learned (one rule per payee), like a single category change - without the per-payee "move earlier ones?" questions.
-    const learned = new Set();
-    let waitingUpdated = 0;
-    ledgerSelectedIndices.forEach((index) => {
-      const transaction = state.transactions[index];
-      if (!transaction) return;
-      // A row split across categories has no single category to overwrite; leave it alone rather than corrupt its splits.
-      if (transaction.splits?.length) { skippedSplits += 1; return; }
-      Object.assign(transaction, { lineId }, snapshot);
-      const payee = String(transaction.payee || "").trim();
-      if (payee && !learned.has(payee.toLowerCase())) { learned.add(payee.toLowerCase()); waitingUpdated += learnPayeeLine(payee, lineId); }
-    });
-    if (learned.size) showToast(`Learned: ${learned.size} payee${learned.size === 1 ? "" : "s"} will go to this Subcategory from now on${waitingUpdated ? ` (${waitingUpdated} waiting row${waitingUpdated === 1 ? "" : "s"} updated)` : ""}. You can change this under Category rules.`, { type: "info" });
-    if (skippedSplits) showToast(`${skippedSplits} split transaction${skippedSplits === 1 ? " was" : "s were"} skipped - remove the split first to recategorize.`, { type: "info" });
+    moveRowsToLine([...ledgerSelectedIndices].map((index) => state.transactions[index]), lineId);
     ledgerSelectedIndices.clear();
     autosaveState();
     render();

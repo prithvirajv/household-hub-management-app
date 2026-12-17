@@ -11223,12 +11223,22 @@ body.journal-focus-open { overflow: hidden; }
 .linked-bridge-notices small { display: block; opacity: 0.9; }
 html[data-theme="dark"] .linked-bridge-notices { background: #3a2a0a; color: #fde68a; border-color: #b45309; }
 
-/* Reports: each drill-down row carries its own subcategory picker. */
-.tag-transaction-row.with-category { display: grid; grid-template-columns: minmax(0, 1fr) auto 5.5rem minmax(0, 15rem); align-items: center; column-gap: 0.75rem; }
-.tag-transaction-row.with-category span { min-width: 0; overflow-wrap: anywhere; }
+/* Reports: the drill-down lists can be edited - a tick and a subcategory picker on each row, and one bar to move the ticked rows. */
+.tag-transaction-row.with-category { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 5.5rem minmax(0, 15rem); align-items: center; column-gap: 0.75rem; }
+.tag-transaction-row.with-category span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .tag-transaction-row.with-category b { text-align: right; }
 .tag-transaction-row.with-category select { width: 100%; min-width: 0; }
+.tag-transaction-row.with-category input[type="checkbox"], .reports-bulk-all input { width: 1.1rem; height: 1.1rem; min-height: 0; margin: 0; }
+.reports-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 0.6rem; padding: 0 0.2rem; }
+.reports-bulk-all { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; }
+.reports-bulk-move { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.reports-bulk-move[hidden] { display: none; }
+.reports-bulk-move select { width: 18rem; min-width: 0; max-width: 100%; }
+.reports-bulk-move button { width: auto; }
+button.report-subcategory-row { width: 100%; min-height: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; color: inherit; font: inherit; font-size: 0.85rem; text-align: left; cursor: pointer; }
+button.report-subcategory-row:hover, button.report-subcategory-row:focus-visible { background: var(--soft-blue); }
+button.report-subcategory-row:last-of-type { border-bottom: none; }
 @media (max-width: 760px) {
-  .tag-transaction-row.with-category { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 0.3rem; }
-  .tag-transaction-row.with-category > select, .tag-transaction-row.with-category > small.muted:last-child { grid-column: 1 / -1; }
+  .tag-transaction-row.with-category { grid-template-columns: auto minmax(0, 1fr) auto auto; row-gap: 0.3rem; }
+  .tag-transaction-row.with-category > select, .tag-transaction-row.with-category > small.muted:last-child { grid-column: 2 / -1; }
 }

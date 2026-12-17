@@ -719,3 +719,10 @@ test("Reports: a drill-down row has its own subcategory picker, and investment m
   assert.ok(app.includes('if (!transaction.lineId) return transaction.notSpending ? "Investment movement, not spending" : "No category";'));
   assert.ok(css.includes(".tag-transaction-row.with-category { display: grid;"));
 });
+
+test("Reports: rows in a list can be ticked and moved together, a subcategory in the Category report opens its list, and search finds a category name", () => {
+  assert.ok(app.includes('reportsEditableListHtml(expandedSankeyTransactions, "sankey"') && app.includes('reportsEditableListHtml(categoryLineTransactions, "categoryline"'));
+  assert.ok(app.includes("data-reports-bulk-apply") && app.includes("moveRowsToLine(rows, lineId);") && app.includes('data-report-line="${line.id}"'));
+  assert.ok(css.includes(".reports-bulk-move[hidden] { display: none; }"), "the move bar stays hidden until a row is ticked");
+  assert.ok(app.includes("row.payee, row.note, row.memo, ledgerSearchLabels(row),") && app.includes("return line ? `${line.category} ${line.name}`"));
+});
