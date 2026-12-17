@@ -1540,4 +1540,4 @@ access — safe to explore the whole app without setting anything up first.
 
 *Linked accounts: **Choose accounts** now shows what the Bridge says about your banks, in a box above the list (for example that a connection needs attention or a sign-in must be redone), or how many accounts the Bridge reported when it has nothing to say. If an account you added at the bank is missing, this tells you whether the bank is sending a message or the Bridge simply has not picked the account up yet (it often takes until its next daily refresh).*
 
-*Wealth: on an investment account or holdings card, **Edit account** and the remove button now sit directly above the Market value (or Balance) box instead of far up in the corner.*
+*Wealth: on an investment account or holdings card, **Edit account** and the remove button now sit right beside the Market value (or Balance) box, to its left on the same row (above it on a phone), instead of far up in the corner.*

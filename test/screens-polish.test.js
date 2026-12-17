@@ -521,11 +521,11 @@ test("Decisions is out of the sidebar, search and Home's activity, but its page 
   assert.ok(app.includes("decisions: renderDecisions,") && app.includes("function ensureDecisionsData()"), "the page and its data stay");
 });
 
-test("Investments: opening the tab fetches fresh prices once; account cards keep Edit and remove at the top right", () => {
+test("Investments: opening the tab fetches fresh prices once; account cards keep Edit and remove beside the market value", () => {
   assert.ok(app.includes('currentView === "investments" && lastRenderedView !== "investments"') && app.includes("void investmentsRefreshPrices();"));
   assert.ok(app.includes('<div class="stock-group-head">') && !app.includes('<div class="stock-group-foot">'));
-  assert.ok(css.includes(".stock-group-head { display: flex; justify-content: flex-end; }") && css.includes(".stock-group-side {"), "Edit account and the remove button sit directly above the market value, in its column");
-  assert.ok(/<div class="stock-group-side">\s*<div class="stock-group-head">[\s\S]*?<\/div>\s*\$\{valuePanel\}\s*<\/div>/.test(app), "the buttons and the value panel share one column");
+  assert.ok(css.includes(".stock-group-head { display: flex; justify-content: flex-end; flex: 0 0 auto; }") && css.includes(".stock-group-side {"), "Edit account and the remove button sit beside the market value box, on its row");
+  assert.ok(/<div class="stock-group-side">\s*<div class="stock-group-head">[\s\S]*?<\/div>\s*\$\{valuePanel\}\s*<\/div>/.test(app), "the buttons and the value panel share one row");
 });
 
 test("Shared expenses: a friend's name, email field and remove button share one line", () => {
