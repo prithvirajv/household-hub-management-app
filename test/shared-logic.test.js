@@ -2012,7 +2012,7 @@ test("computeNetWorthTrend maps each month key to its net worth at that month's 
 
 test("computeCashFlowByMonth sums expenses and both one-time and recurring-occurrence income within each month", () => {
   const state = {
-    transactions: [{ date: "2026-06-05", amount: 200 }, { date: "2026-06-20", amount: -40 }],
+    transactions: [{ date: "2026-06-05", amount: 200, lineId: "shop" }, { date: "2026-06-20", amount: -40, lineId: "shop" }],
     paychecks: [{ amount: 1000, recurrence: "once", date: "2026-06-10" }],
     paycheckOccurrences: [{ date: "2026-06-15", amount: 2500 }]
   };
@@ -2502,4 +2502,49 @@ test("markAccountsPending keeps newest pending rows per mapped account, skips kn
   const many = Array.from({ length: 40 }, (_, i) => tx(`m${i}`, `2026-10-${String(1 + (i % 28)).padStart(2, "0")}`, 1 + i));
   markAccountsPending(accounts, mappings, [{ remoteId: "A2" }], many, []);
   assert.equal(accounts[0].pendingRows.length, 25, "capped per account so the saved state stays small");
+});
+
+const { markInvestmentMovements, monthSpendingSummary: spendingSummaryForMovements } = require("../lib/shared-logic");
+
+function movementState() {
+  const row = (id, amount, payee, extra) => ({ id, date: "2026-12-05", amount, payee, lineId: "", accountId: "brokerage", ...extra });
+  return {
+    accounts: [{ id: "brokerage", type: "checking", holdingsGroupId: "g1" }, { id: "bank", type: "checking" }],
+    transactions: [
+      row("shares", -1000, "RECEIVED FROM YOU ACME INC (ACME) (Cash)", { lineId: "misc", categoryName: "Misc", subcategoryName: "Other" }),
+      row("bought", 300, "YOU BOUGHT ACME FUND (Cash)"),
+      row("fee", 5, "ADVISORY FEE"),
+      row("rent", 800, "Rent", { accountId: "bank", lineId: "rent" }),
+      row("cash", 50, "ATM", { accountId: "bank" }),
+      row("transferin", -900, "Online transfer from savings", { accountId: "bank" }),
+      row("bankwords", 20, "Payment received from you", { accountId: "bank", lineId: "rent" })
+    ],
+    paychecks: [{ amount: 1000, recurrence: "once", date: "2026-12-10" }], paycheckOccurrences: []
+  };
+}
+
+test("share transfers and trades on an investment account lose the guessed category and are not spending or income", () => {
+  const state = movementState();
+  assert.equal(markInvestmentMovements(state), 2);
+  const byId = new Map(state.transactions.map((item) => [item.id, item]));
+  assert.deepEqual([byId.get("shares").notSpending, byId.get("shares").lineId, byId.get("bought").notSpending], [true, "", true]);
+  assert.equal(byId.get("bankwords").notSpending, undefined, "the same words on a bank account mean nothing");
+  assert.equal(markInvestmentMovements(state), 0, "each row is looked at once");
+  const [month] = computeCashFlowByMonth(state, ["2026-12"]);
+  assert.equal(month.expenses, 870, "rent 800 + 20 on a line, and 50 uncategorized money out; uncategorized money in and investment rows are left out");
+  assert.equal(spendingSummaryForMovements(state.transactions, [{ lines: [{ id: "rent" }] }], "2026-12").moneyInNotCounted, 900);
+});
+
+test("a category the household picks for a marked row is kept and counted", () => {
+  const state = movementState();
+  markInvestmentMovements(state);
+  state.transactions[1].lineId = "invest";
+  markInvestmentMovements(state);
+  assert.equal(state.transactions[1].lineId, "invest");
+  assert.equal(computeCashFlowByMonth(state, ["2026-12"])[0].expenses, 1170);
+});
+
+test("sankeyFlowSegments never shows more savings than income", () => {
+  const savings = sankeyFlowSegments([], 1000, -110).find((segment) => segment.label === "Savings");
+  assert.equal(savings.value, 1000);
 });

@@ -1553,3 +1553,7 @@ access — safe to explore the whole app without setting anything up first.
 *Wealth: on a wide screen (1200px and up) the balance chart on each account grows to fill the row, so there is no empty gap between it and the sync tags, and it is the same width on every card whether or not the card has tags.*
 
 *Wealth: stock and fund prices for holdings with a ticker symbol now refresh by themselves every night, so net worth is current even if you have not opened Wealth. A holding with no ticker (for example a balance adjustment) has no live price, and its card says so.*
+
+*Reports: click a category or subcategory on the cash flow breakdown and each transaction in the list now has its own subcategory dropdown, so a wrong category can be fixed right there. The app remembers the choice for that payee, as it does in Activity.*
+
+*Money moving inside an investment account (shares transferred in or out, buys, sells, reinvestments) is no longer treated as spending or income; the row shows "Investment movement, not spending". Money coming in that has no category no longer reduces your spending in the cash flow, and Savings can never show more than 100% of income. If money coming in really is a refund, give it the category it refunds.*

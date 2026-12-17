@@ -46,7 +46,7 @@ test("Budget's 'N unassigned transactions' Assign opens Transactions showing onl
   assert.ok(app.includes('data-assign-unassigned type="button" title="Open Transactions showing only these">Assign</button>'));
   assert.ok(!app.includes('<button class="pill-button" data-goto-view="transactions" type="button">Assign</button>'), "it no longer just opens the page");
   assert.match(app, /const ledgerMonthMatches = \(row\) => ledgerNeedsCategoryOnly \|\| /, "every month while the filter is on");
-  assert.ok(app.includes("const needsCategory = (row) => !row.lineId && !(row.splits || []).length;"));
+  assert.ok(app.includes("const needsCategory = (row) => !row.lineId && !row.notSpending && !(row.splits || []).length;"));
   assert.ok(app.includes("(!ledgerNeedsCategoryOnly || needsCategory(transaction))"), "both the ledger and Bank stream are filtered");
   assert.ok(app.includes('id="ledgerNeedsCategoryButton"') && app.includes('id="ledgerNeedsCategoryClear"') && app.includes("Needs a category (${waiting})"));
   assert.match(app, /if \(currentView !== "transactions"\) ledgerNeedsCategoryOnly = false;/, "it lasts only while the person is on Transactions");
@@ -711,4 +711,11 @@ test("Wealth: on a phone the no-chart note takes its own line, so the balance is
   assert.ok(css.includes(".account-balance-row .account-trend-empty { flex: 1 1 100%; }"));
   assert.ok(app.includes("No ticker symbol, so there is no live price") && app.includes('group.items.some((item) => item.holdingType !== "cash" && (item.symbol || "").trim())'));
   assert.ok(app.includes("if (await refreshHoldingQuotes(group.items)) markStockGroupRefreshed(group.groupId);"), "a card only says it was updated when a price came back");
+});
+
+test("Reports: a drill-down row has its own subcategory picker, and investment movements are marked before any page adds up spending", () => {
+  assert.ok(app.includes('class="tag-transaction-row with-category"') && app.includes('data-ledger-entry-line="${state.transactions.indexOf(transaction)}"'));
+  assert.ok(app.includes("markInvestmentMovements(state); // before any page adds up spending"));
+  assert.ok(app.includes('if (!transaction.lineId) return transaction.notSpending ? "Investment movement, not spending" : "No category";'));
+  assert.ok(css.includes(".tag-transaction-row.with-category { display: grid;"));
 });

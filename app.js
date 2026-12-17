@@ -851,6 +851,7 @@ function lineSnapshot(lineId) {
 
 function transactionAssignmentLabel(transaction) {
   if (transaction.splits?.length) return `Split (${transaction.splits.length} categories)`;
+  if (!transaction.lineId) return transaction.notSpending ? "Investment movement, not spending" : "No category";
   const liveLine = allLines().find((line) => line.id === transaction.lineId);
   const category = liveLine?.category || transaction.categoryName || "Deleted category";
   const subcategory = liveLine?.name || transaction.subcategoryName || transaction.lineId || "Deleted subcategory";
@@ -1060,7 +1061,7 @@ function tightestBudgetLine() {
 function unassignedTransactionSummary() {
   const items = transactionInboxItems().filter((item) => !(state.transactionInboxDone || []).includes(item.id));
   // Ledger rows posted without a category count too: they are waiting for one just like a Bank stream row.
-  const uncategorized = state.transactions.filter((transaction) => !transaction.lineId && !(transaction.splits || []).length);
+  const uncategorized = state.transactions.filter(needsCategory);
   return { count: items.length + uncategorized.length, payees: [...items, ...uncategorized].map((item) => item.payee) };
 }
 
@@ -1572,7 +1573,7 @@ function ledgerAccountFilterMatches(row) {
 }
 // The month limit of Recent transactions and Bank stream; it is lifted only when an account is chosen and "All months" is ticked.
 const ledgerMonthMatches = (row) => ledgerNeedsCategoryOnly || (ledgerAccountFilter && ledgerAllMonths) || row.date?.slice(0, 7) === state.budget.month;
-const needsCategory = (row) => !row.lineId && !(row.splits || []).length;
+const needsCategory = (row) => !row.lineId && !row.notSpending && !(row.splits || []).length;
 // A search looks across every month; a row matches when every word is somewhere in its payee, note, subcategory, account name, date or amount.
 function ledgerSearchWords() { return String(ledgerSearch || "").toLowerCase().split(/\s+/).filter(Boolean); }
 function ledgerSearchMatches(row) {
@@ -2359,8 +2360,9 @@ function metricsForView() {
   if (currentView === "transactions") {
     // What the page is about, not the budget's income and plan: this month's ledger, and what is waiting to be reviewed.
     const monthRows = state.transactions.filter((transaction) => String(transaction.date || "").slice(0, 7) === state.budget.month);
-    const out = monthRows.reduce((sum, transaction) => sum + Math.max(0, Number(transaction.amount) || 0), 0);
-    const into = monthRows.reduce((sum, transaction) => sum + Math.max(0, -(Number(transaction.amount) || 0)), 0);
+    const counted = monthRows.filter((transaction) => transaction.lineId || !transaction.notSpending);
+    const out = counted.reduce((sum, transaction) => sum + Math.max(0, Number(transaction.amount) || 0), 0);
+    const into = counted.reduce((sum, transaction) => sum + Math.max(0, -(Number(transaction.amount) || 0)), 0);
     const waiting = (state.transactionInboxDrafts || []).length;
     return [["Spent", money.format(out), "this month"], ["Money in", money.format(into), "this month"], ["Transactions", String(monthRows.length), "this month"], ["Waiting", String(waiting), "in Bank stream", waiting ? "warning" : "neutral"]];
   }
@@ -2408,6 +2410,7 @@ function render() {
   ensurePaycheckRecurrenceData();
   ensurePaycheckOccurrencesGenerated();
   ensureGoalAutoContributions();
+  markInvestmentMovements(state); // before any page adds up spending
   ensureIOUsData();
   ensureFriendsData();
   state.budget.income = budgetIncomeFromPaychecks();
@@ -2831,7 +2834,7 @@ function homeBriefingFacts() {
     .map((line) => ({ name: line.name, over: spentByLineInMonth(state.transactions, line.id, monthKey) - Number(line.planned || 0) }))
     .filter((line) => line.over > 0).sort((a, b) => b.over - a.over).slice(0, 3);
   const waiting = (state.transactionInboxDrafts || []).length;
-  const uncategorized = state.transactions.filter((transaction) => !transaction.lineId && !(transaction.splits || []).length).length;
+  const uncategorized = state.transactions.filter(needsCategory).length;
   const actions = homeActionItems();
   const week = homeWeekStrip().filter((day) => day.items.length);
   const bills = billAndGoalReminders().slice(0, 5);
@@ -4265,7 +4268,8 @@ function ledgerEntryRow(transaction, index, transferMatch, refundPair = null) {
       <button class="icon-button ledger-row-more" data-ledger-row-more="${index}" type="button" aria-label="More options for ${escapeHtml(transaction.payee)}" aria-expanded="${ledgerExpandedRows.has(ledgerRowKey(transaction))}" title="Account, split, receipt, tags, delete">⋯</button>
       ${ledgerRefundPill(refundPair)}
       ${paybackLineHtml(transaction, index)}
-      ${!transaction.lineId && !isSplit ? `<span class="pill pill-warning ledger-needs-category" title="No subcategory yet - this counts toward your balance but not toward any budget line. Choose one on this row.">Needs a category</span>` : ""}
+      ${transaction.notSpending && !transaction.lineId ? `<span class="pill pill-info" title="Shares moving in or out, or a trade inside an investment account. It counts toward the account's balance but not as spending or income.">Investment movement, not spending</span>` : ""}
+      ${needsCategory(transaction) ? `<span class="pill pill-warning ledger-needs-category" title="No subcategory yet - this counts toward your balance but not toward any budget line. Choose one on this row.">Needs a category</span>` : ""}
       ${tagChipsHtml(transaction.tags, "data-remove-ledger-tag", "data-add-ledger-tag", index)}
       ${splitEditorHtml(transaction, index)}
     </div>
@@ -10717,10 +10721,11 @@ function renderReports() {
           ${expandedSankeySegment ? `
             <div class="tag-summary-total"><span>${escapeHtml(expandedSankeySegment.label)} total</span><b>${money.format(expandedSankeySegment.value)}</b></div>
             <div class="tag-transaction-list">${expandedSankeyTransactions.length ? [...expandedSankeyTransactions].sort((a, b) => (b.date || "").localeCompare(a.date || "")).map((transaction) => `
-              <div class="tag-transaction-row">
+              <div class="tag-transaction-row with-category">
                 <span>${escapeHtml(transaction.payee)}</span>
                 <small>${formatShortDate(transaction.date)}</small>
                 <b>${money.format(transaction.amount)}</b>
+                ${transaction.splits?.length ? `<small class="muted">Split - change it in Activity</small>` : `<select aria-label="Subcategory for ${escapeHtml(transaction.payee)}" data-ledger-entry-line="${state.transactions.indexOf(transaction)}" data-lazy-options="line">${lazyLineOptionsHtml(transaction.lineId)}</select>`}
               </div>
             `).join("") : `<div class="empty-inline">No transactions found for this category.</div>`}</div>
           ` : ""}
@@ -23063,7 +23068,7 @@ function combineReportBlocks(blocks) {
 }
 
 function transactionsOverviewSummary(monthKeys) {
-  const rangeTransactions = state.transactions.filter((transaction) => monthKeys.includes(transaction.date?.slice(0, 7)));
+  const rangeTransactions = state.transactions.filter((transaction) => monthKeys.includes(transaction.date?.slice(0, 7)) && (transaction.lineId || !transaction.notSpending));
   const byCategory = new Map();
   rangeTransactions.forEach((transaction) => {
     const line = allLines().find((item) => item.id === transaction.lineId);

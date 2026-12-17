@@ -11222,3 +11222,13 @@ body.journal-focus-open { overflow: hidden; }
 .linked-bridge-notices ul { margin: 0.25rem 0 0.35rem 1.1rem; padding: 0; }
 .linked-bridge-notices small { display: block; opacity: 0.9; }
 html[data-theme="dark"] .linked-bridge-notices { background: #3a2a0a; color: #fde68a; border-color: #b45309; }
+
+/* Reports: each drill-down row carries its own subcategory picker. */
+.tag-transaction-row.with-category { display: grid; grid-template-columns: minmax(0, 1fr) auto 5.5rem minmax(0, 15rem); align-items: center; column-gap: 0.75rem; }
+.tag-transaction-row.with-category span { min-width: 0; overflow-wrap: anywhere; }
+.tag-transaction-row.with-category b { text-align: right; }
+.tag-transaction-row.with-category select { width: 100%; min-width: 0; }
+@media (max-width: 760px) {
+  .tag-transaction-row.with-category { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 0.3rem; }
+  .tag-transaction-row.with-category > select, .tag-transaction-row.with-category > small.muted:last-child { grid-column: 1 / -1; }
+}
