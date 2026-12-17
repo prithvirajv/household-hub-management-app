@@ -1082,7 +1082,11 @@ function billAndGoalReminders() {
       title: `${fund.name || "Goal"} needs funding`,
       detail: `${money.format(Number(fund.target || 0) - Number(fund.saved || 0))} remaining${fund.targetDate ? ` · by ${fund.targetDate}` : ""}`
     }));
-  return [...billReminders, ...goalReminders].filter((reminder) => !dismissed.includes(reminder.id));
+  const today = dateKey(new Date());
+  const cardReminders = cardDueData(today)
+    .filter((card) => card.due && card.due.next > 0.5 && card.due.nextDue <= cashAddDays(today, 7))
+    .map((card) => ({ id: `card:${card.id}:${card.due.nextDue}`, title: `${card.name} payment due`, detail: `${formatShortDate(card.due.nextDue)} · ${money.format(card.due.next)}` }));
+  return [...cardReminders, ...billReminders, ...goalReminders].filter((reminder) => !dismissed.includes(reminder.id));
 }
 
 function dismissBudgetReminder(id) {
@@ -2467,7 +2471,7 @@ function render() {
   const activeViewTab = view.querySelector(".view-tab.active");
   if (activeViewTab && activeViewTab.parentElement) activeViewTab.parentElement.scrollLeft = Math.max(0, activeViewTab.offsetLeft - 12);
   if (currentView === "admin" && !adminData) loadAdminData();
-  if (["documents", "wealth", "notes"].includes(currentView) && !documentsData) loadDocumentsData();
+  if (["documents", "wealth", "notes", "home"].includes(currentView) && !documentsData && !documentsLoading) loadDocumentsData();
   if (["wealth", "transactions", "home"].includes(currentView) && !linkedAccounts) loadLinkedAccounts();
   // The receipts waiting for a transaction: loaded when the Transactions page opens and every couple of minutes after (new bank rows may now match them).
   if ((currentView === "transactions" || currentView === "home") && !receiptInboxLoading && (receiptInbox === null || Date.now() - receiptInboxLoadedAt > 120000)) void receiptRefreshInbox();
@@ -3152,6 +3156,7 @@ function renderHome() {
     <section class="work-grid">
       <div class="main-stack">
         ${cashWarningCardHtml()}
+        ${homeExpiringHtml()}
         ${renderBankSyncOkLine()}
         ${renderHomeBriefingCard()}
         ${(() => {
@@ -3278,6 +3283,25 @@ function cashOutlookSettings() {
   return { floor: Math.max(0, Number(saved.floor) || 0), everyday: saved.everyday !== false, savings: saved.savings === true };
 }
 
+// Each open credit card with what it is owed, its due day and what it will take from checking.
+function cardDueData(today = dateKey(new Date())) {
+  const since = cashAddDays(today, -90);
+  const cards = (state.accounts || []).filter((account) => account.type === "credit_card" && !account.closedAt);
+  return cards.map((account) => {
+    const rows = (state.transactions || []).filter((row) => row.accountId === account.id && row.date <= today);
+    const fromTransfers = (state.transfers || []).filter((transfer) => transfer.toAccountId === account.id).map((transfer) => ({ date: transfer.date, amount: Math.abs(Number(transfer.amount) || 0) }));
+    const onStatement = rows.filter((row) => Number(row.amount) < 0 && /payment|autopay|thank you/i.test(String(row.payee || ""))).map((row) => ({ date: row.date, amount: -Number(row.amount) }));
+    // The same payment often shows on both sides, so the larger record is used, not their sum.
+    const recent = (list) => list.filter((item) => item.date > cashAddDays(today, -25)).reduce((sum, item) => sum + item.amount, 0);
+    const payments = recent(fromTransfers) >= recent(onStatement) ? fromTransfers : onStatement;
+    const monthlySpend = rows.filter((row) => row.date > since && Number(row.amount) > 0 && !row.notSpending).reduce((sum, row) => sum + Number(row.amount), 0) / 3;
+    const owed = Math.max(0, currentAccountBalance(account.id));
+    const dueDay = Number(account.dueDay) >= 1 && Number(account.dueDay) <= 31 ? Math.round(Number(account.dueDay)) : null;
+    const due = dueDay ? cardPayments({ dueDay, owed, statement: account.statement, monthlySpend, payments }, today) : null;
+    return { id: account.id, name: account.name, owed, dueDay, monthlySpend, due };
+  });
+}
+
 function cashOutlookData() {
   const settings = cashOutlookSettings();
   const today = dateKey(new Date());
@@ -3293,11 +3317,19 @@ function cashOutlookData() {
   const moneyOut = [...(state.transactions || []), ...cardPayments];
   const since = cashAddDays(today, -90);
   const paysCards = settings.everyday && moneyOut.some((row) => accountIds.includes(row.accountId) && row.date > since && Number(row.amount) > 0 && CASH_CARD_PAYMENT.test(String(row.payee || "")));
+  // Cards with a due date are paid on that date below, so their past payments are no part of an ordinary day.
+  const cards = cardDueData(today);
+  const datedIds = cards.filter((card) => card.dueDay).map((card) => card.id);
+  const allDated = datedIds.length > 0 && cards.every((card) => card.dueDay || !(card.owed > 0 || card.monthlySpend > 0));
+  const datedTransfers = new Set((state.transfers || []).filter((transfer) => datedIds.includes(transfer.toAccountId)).map((transfer) => `${transfer.date}|${Math.abs(Number(transfer.amount) || 0)}`));
+  const everydayRows = moneyOut.filter((row) => !(datedTransfers.has(`${row.date}|${Math.abs(Number(row.amount) || 0)}`) || (allDated && CASH_CARD_PAYMENT.test(String(row.payee || "")))));
   const onCard = [];
   const bills = allLines().map((line) => {
     // A bill last paid by card reaches checking as part of the card payment, so it is not counted a second time on its due date.
     const lastPaid = (state.transactions || []).filter((row) => row.lineId === line.id && Number(row.amount) > 0).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
-    if (paysCards && lastPaid && cardIds.includes(lastPaid.accountId)) { if (line.dueDay || line.recurringBill?.enabled) onCard.push(line.id); return null; }
+    // A budget line for paying cards off is the same money as the card payments below.
+    if (allDated && CASH_CARD_PAYMENT.test(String(line.name || ""))) return null;
+    if (lastPaid && (datedIds.includes(lastPaid.accountId) || (paysCards && cardIds.includes(lastPaid.accountId)))) { if (line.dueDay || line.recurringBill?.enabled) onCard.push(line.id); return null; }
     const recurring = line.recurringBill;
     if (recurring?.enabled && recurring.frequency && recurring.frequency !== "monthly") {
       return recurring.dueDate ? { id: line.id, name: line.name, amount: Number(recurring.amount) || 0, nextDue: nextRecurringBudgetDueDate(recurring, month) } : null;
@@ -3307,12 +3339,16 @@ function cashOutlookData() {
     const spent = spentByLineInMonth(state.transactions, line.id, month);
     return { id: line.id, name: line.name, amount: planned, dueDay: Number(line.dueDay), left: Math.max(0, planned - spent), paid: spent >= planned || dismissed.includes(`bill:${line.id}`) };
   }).filter(Boolean);
-  const scheduled = (state.recurringExpenses || []).filter((item) => !onCard.includes(item.lineId) && !cardIds.includes(item.accountId));
-  const everyday = settings.everyday ? cashEverydaySpending(moneyOut, accountIds, bills.map((bill) => bill.id), today, scheduled.map((item) => item.payee)) : 0;
+  const scheduled = (state.recurringExpenses || []).filter((item) => !onCard.includes(item.lineId) && !cardIds.includes(item.accountId) && !(allDated && CASH_CARD_PAYMENT.test(String(item.payee || ""))));
+  const everyday = settings.everyday ? cashEverydaySpending(everydayRows, accountIds, bills.map((bill) => bill.id), today, scheduled.map((item) => item.payee)) : 0;
   const events = cashComing({ today, accountIds, paychecks: state.paychecks || [], bills, scheduled });
+  cards.forEach((card) => (card.due?.payments || []).filter((payment) => payment.amount > 0.5).forEach((payment) => {
+    events.push({ date: payment.date <= today ? cashAddDays(today, 1) : payment.date, label: `${card.name} payment`, amount: -payment.amount, kind: "card" });
+  }));
+  events.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
   const startBalance = accounts.reduce((sum, account) => sum + currentAccountBalance(account.id), 0);
-  const cardsOwed = (state.accounts || []).filter((account) => !account.closedAt && account.type === "credit_card").reduce((sum, account) => sum + Math.max(0, currentAccountBalance(account.id)), 0);
-  return { settings, accounts, events, everyday, startBalance, cardsOwed, onCard: onCard.length, hasPay: events.some((event) => event.kind === "pay"), outlook: cashOutlook({ today, startBalance, events, everydayPerDay: everyday, floor: settings.floor }) };
+  const cardsOwed = cards.filter((card) => !card.dueDay).reduce((sum, card) => sum + card.owed, 0); // cards with no due date are not in the events
+  return { settings, accounts, events, cards, everyday, startBalance, cardsOwed, onCard: onCard.length, hasPay: events.some((event) => event.kind === "pay"), outlook: cashOutlook({ today, startBalance, events, everydayPerDay: everyday, floor: settings.floor }) };
 }
 
 function cashOutlookChartHtml(outlook, floor) {
@@ -3346,7 +3382,8 @@ function cashOutlookCardHtml() {
       : `It stays above ${money.format(settings.floor)} for the next ${CASH_OUTLOOK_DAYS} days.`}</p>
     ${hasPay ? "" : `<p class="fc-warning">No paydays found ahead, so only money going out is counted. <button type="button" class="ghost" data-goto-view="paychecks">Set your pay to repeat</button></p>`}
     ${cashOutlookChartHtml(outlook, settings.floor)}
-    ${cardsOwed > 0 ? `<p class="muted">You also owe ${money.format(cardsOwed)} on cards. Paying all of it would take the lowest point to ${money.format(outlook.lowest.balance - cardsOwed)}.</p>` : ""}
+    ${cardsOwed > 0 ? `<p class="muted">You also owe ${money.format(cardsOwed)} on cards with no due date below. Paying all of it would take the lowest point to ${money.format(outlook.lowest.balance - cardsOwed)}.</p>` : ""}
+    ${cardDueFieldsHtml(data.cards)}
     <div class="cash-events">${events.slice(0, 8).map(row).join("") || `<div class="empty-inline">No paydays or bills with a date in this time.</div>`}</div>
     ${events.length > 8 ? `<details data-keep-open class="cash-more"><summary>${events.length - 8} more</summary>${events.slice(8).map(row).join("")}</details>` : ""}
     <div class="cash-settings">
@@ -3356,6 +3393,32 @@ function cashOutlookCardHtml() {
     </div>
     <small class="muted">From your paychecks, bills with a due date, scheduled payments${settings.everyday ? " and the last 90 days of other spending from these accounts" : ""}.${onCard ? ` ${onCard} bill${onCard === 1 ? "" : "s"} you pay by card ${onCard === 1 ? "is" : "are"} counted through your card payments.` : ""} An estimate: check your bank before moving money.</small>
   </section>`;
+}
+
+// The due day and statement amount of each card, typed here where they are used.
+function cardDueFieldsHtml(cards) {
+  if (!cards.length) return "";
+  const note = (card) => {
+    if (!card.due) return "Add the due day to put the payment on its date.";
+    const when = `Due ${formatShortDate(card.due.nextDue)}`;
+    if (card.due.next > 0.5) return `${when}: ${money.format(card.due.next)}${card.due.typed === null ? " (all you owe now)" : ""}`;
+    return `${when}: nothing left to pay`;
+  };
+  return `<div class="card-due-list"><div class="net-worth-subhead">Card payment dates</div>${cards.map((card) => `<div class="card-due-row">
+    <div><strong>${escapeHtml(card.name)}</strong><small class="muted">Owes ${money.format(card.owed)} · ${note(card)}</small></div>
+    <label>Due day<input type="number" min="1" max="31" step="1" value="${card.dueDay || ""}" data-card-due-day="${escapeHtml(card.id)}" aria-label="Due day of the month for ${escapeHtml(card.name)}"></label>
+    <label>Statement amount<input type="number" min="0" step="any" value="${card.due && card.due.typed !== null ? card.due.typed : ""}" data-card-statement="${escapeHtml(card.id)}" ${card.due ? "" : "disabled"} aria-label="Statement amount for ${escapeHtml(card.name)}"></label>
+  </div>`).join("")}<small class="muted">The statement amount applies to the next due date only. Type 0 once it is paid, or leave it empty to use what you owe.</small></div>`;
+}
+
+// Home: documents that run out within 30 days (or just did).
+function homeExpiringHtml() {
+  const due = expiringDocuments(documentsData?.documents, dateKey(new Date()));
+  if (!due.length) return "";
+  return `<section class="card home-expiring"><div class="card-label">Documents</div><h3>Expiring</h3>
+    ${due.slice(0, 5).map((item) => `<div class="compact-row"><div><strong>${escapeHtml(item.name)}</strong><small>${expiryWhen(item.days)} · ${formatShortDate(item.expiryDate)}</small></div></div>`).join("")}
+    ${due.length > 5 ? `<p class="muted">and ${due.length - 5} more</p>` : ""}
+    <button type="button" class="ghost" data-goto-view="documents">Open Documents</button></section>`;
 }
 
 // Home shows one line only when the balance is heading under the household's floor within 30 days.
@@ -3392,6 +3455,20 @@ function repeatingChargesCardHtml() {
 
 function bindMoneyAheadEvents() {
   const save = (change) => { change(); autosaveState(); render(); };
+  document.querySelectorAll("[data-card-due-day]").forEach((input) => input.addEventListener("change", () => save(() => {
+    const account = state.accounts.find((item) => item.id === input.dataset.cardDueDay);
+    const day = Math.round(Number(input.value));
+    if (!account) return;
+    if (day >= 1 && day <= 31) account.dueDay = day;
+    else { delete account.dueDay; delete account.statement; }
+  })));
+  document.querySelectorAll("[data-card-statement]").forEach((input) => input.addEventListener("change", () => save(() => {
+    const account = state.accounts.find((item) => item.id === input.dataset.cardStatement);
+    const due = cardDueData().find((card) => card.id === input.dataset.cardStatement)?.due;
+    if (!account || !due) return;
+    if (input.value === "") delete account.statement;
+    else account.statement = { amount: Math.max(0, Number(input.value) || 0), dueDate: due.nextDue };
+  })));
   document.querySelector("[data-cash-floor]")?.addEventListener("change", (event) => { const floor = Math.max(0, Number(event.currentTarget.value) || 0); save(() => { state.goals.cashOutlook = { ...cashOutlookSettings(), floor }; }); });
   document.querySelectorAll("[data-cash-setting]").forEach((box) => box.addEventListener("change", () => save(() => { state.goals.cashOutlook = { ...cashOutlookSettings(), [box.dataset.cashSetting]: box.checked }; })));
   document.querySelectorAll("[data-repeat-hide]").forEach((button) => button.addEventListener("click", () => save(() => { state.goals.hiddenRepeating = [...new Set([...(state.goals.hiddenRepeating || []), button.dataset.repeatHide])]; })));
@@ -11269,6 +11346,7 @@ function renderProfile() {
       <p class="muted" id="monthlyDigestSampleNote" role="status">${escapeHtml(monthlySampleNote)}</p>
       <label class="canvas-auto"><input type="checkbox" id="overspendAlertBox" ${privateData.plans?.overspendAlert ? "checked" : ""}> <span>Alert me when a budget line reaches 80% or goes over what I planned for it this month (email, and a notification on my phone if the app is installed; checked once a day, each line told once per month).</span></label>
       <label class="canvas-auto"><input type="checkbox" id="billRemindersBox" ${privateData.plans?.billReminders ? "checked" : ""}> <span>Remind me about bills: two days before an unpaid monthly bill is due, and the day after if it is still unpaid (email and phone notification).</span></label>
+      <label class="canvas-auto"><input type="checkbox" id="expiryRemindersBox" ${privateData.plans?.expiryReminders ? "checked" : ""}> <span>Remind me about documents that are expiring: 30 days ahead, a week ahead and on the day (email and phone notification).</span></label>
       <label class="canvas-auto"><input type="checkbox" id="weeklyDigestBox" ${privateData.plans?.weeklyDigest ? "checked" : ""}> <span>Email me a short summary every Sunday morning: last week's spending, bills due this week, what is on the calendar.</span></label>
     </div>`}
     ${learnedRulesCardHtml()}
@@ -11314,6 +11392,7 @@ function renderHelp() {
         "<strong>By category</strong> on the right totals your recurring bills per budget category.",
         "To add a bill or change an amount, select <strong>Open Budget</strong>.",
         "<strong>Will your checking cover what is coming?</strong> looks 45 days ahead from your paychecks, bills and scheduled payments, and shows the lowest your balance gets. Set <strong>Warn me below</strong> to the cushion you want; Home warns you when it is within 30 days.",
+        "Under <strong>Card payment dates</strong>, give each card its due day, and type the statement amount when it arrives, so the payment comes out on the right day. Home lists a card payment due within a week.",
         "<strong>Charges that repeat</strong> lists monthly and yearly charges found in your transactions and marks price rises. Select × on one you do not need to watch."
       ],
       tips: ["Marking a bill paid here also clears it from Home's Bills &amp; Goals card - they are the same reminder."] },
@@ -11405,6 +11484,7 @@ function renderHelp() {
     { icon: "📁", title: "Documents", id: "documents",
       image: { src: "assets/mockup-documents.svg", alt: "A folder card and two file cards in a grid, with a file information panel below" },
       steps: [
+        "Set an <strong>expiration date</strong> on things like a licence or an insurance policy. Home lists what runs out within 30 days, and <strong>Profile</strong> can email you too.",
         "Select <strong>+ New folder</strong> to organize files, or drag files/whole folders straight onto the page to upload.",
         "Use the ⋮ menu on any file to open, download, rename, make a copy, view file information, move it, or delete it.",
         "Link a folder or an individual document to a Note, or to a specific asset/liability in Wealth (for example, a mortgage folder linked to your home) so the paperwork behind a number is easy to find later."
@@ -14606,6 +14686,11 @@ function bindViewEvents() {
     privateData.plans.billReminders = event.target.checked;
     autosavePlans();
     showToast(event.target.checked ? "You'll be reminded about unpaid bills." : "Bill reminders are off.", { type: "info" });
+  });
+  $("#expiryRemindersBox")?.addEventListener("change", (event) => {
+    privateData.plans.expiryReminders = event.target.checked;
+    autosavePlans();
+    showToast(event.target.checked ? "You'll be told when a document is about to expire." : "Expiry reminders are off.", { type: "info" });
   });
   $("#weeklyDigestBox")?.addEventListener("change", (event) => {
     privateData.plans.weeklyDigest = event.target.checked;
@@ -23320,15 +23405,21 @@ async function loadCalendarMembers(shouldRender = true) {
   }
 }
 
+let documentsLoading = false;
 async function loadDocumentsData(shouldRender = true) {
   if (!sessionUser) return;
+  documentsLoading = true; // only stops render() asking twice; a reload after a change always runs
+  // Home only needs re-drawing when something there is expiring.
+  const redraw = () => shouldRender && (currentView === "documents" || (currentView === "home" && expiringDocuments(documentsData?.documents, dateKey(new Date())).length));
   try {
     documentsData = await api("/api/documents");
-    if (shouldRender && currentView === "documents") render();
+    if (redraw()) render();
   } catch (error) {
     console.warn("Unable to load documents", error);
     documentsData = { folders: [], documents: [] };
-    if (shouldRender && currentView === "documents") render();
+    if (redraw()) render();
+  } finally {
+    documentsLoading = false;
   }
 }
 

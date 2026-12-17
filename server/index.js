@@ -30,6 +30,7 @@ const { plansForBrowser, plansWithStoredFeeds, registerCanvasRoutes, buildSchool
 const { buildMonthlyDigest, lastMonthKey, currentMonthKey } = require("./monthly-digest");
 const { overspendLines, newOverspend, buildOverspendEmail } = require("./overspend-alerts");
 const { billReminders, buildBillEmail, todayKeyIn } = require("./bill-reminders");
+const { expiringDocuments, expiryStage, expiryWhen } = require("../lib/expiry");
 const { holdingSymbols, applyQuotes } = require("./price-refresh");
 const { buildWeeklyDigest } = require("./weekly-digest");
 const { RECIPE_IMPORT_SYSTEM, RECIPE_VIDEO_TYPES, RECIPE_VIDEO_MAX_BYTES, buildRecipeImportParts, validateRecipeImportRequest, parseRecipeDraft, RECIPE_COMPARE_SYSTEM, validateRecipeCompareRequest, buildRecipeCompareParts, parseRecipeCompare, createImportLimiter } = require("../lib/recipe-import");
@@ -4511,6 +4512,34 @@ app.post("/api/internal/overspend-alerts", requireNotificationSecret, async (req
   }
 });
 
+// Emails people who asked (Profile) about documents that are about to run out: 30 days ahead, a week ahead and on the day, each once per date.
+async function sendExpiryReminders() {
+  let sent = 0;
+  for (const person of await peopleWithPlanFlag("expiryReminders")) {
+    try {
+      if (!person.householdId) continue;
+      const todayKey = todayKeyIn(await householdTimeZone(person.householdId));
+      const ownerId = MEMORY_DB ? memoryPrimaryOwnerId(person.householdId) : await databasePrimaryOwnerId(pool, person.householdId);
+      const already = new Set(person.plans?.expiryServer?.sent || []);
+      const keyFor = (document) => `${document.id}:${document.expiryDate}:${expiryStage(document.days)}`;
+      const due = expiringDocuments((await loadOwnerDocuments(ownerId)).map(toClientDocument), todayKey).filter((document) => !already.has(keyFor(document)));
+      if (!due.length) continue;
+      const lines = due.map((document) => `  - ${document.name}: ${expiryWhen(document.days)} (${document.expiryDate})`);
+      const text = [`${person.name ? `Hi ${String(person.name).split(" ")[0]}, these` : "These"} documents need a look:`, "", ...lines, "", "Open Documents in FamilyLoop to see them or set a new date.", "You are getting this because you turned on expiry reminders in Profile. Turn them off there any time."].join("\n");
+      const subject = due.length === 1 ? `${due[0].name} ${expiryWhen(due[0].days)}` : `${due.length} documents are expiring`;
+      const result = await sendTransactionalEmail({ to: person.email, subject, text, html: `<pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(text)}</pre>` });
+      if (result?.error) continue;
+      await pushToUser(person.userId, subject);
+      const latest = (await loadStoredPlans(person.userId)) || person.plans;
+      await saveStoredPlans(person.userId, { ...latest, expiryServer: { sent: [...already, ...due.map(keyFor)].slice(-120) } });
+      sent += 1;
+    } catch (error) {
+      console.error("Expiry reminder failed for one person:", error.message);
+    }
+  }
+  return sent;
+}
+
 // Bill reminders, for people who turned them on in Profile. Called daily by Cloud Scheduler: an email and a phone notification two days before a monthly
 // bill is due when it is unpaid, and the day after it was due when it still is. What was sent is recorded so a retry never repeats it.
 app.post("/api/internal/bill-reminders", requireNotificationSecret, async (req, res, next) => {
@@ -4541,7 +4570,9 @@ app.post("/api/internal/bill-reminders", requireNotificationSecret, async (req, 
         console.error("Bill reminder failed for one person:", error.message);
       }
     }
-    res.json({ ok: true, sent, skipped });
+    // The same daily run also tells people about documents that are expiring.
+    const expiring = await sendExpiryReminders();
+    res.json({ ok: true, sent, skipped, ...(expiring ? { expiring } : {}) });
   } catch (error) {
     next(error);
   }

@@ -1575,3 +1575,9 @@ access — safe to explore the whole app without setting anything up first.
 **Emergency fund** (Wealth) shows how many months your bank money would cover, against your recent spending, or your budget where not much spending is recorded.
 
 **Forecast** now takes savings from your paycheck (401(k) and the like) in their own box, compares two plans side by side, and shows the chance the money lasts across 500 market histories in which growth swings from year to year.
+
+## Card payment dates and expiring documents
+
+**Card payment dates** (Bills, inside the cash outlook): give each card its due day of the month. Type the statement amount when the statement arrives; it applies to the next due date only. Without it, the next payment counts everything you owe on the card. Type 0 once it is paid. Payments the app can see in your transfers or on the card statement are counted against it. Home lists a card payment due within seven days.
+
+**Expiring documents**: give a document an expiration date and Home lists it from 30 days before until 30 days after. To also get an email and phone notification 30 days ahead, a week ahead and on the day, turn on "Remind me about documents that are expiring" in Profile.

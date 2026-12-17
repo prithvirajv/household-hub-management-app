@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { forecastSanitize, runForecast, forecastChance } = require("../lib/forecast");
-const { cashAddDays, cashEverydaySpending, cashComing, cashOutlook } = require("../lib/cash-outlook");
+const { cashAddDays, cashEverydaySpending, cashComing, cashOutlook, cardPayments, cardDueDates } = require("../lib/cash-outlook");
 const { repeatingCharges } = require("../lib/recurring-charges");
 
 const start = { invested: 100000, cash: 0, property: 0, other: 0, debts: [] };
@@ -82,4 +82,16 @@ test("repeating charges: monthly and yearly ones with price rises; shops visited
   assert.deepEqual(found[1].rise, { from: 15.49, to: 17.99, since: "2026-11-03" });
   assert.equal(Math.round(found[1].perYear * 100), 21588);
   assert.equal(found[0].rise, null, "a bill that varies is not a price rise");
+});
+
+test("card payments: the statement amount goes out on the next due date, payments count against it and later dates take what is left", () => {
+  const card = { dueDay: 5, owed: 1500, statement: { amount: 1200, dueDate: "2027-01-05" }, monthlySpend: 800, payments: [] };
+  const plan = cardPayments(card, "2026-12-17");
+  assert.deepEqual([plan.nextDue, plan.next, plan.payments], ["2027-01-05", 1200, [{ date: "2027-01-05", amount: 1200 }]]);
+  assert.deepEqual(cardPayments({ ...card, dueDay: 20 }, "2026-12-17").payments, [{ date: "2026-12-20", amount: 1500 }, { date: "2027-01-20", amount: 800 }], "a statement typed for another date is not used");
+  assert.equal(cardPayments({ ...card, payments: [{ date: "2026-12-15", amount: 1000 }] }, "2026-12-17").next, 200);
+  const paid = cardPayments({ dueDay: 20, owed: 300, statement: null, monthlySpend: 800, payments: [{ date: "2026-12-10", amount: 1200 }] }, "2026-12-17");
+  assert.deepEqual(paid.payments, [{ date: "2026-12-20", amount: 0 }, { date: "2027-01-20", amount: 800 }], "already paid this time round");
+  assert.equal(cardPayments({ ...card, statement: { amount: 0, dueDate: "2027-01-05" } }, "2026-12-17").next, 0);
+  assert.deepEqual(cardDueDates(31, "2027-02-01", "2027-04-01"), ["2027-02-28", "2027-03-31"]);
 });
