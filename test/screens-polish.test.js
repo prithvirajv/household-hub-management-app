@@ -702,3 +702,7 @@ test("Wealth: on a wide screen the sync tags sit at the right end of the row, ri
 test("Wealth: an investment card's columns, value box and buttons are all top-aligned", () => {
   assert.ok(/\.stock-group-grid \{[^}]*align-items: start;/.test(css) && !/\.stock-group-grid \{[^}]*align-items: end;/.test(css), "Name, Asset class and Holdings start on the same line");
 });
+
+test("Wealth: from 1200px the account chart grows into the free space and the tag column keeps a fixed width, so no gap and the same chart width on every card", () => {
+  assert.ok(/@media \(min-width: 1200px\) \{\s*\.account-balance-row \.account-trend \{ flex: 1 1 280px; min-width: 240px; \}\s*\.account-sync-tags \{ flex: 0 0 15rem; width: 15rem; \}\s*\.account-sync-tags:not\(:has\(\.pill\)\) \{ display: flex; \}/.test(css));
+});

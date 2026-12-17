@@ -3280,6 +3280,14 @@ html[data-theme="dark"] .compact-row.overdue {
 /* On a wide screen the tags sit at the right end of the row, right-aligned with the Edit and remove buttons above them. */
 @media (min-width: 900px) { .account-sync-tags { margin-left: auto; align-items: flex-end; } }
 
+/* From 1200px up the chart grows into the free space (no gap between it and the tags) and the tag column keeps a fixed width even when a card has no tags,
+   so the chart is the same width on every card. */
+@media (min-width: 1200px) {
+  .account-balance-row .account-trend { flex: 1 1 280px; min-width: 240px; }
+  .account-sync-tags { flex: 0 0 15rem; width: 15rem; }
+  .account-sync-tags:not(:has(.pill)) { display: flex; }
+}
+
 .account-type-dot {
   width: 12px;
   height: 12px;
