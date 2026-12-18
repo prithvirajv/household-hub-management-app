@@ -10733,7 +10733,7 @@ html[data-theme="dark"] { --green-ink: #86ecc8; }
 
 /* Calendar days: the "+" is a real button (visible when the day is hovered or it has focus), because a cell that holds buttons cannot itself be one. */
 .day-cell { position: relative; }
-.day-add-button { position: absolute; top: 2px; right: 2px; width: 24px; min-width: 0; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--soft-blue); color: var(--text); font-size: 0.9rem; line-height: 1; opacity: 0; cursor: pointer; }
+.day-add-button { position: absolute; top: 2px; right: 2px; width: 28px; min-width: 0; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--soft-blue); color: var(--text); font-size: 1rem; line-height: 1; opacity: 0; cursor: pointer; }
 .day-cell:hover .day-add-button, .day-add-button:focus-visible { opacity: 1; }
 @media (hover: none) { .day-add-button { display: none; } }
 .muted-cell > b { color: var(--muted); }
