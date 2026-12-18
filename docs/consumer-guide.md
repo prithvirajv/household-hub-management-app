@@ -1600,7 +1600,13 @@ access — safe to explore the whole app without setting anything up first.
 
 **Year in review** (Reports, **Year in review**): your year in a few lines, income, spending, what you saved, how net worth moved, what grew or shrank since the year before, and where the money went. From December it shows this year; before that, the year just ended.
 
-**Not a bill** (Bills): the button on each row keeps the budget line but stops listing it as a bill. Undo brings it back.
+**Not a bill** (Bills): the button on each row keeps the budget line but stops listing it as a bill. Undo brings it back, and it is not suggested as a bill again.
+
+**Set up** (Bills): charges that repeat every month but whose budget line has no due day are listed here. **Add as a bill** gives the line a due day (the day it usually charges), so your cash outlook and Safe to spend see it coming. **Not a bill** hides the suggestion for good. Undo works on both.
+
+**Price went up** (Home, "A charge worth a look", and the unusual-charge alert if you have it on): a charge that held the same price for a while and has just gone up, for example Streamly from $9.99 to $12.99. That's fine hides it.
+
+**Tax sheet** (Reports, **Year**): tag your transactions in Activity, for example charity, medical or work, and this card adds them up by tag for the year. Download one tag or all of them as a spreadsheet to hand to your tax preparer. A transaction with two tags shows under both, so do not add the tags together.
 
 **Allowance** (Calendar): when you add or edit a chore, type an amount in "Allowance each time it is done". Each person who marks it done earns that amount, and the Allowance card adds it up. Press **Paid** when you hand it over; the count starts again from that day.
 

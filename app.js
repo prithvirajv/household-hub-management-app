@@ -3684,10 +3684,31 @@ function homeOddChargesHtml() {
   return `<section class="card home-odd-charges" id="homeOddCharges">
     <div class="card-label">Watch</div><h3>${rows.length === 1 ? "A charge worth a look" : `${rows.length} charges worth a look`}</h3>
     ${rows.map((row) => `<div class="compact-row odd-row">
-      <div><strong>${escapeHtml(row.payee)}</strong><small>${formatShortDate(row.date)} · ${row.kind === "big" ? `${exactMoney.format(row.amount)}, usually about ${exactMoney.format(row.usual)}` : `${exactMoney.format(row.amount)}, now the third month running. A new subscription?`}</small></div>
+      <div><strong>${escapeHtml(row.payee)}</strong><small>${formatShortDate(row.date)} · ${row.kind === "big" ? `${exactMoney.format(row.amount)}, usually about ${exactMoney.format(row.usual)}` : row.kind === "rise" ? `price up to ${exactMoney.format(row.amount)}, from ${exactMoney.format(row.usual)}` : `${exactMoney.format(row.amount)}, now the third month running. A new subscription?`}</small></div>
       <button type="button" class="pill-button" data-odd-ok="${escapeHtml(row.id)}">That's fine</button>
     </div>`).join("")}
   </section>`;
+}
+
+// Bills: charges that repeat every month but whose budget line has no due day, so the cash outlook cannot see them (billSuggestions in lib/recurring-charges.js).
+function billSuggestionsCardHtml() {
+  const rows = billSuggestions(state.transactions, allLines(), dateKey(new Date()), state.goals.dismissedBillSuggestions || [], state.goals.hiddenRepeating || []).slice(0, 5);
+  if (!rows.length) return "";
+  return `<section class="card bill-suggestions" id="billSuggestions">
+    <div class="card-label">Set up</div><h3>${rows.length === 1 ? "A repeating charge that is not a bill yet" : `${rows.length} repeating charges that are not bills yet`}</h3>
+    <p class="muted">These charge about once a month but their budget line has no due day, so the cash outlook and Safe to spend do not count them ahead of time.</p>
+    ${rows.map((row) => `<div class="compact-row bill-suggestion-row">
+      <div><strong>${escapeHtml(row.payee)}</strong><small>about ${exactMoney.format(row.amount)} a month · budget line ${escapeHtml(row.lineName)} · usually around the ${ordinalDay(row.dueDay)}</small></div>
+      <button type="button" class="pill-button" data-bill-suggest-add="${escapeHtml(row.key)}">Add as a bill</button>
+      <button type="button" class="ghost" data-bill-suggest-no="${escapeHtml(row.key)}">Not a bill</button>
+    </div>`).join("")}
+  </section>`;
+}
+
+function ordinalDay(day) {
+  const n = Number(day);
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th";
+  return `${n}${suffix}`;
 }
 
 // A calendar reminder set for the next charge of a repeating payee (marked with subscriptionKey so it is not added twice).
@@ -3739,6 +3760,31 @@ function bindMoneyAheadEvents() {
   })));
   document.querySelector("[data-cash-floor]")?.addEventListener("change", (event) => { const floor = Math.max(0, Number(event.currentTarget.value) || 0); save(() => { state.goals.cashOutlook = { ...cashOutlookSettings(), floor }; }); });
   document.querySelectorAll("[data-cash-setting]").forEach((box) => box.addEventListener("change", () => save(() => { state.goals.cashOutlook = { ...cashOutlookSettings(), [box.dataset.cashSetting]: box.checked }; })));
+  document.querySelectorAll("[data-bill-suggest-add]").forEach((button) => button.addEventListener("click", () => {
+    const row = billSuggestions(state.transactions, allLines(), dateKey(new Date()), state.goals.dismissedBillSuggestions || [], state.goals.hiddenRepeating || []).find((item) => item.key === button.dataset.billSuggestAdd);
+    const line = row && state.budget.categories.flatMap((category) => category.lines).find((item) => item.id === row.lineId);
+    if (!line) return;
+    const before = { dueDay: line.dueDay ?? null, planned: line.planned, notABill: line.notABill };
+    line.dueDay = row.dueDay;
+    if (!(Number(line.planned) > 0)) line.planned = Math.round(row.amount);
+    delete line.notABill;
+    autosaveState();
+    render();
+    offerUndo(`${row.lineName} is now a bill, due around the ${ordinalDay(row.dueDay)}.`, () => {
+      const target = state.budget.categories.flatMap((category) => category.lines).find((item) => item.id === row.lineId);
+      if (!target) return;
+      target.dueDay = before.dueDay;
+      target.planned = before.planned;
+      if (before.notABill) target.notABill = true;
+    }, autosaveState);
+  }));
+  document.querySelectorAll("[data-bill-suggest-no]").forEach((button) => button.addEventListener("click", () => {
+    const key = button.dataset.billSuggestNo;
+    state.goals.dismissedBillSuggestions = [...(state.goals.dismissedBillSuggestions || []), key].slice(-200);
+    autosaveState();
+    render();
+    offerUndo("Got it, it will not be suggested again.", () => { state.goals.dismissedBillSuggestions = (state.goals.dismissedBillSuggestions || []).filter((item) => item !== key); }, autosaveState);
+  }));
   document.querySelectorAll("[data-month-end-seen]").forEach((button) => button.addEventListener("click", () => {
     state.goals.monthEndSeen = [...(state.goals.monthEndSeen || []), button.dataset.monthEndSeen].slice(-24);
     autosaveState();
@@ -3816,6 +3862,7 @@ function renderBills() {
             ${filtered.length ? filtered.map(billRow).join("") : `<div class="empty-inline">No bills match this filter.</div>`}
           </div>
         </section>
+        ${billSuggestionsCardHtml()}
         ${repeatingChargesCardHtml()}
       </div>
       <div class="side-stack">
@@ -11417,6 +11464,21 @@ function yearReviewCardHtml(year) {
   </section>`;
 }
 
+// Reports > Year in review > Tax sheet (lib/tax-sheet.js): the year's tagged transactions by tag, with a CSV for each tag or for all of them.
+function taxSheetCardHtml(year) {
+  const tags = taxTagSummary(state.transactions, year);
+  if (!tags.length) return `<section class="card tax-sheet" id="taxSheet">
+    <div class="card-label">Tax time</div><h3>Tax sheet for ${year}</h3>
+    <p class="muted">Tag transactions in Activity (for example <b>charity</b>, <b>medical</b> or <b>work</b>) and they are added up here by tag, ready to download as a spreadsheet for your tax preparer.</p>
+  </section>`;
+  return `<section class="card tax-sheet" id="taxSheet">
+    <div class="card-label">Tax time</div><h3>Tax sheet for ${year}</h3>
+    <p class="muted">Your tagged transactions from ${year}, by tag. A transaction with two tags shows under both, so do not add the tags together.</p>
+    ${tags.map((entry) => `<div class="compact-row tax-row"><div><strong>${escapeHtml(entry.tag)}</strong><small>${entry.count} transaction${entry.count === 1 ? "" : "s"}</small></div><b>${exactMoney.format(entry.total)}</b><button type="button" class="ghost" data-tax-download="${escapeHtml(entry.tag)}">Download</button></div>`).join("")}
+    <div class="button-row"><button type="button" data-tax-download="*">Download all tags (CSV)</button></div>
+  </section>`;
+}
+
 function renderReports() {
   const scope = currentReportsScope();
   const monthKeys = monthKeysForScope(scope);
@@ -11525,6 +11587,7 @@ function renderReports() {
     <section class="work-grid reports-density-${reportsDensity}">
       <div class="main-stack">
         ${scope.type === "year" ? yearReviewCardHtml(scope.year) : ""}
+        ${scope.type === "year" ? taxSheetCardHtml(scope.year) : ""}
         ${showCard("networth") ? `<section class="card">
           <div class="section-head"><div><span class="card-label">Trend</span><h3>Net worth</h3></div><b class="${netWorthChange < 0 ? "danger" : ""}">${netWorthChange >= 0 ? "+" : ""}${money.format(netWorthChange)} over ${trend.length} months</b></div>
           ${reportsCompareLastYear ? yoyBadgeHtml(yoyDelta(currentNetWorth, priorNetWorth)) : ""}
@@ -16541,9 +16604,10 @@ function bindViewEvents() {
     button.addEventListener("click", () => {
       const line = state.budget.categories.flatMap((category) => category.lines).find((item) => item.id === button.dataset.billsNotABill);
       if (!line) return;
-      const before = { dueDay: line.dueDay, enabled: Boolean(line.recurringBill?.enabled) };
-      const restore = () => { line.dueDay = before.dueDay; if (line.recurringBill) line.recurringBill.enabled = before.enabled; };
+      const before = { dueDay: line.dueDay, enabled: Boolean(line.recurringBill?.enabled), notABill: line.notABill };
+      const restore = () => { line.dueDay = before.dueDay; if (line.recurringBill) line.recurringBill.enabled = before.enabled; if (before.notABill) line.notABill = true; else delete line.notABill; };
       line.dueDay = null;
+      line.notABill = true; // so "Set up" does not suggest this line as a bill again
       if (line.recurringBill) line.recurringBill.enabled = false;
       autosaveState();
       render();
@@ -16566,6 +16630,15 @@ function bindViewEvents() {
       render();
     });
   });
+  document.querySelectorAll("[data-tax-download]").forEach((button) => button.addEventListener("click", () => {
+    const scope = currentReportsScope();
+    if (scope.type !== "year") return;
+    const which = button.dataset.taxDownload;
+    const names = new Map(allLines().map((line) => [line.id, line.name]));
+    const rows = taxSheetRows(state.transactions, scope.year, { tags: which === "*" ? [] : [which], lineName: (id) => names.get(id) || "" });
+    downloadCsvFile(which === "*" ? `tax-sheet-${scope.year}` : `tax-${scope.year}-${which.replace(/[^a-z0-9]+/g, "-")}`, rows);
+    showToast("Tax sheet downloaded.", { type: "info" });
+  }));
   document.querySelector("[data-reports-year-review]")?.addEventListener("click", (event) => {
     reportsScope = { type: "year", year: event.currentTarget.dataset.reportsYearReview };
     reportsCardFilter = "all";

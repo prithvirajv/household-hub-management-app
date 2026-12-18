@@ -11475,3 +11475,10 @@ button.report-subcategory-row:last-of-type { border-bottom: none; }
 html[data-theme="dark"] .home-safe-amount { color: #5fd3a6; }
 html[data-theme="dark"] .home-safe-low .home-safe-amount { color: #f0c15a; }
 html[data-theme="dark"] .home-safe-short .home-safe-amount { color: #ff9b94; }
+
+/* Bills: repeating charges that are not bills yet */
+.bill-suggestion-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.5rem; align-items: center; }
+@media (max-width: 640px) { .bill-suggestion-row { grid-template-columns: 1fr 1fr; } .bill-suggestion-row > div { grid-column: 1 / -1; } }
+
+/* Reports: tax sheet */
+.tax-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.6rem; align-items: center; }
