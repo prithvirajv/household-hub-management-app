@@ -9,7 +9,7 @@
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
     <meta name="theme-color" content="#20c997">
-    <link rel="stylesheet" href="/styles.css?v=20261221-72">
+    <link rel="stylesheet" href="/styles.css?v=20261221-73">
     <script>
       (function () {
         var saved = localStorage.getItem("familyloop-theme");
@@ -252,6 +252,12 @@
               <option value="xlsx">Excel report (.xlsx)</option>
               <option value="ics">Calendar file (.ics)</option>
               <option value="csv">Spreadsheet (.csv)</option>
+            </select>
+          </label>
+          <label id="exportReportPackField" hidden>Format
+            <select name="reportFormat" id="exportReportFormat">
+              <option value="xlsx">Excel report (.xlsx)</option>
+              <option value="zip">Tax pack for your tax preparer (.zip)</option>
             </select>
           </label>
           <div id="exportReportScopeField">
@@ -500,8 +506,8 @@
     <script src="/lib/allowance.js?v=20261221-1"></script>
     <script src="/lib/can-we-afford.js?v=20261221-2"></script>
     <script src="/lib/month-end.js?v=20261221-1"></script>
-    <script src="/lib/tax-sheet.js?v=20261221-2"></script>
+    <script src="/lib/tax-sheet.js?v=20261221-3"></script>
     <script src="/lib/recurring-charges.js?v=20261221-5"></script>
-    <script src="/app.js?v=20261221-73"></script>
+    <script src="/app.js?v=20261221-75"></script>
   </body>
 </html>

@@ -36,14 +36,27 @@ test("Transactions has an '+ Add subcategory' button that opens the Budget page'
   assert.match(read("styles.css"), /\.transactions-grid \.ledger-card > \.ledger-subcategory-add \{/);
 });
 
-test("one Export per page: the top-bar Export carries the tax sheet, and Partners has a single Export button", () => {
-  const app = read("app.js");
-  assert.ok(!app.includes("exportMenuHtml") && !read("styles.css").includes("export-menu"), "no export menus");
-  const partners = app.slice(app.indexOf('<div class="partners-toolbar">'), app.indexOf('<div class="partners-tiles">'));
-  assert.equal((partners.match(/data-export-|Export/g) || []).length, 2, "one Export button (attribute and label)");
-  assert.ok(!app.includes("partnersExportButton"));
-  // every in-page export button is on a page where the top-bar Export is hidden, so no page shows two
+test("one Export per page: the top-bar Export is the one export, and the page's own button shows only where the top bar hides it", () => {
+  const app = read("app.js"), css = read("styles.css");
+  assert.ok(!app.includes("exportMenuHtml") && !css.includes("export-menu"), "no export menus");
   const hidden = app.match(/\$\("#downloadCsvButton"\)\.hidden = ([^;]*);/)[1];
-  for (const view of ["partners", "investments", "prices"]) assert.ok(hidden.includes(view), view);
-  assert.ok(hidden.includes("isIousView") && hidden.includes("isJournalView") && hidden.includes("isProfileView"));
+  for (const view of ["partners", "investments", "prices", "isIousView", "isJournalView"]) assert.ok(!hidden.includes(view), `${view} shows the top-bar Export`);
+  const map = app.match(/const PAGE_EXPORTS = \{([\s\S]*?)\n\};/)[1];
+  for (const key of ["investments", "prices", "ious", "partners", "journal"]) assert.ok(map.includes(`${key}: {`), key);
+  for (const attr of ["data-export-investments", "data-export-prices", "data-export-ious", "data-export-partners-statement", "data-journal-export"]) {
+    assert.match(app, new RegExp(`class="[^"]*page-export-narrow[^"]*" ${attr}`), `${attr} is narrow-only`);
+  }
+  assert.match(css, /@media \(min-width: 761px\) \{ \.page-export-narrow \{ display: none !important; \} \}/);
+  const partners = app.slice(app.indexOf('<div class="partners-toolbar">'), app.indexOf('<div class="partners-tiles">'));
+  assert.equal((partners.match(/data-export-/g) || []).length, 1, "one Export button on Partners");
+  assert.match(app, /partners-setup\.json/, "the setup file travels in the Partners zip");
+  assert.ok(!app.includes("partnersExportButton"));
+});
+
+test("long pages: secondary cards on Budget, Calendar and Bills fold, and a page with two or more has Collapse all / Expand all", () => {
+  const app = read("app.js");
+  for (const key of ["budget.duesoon", "calendar.upcoming", "bills.cover", "bills.afford", "bills.monthly"]) assert.ok(app.includes(`key: "${key}"`), key);
+  assert.match(app, /if \(controls\.length >= 2 && !singleReport\)/);
+  assert.match(app, /\["Collapse all", true\], \["Expand all", false\]/);
+  assert.match(read("styles.css"), /\.collapse-all-row \{ grid-column: 1 \/ -1;/);
 });

@@ -655,6 +655,15 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("pagehide", flushPendingAutosave);
 
+// Saves everything before the household changes under us (switch, add, refresh). An edit made while the first save is in flight
+// schedules another autosave, so keep flushing until nothing is pending: it would otherwise be dropped when the state is replaced.
+async function flushBeforeHouseholdChange() {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await saveStateNow();
+    if (!autosavePending) return;
+  }
+}
+
 async function saveStateNow({ allowShrink = false } = {}) {
   if (!state) return;
   if (!looksLikeCompleteState(state)) {
@@ -2301,7 +2310,10 @@ function renderShell() {
   $("#defaultHouseholdButton").textContent = selectedHousehold?.isDefault ? "Default household" : "Set as default";
   $(".month-control").hidden = isAdminView || isNotesView || isHelpView || isRecipesView || isGoalsView || isWealthView || isJournalView || isPlanView || isDocumentsView || isDecisionsView || isIousView || currentView === "forecast" || currentView === "partners" || currentView === "investments" || currentView === "prices" || isProfileView || isHomeView || currentView === "calculators";
   $("#syncButton").hidden = isAdminView || isHelpView;
-  $("#downloadCsvButton").hidden = isAdminView || isNotesView || isHelpView || isJournalView || isPlanView || isDocumentsView || isDecisionsView || isIousView || currentView === "forecast" || currentView === "partners" || currentView === "investments" || currentView === "prices" || isProfileView || isHomeView || currentView === "calculators";
+  // The top-bar Export is the one export on every page that has something to export. Most open the report dialog; PAGE_EXPORTS pages run their own export.
+  $("#downloadCsvButton").hidden = isAdminView || isNotesView || isHelpView || isPlanView || isDocumentsView || isDecisionsView || currentView === "forecast" || isProfileView || isHomeView || currentView === "calculators";
+  $("#downloadCsvButton").setAttribute("aria-label", PAGE_EXPORTS[currentView]?.label || "Export report");
+  $("#downloadCsvButton").title = PAGE_EXPORTS[currentView]?.label || "Export report";
   $("#printPageButton").hidden = !(currentView === "budget" || currentView === "reports"); // the pages that have something laid out for paper
   renderNav();
   renderMobileTabBar();
@@ -2440,6 +2452,11 @@ const COLLAPSIBLE_CARDS = [
   { view: "sharing", title: /^included areas/i, key: "sharing.areas", collapsed: true },
   { view: "budget", title: /^margin moves/i, key: "budget.margin", collapsed: true },
   { view: "budget", title: /paid but planned at \$0/i, key: "budget.historyfix", collapsed: true },
+  { view: "budget", title: /^due soon/i, key: "budget.duesoon", collapsed: false },
+  { view: "calendar", title: /^upcoming schedule/i, key: "calendar.upcoming", collapsed: false },
+  { view: "bills", title: /^will your checking cover/i, key: "bills.cover", collapsed: false },
+  { view: "bills", title: /^can we afford this/i, key: "bills.afford", collapsed: true },
+  { view: "bills", title: /^monthly recurring/i, key: "bills.monthly", collapsed: false },
   { view: "calendar", title: /^chore rotation/i, key: "calendar.rotation", collapsed: true },
   { view: "calendar", title: /^birthdays/i, key: "calendar.birthdays", collapsed: false },
   { view: "wealth", title: /^debt payoff tracker/i, key: "wealth.debts", collapsed: false },
@@ -2454,6 +2471,7 @@ function enhanceCollapsibleCards(view) {
   // A report filtered down to one card shows that card open: it is the one asked for.
   const singleReport = currentView === "reports" && reportsCardFilter !== "all";
   const stored = readCardCollapse();
+  const controls = []; // { key, apply } for every card on this page, so "Collapse all" / "Expand all" can drive them
   COLLAPSIBLE_CARDS.filter((entry) => entry.view === currentView).forEach((entry) => {
     const card = [...view.querySelectorAll("section.card, details.card, article.card")].find((item) => {
       const heading = item.querySelector("h2, h3");
@@ -2483,6 +2501,7 @@ function enhanceCollapsibleCards(view) {
       button.setAttribute("aria-label", `${collapsed ? "Show" : "Hide"} ${label}`);
     };
     apply(collapsedNow);
+    controls.push({ key: entry.key, apply });
     button.addEventListener("click", () => {
       const next = !card.classList.contains("is-collapsed");
       apply(next);
@@ -2492,6 +2511,25 @@ function enhanceCollapsibleCards(view) {
     });
     card.appendChild(button);
   });
+  // Two or more foldable cards on a page: one row to fold or open them all (the choice is remembered like each card's own).
+  if (controls.length >= 2 && !singleReport) {
+    const row = document.createElement("div");
+    row.className = "collapse-all-row";
+    [["Collapse all", true], ["Expand all", false]].forEach(([text, collapsed]) => {
+      const bulk = document.createElement("button");
+      bulk.type = "button";
+      bulk.className = "ghost collapse-all-button";
+      bulk.textContent = text;
+      bulk.addEventListener("click", () => {
+        const saved = readCardCollapse();
+        controls.forEach((control) => { control.apply(collapsed); saved[control.key] = collapsed; });
+        try { localStorage.setItem(CARD_COLLAPSE_STORAGE_KEY, JSON.stringify(saved)); } catch (_error) { /* storage blocked */ }
+      });
+      row.appendChild(bulk);
+    });
+    const tabs = view.querySelector(":scope > .view-tabs");
+    if (tabs) tabs.after(row); else view.prepend(row);
+  }
 }
 
 function render() {
@@ -4464,9 +4502,36 @@ function receiptsAutoLink() {
 
 // Links the waiting receipts whose transaction is certain, saves, tells the person, and follows a receipt that was open on its own. It does not
 // redraw (it runs both before the Transactions page is drawn and after the list of receipts is reloaded), so it is safe to call from render().
+// A receipt that was just linked to its bank charge from a pharmacy, clinic or charity is tagged medical / charity on that charge, so it lands in the Tax sheet
+// without a tap; Undo takes it back. A payee the person already said "No" to for that tag (Tax sheet suggestions) is left alone. Returns what it tagged.
+function receiptsAutoTax(linked) {
+  const dismissed = new Set(state.goals?.dismissedTaxTags || []);
+  const tagged = [];
+  linked.forEach(({ receiptId, index }) => {
+    const transaction = state.transactions[index];
+    const receipt = (receiptInbox || []).find((item) => item.id === receiptId);
+    const name = receipt?.merchant || transaction?.payee || "";
+    if (!transaction || !(Number(transaction.amount) > 0) || transaction.notSpending) return;
+    const key = payeeLearnKey(transaction.payee || name) || String(transaction.payee || name).trim().toLowerCase();
+    taxKeywordTags(name).concat(taxKeywordTags(transaction.payee)).filter((tag, at, all) => all.indexOf(tag) === at).forEach((tag) => {
+      if (dismissed.has(`${key}|${tag}`) || (transaction.tags || []).map(taxTagOf).includes(tag)) return;
+      transaction.tags = [...(transaction.tags || []), tag];
+      tagged.push({ index, tag });
+    });
+  });
+  return tagged;
+}
+
 function receiptsLinkWaiting() {
   const linked = receiptsAutoLink();
   if (!linked.length) return linked;
+  const taxTagged = receiptsAutoTax(linked);
+  if (taxTagged.length) {
+    const label = [...new Set(taxTagged.map((entry) => entry.tag))].join(" and ");
+    offerUndo(`${taxTagged.length === 1 ? "A receipt was" : `${taxTagged.length} receipts were`} tagged ${label} for your Tax sheet.`, () => {
+      taxTagged.forEach(({ index, tag }) => { const row = state.transactions[index]; if (row) row.tags = (row.tags || []).filter((item) => taxTagOf(item) !== tag); });
+    }, autosaveState);
+  }
   autosaveState();
   if (receiptDialogOpen && receiptData && !receiptTransaction()) {
     const mine = linked.find((entry) => entry.receiptId === receiptData.id);
@@ -6663,7 +6728,7 @@ function renderJournalFilters(entries) {
     <div class="journal-filter-top">
       <input type="search" id="journalSearchInput" placeholder="Search title, body, tags…" value="${escapeHtml(journalSearchQuery)}" aria-label="Search journal entries">
       <button type="button" class="journal-tag-chip ${journalStarredOnly ? "active" : ""}" data-journal-starred-filter aria-pressed="${journalStarredOnly ? "true" : "false"}" title="Only entries you starred">★ Starred</button>
-      <button type="button" class="ghost" data-journal-export title="Download ${journalFiltersActive() ? "the entries shown" : "every entry"} as a text file, or as a zip with the photos when entries have photos">⬇ Export</button>
+      <button type="button" class="ghost page-export-narrow" data-journal-export title="Download ${journalFiltersActive() ? "the entries shown" : "every entry"} as a text file, or as a zip with the photos when entries have photos">⬇ Export</button>
     </div>
     ${tags.length ? `<div class="journal-tag-filter-chips">
       <button type="button" class="journal-tag-chip ${journalActiveTagFilter === "" ? "active" : ""}" data-journal-tag-filter="">All</button>
@@ -9204,7 +9269,7 @@ function renderPartnersGroupPage() {
     <div class="partners-statement-wrap" ${hasRows ? "" : "hidden"}>    <div class="card">
       <div class="card-label">Partners</div><h3>Statement</h3>
       <div class="partners-toolbar">${rangeSelect}
-        <button type="button" class="ghost" data-export-partners-statement title="Download the statement (properties, partners, months) as a spreadsheet file">⬇ Export</button>
+        <button type="button" class="ghost page-export-narrow" data-export-partners-statement title="Download the statement (properties, partners, months) and the setup file as a zip">⬇ Export</button>
         ${canEdit ? `<label class="partners-file ghost-button">Import setup<input type="file" accept="application/json,.json" id="partnersImportFile" hidden></label>` : ""}</div>
       <div class="partners-tiles">
         ${tile("Rent and income in", exactMoney.format(pool.income))}
@@ -9723,7 +9788,7 @@ function renderIOUs() {
         </form>
       </details>
       </div>
-      ${balances.length ? `<div class="ious-toolbar"><button type="button" class="ghost" data-export-ious title="Download every record (open and settled) as a spreadsheet file">⬇ Export all records</button></div><div class="ious-people">${[...balances].sort((a, b) => Number(a.direction === "settled") - Number(b.direction === "settled")).map(personBalanceCard).join("")}</div>` : `<div class="card"><div class="empty-inline">No shared expenses yet</div></div>`}
+      ${balances.length ? `<div class="ious-toolbar"><button type="button" class="ghost page-export-narrow" data-export-ious title="Download every record (open and settled) as a spreadsheet file">⬇ Export all records</button></div><div class="ious-people">${[...balances].sort((a, b) => Number(a.direction === "settled") - Number(b.direction === "settled")).map(personBalanceCard).join("")}</div>` : `<div class="card"><div class="empty-inline">No shared expenses yet</div></div>`}
       ${settled.length ? `<details class="card ious-settled-details">
         <summary>Settled (${settled.length})</summary>
         ${settled.map((iou) => iouRow(iou)).join("")}
@@ -10399,7 +10464,7 @@ function renderInvestments() {
       <span class="inv-eyebrow">Household portfolio</span>
       <div class="inv-total">${money.format(snap.total)}</div>
       <p class="inv-sub">${snap.groups.length} account${snap.groups.length === 1 ? "" : "s"} · ${positionCount} position${positionCount === 1 ? "" : "s"} · ${escapeHtml(investmentsPricedAtText())}
-        <button type="button" class="ghost inv-refresh" data-export-investments title="Download every holding (shares, price, value, cost, gain or loss) as a spreadsheet file">⬇ Export holdings</button>
+        <button type="button" class="ghost inv-refresh page-export-narrow" data-export-investments title="Download every holding (shares, price, value, cost, gain or loss) as a spreadsheet file">⬇ Export holdings</button>
         <button type="button" class="ghost inv-refresh" id="investmentsRefreshPrices" ${investmentsPriceBusy ? "disabled" : ""}>${investmentsPriceBusy ? "Updating…" : "Refresh prices"}</button>
         <span id="investmentsPriceStatus" class="muted" role="status">${escapeHtml(investmentsPriceStatus)}</span></p>
       <div class="inv-strip" role="img" aria-label="Accounts by size, coloured by owner">${snap.groups.map((group) => `<span style="flex:${Math.max(group.value, 1)};background:${colorOf(group.owner)}" title="${escapeHtml(group.owner)} · ${escapeHtml(group.name)}: ${money.format(group.value)}"></span>`).join("")}</div>
@@ -10572,7 +10637,7 @@ function renderPrices() {
       <span class="inv-eyebrow">Item prices</span>
       <div class="prices-headline">${groups.length} product${groups.length === 1 ? "" : "s"} from ${priceReceipts.length} receipt${priceReceipts.length === 1 ? "" : "s"}</div>
       <p class="muted">${itemCount} item${itemCount === 1 ? "" : "s"}${dates.length ? `, ${escapeHtml(formatShortDate(dates[0]))} to ${escapeHtml(formatShortDate(dates[dates.length - 1]))}` : ""}. Prices are what you paid per unit after discounts; a product is compared only with the same product in the same unit (per lb, each, per dozen…).</p>
-    <p><button type="button" class="ghost" data-export-prices title="Download every purchase (date, shop, item, quantity, unit price) as a spreadsheet file">⬇ Export price history</button></p>
+    <p><button type="button" class="ghost page-export-narrow" data-export-prices title="Download every purchase (date, shop, item, quantity, unit price) as a spreadsheet file">⬇ Export price history</button></p>
     </section>
     ${dearer.length || gaps.length ? `<section class="price-lookup">
       ${dearer.length ? `<div class="price-look"><h3>Dearer than usual lately</h3>${dearer.map((group) => `<div class="price-look-row"><b>${escapeHtml(group.label)}</b> ${money(group.last.price)} ${group.unitLabel} at ${escapeHtml(group.last.shopName)}, ${priceSigned(group.verdict.percent)} against your usual ${money(group.verdict.average)}</div>`).join("")}</div>` : ""}
@@ -11599,7 +11664,7 @@ function taxSheetCardHtml(year) {
   </section>`;
   return `<section class="card tax-sheet" id="taxSheet">
     <div class="card-label">Tax time</div><h3>Tax sheet for ${year}</h3>
-    <p class="muted">Your tagged transactions from ${year}, by tag. A transaction with two tags shows under both, so do not add the tags together. It is included in the top-bar <b>Export</b> (a "Tax sheet" tab) and in <b>Print</b>.</p>
+    <p class="muted">Your tagged transactions from ${year}, by tag. A transaction with two tags shows under both, so do not add the tags together. It is included in the top-bar <b>Export</b> (a "Tax sheet" tab; pick <b>Tax pack</b> there for one zip to hand over) and in <b>Print</b>.</p>
     ${tags.map((entry) => `<div class="compact-row tax-row"><div><strong>${escapeHtml(entry.tag)}</strong><small>${entry.count} transaction${entry.count === 1 ? "" : "s"}</small></div><b>${exactMoney.format(entry.total)}</b></div>`).join("")}
     ${taxSuggestionsHtml(year)}
   </section>`;
@@ -22461,7 +22526,7 @@ $("#syncButton").addEventListener("click", async (event) => {
   button.disabled = true;
   button.classList.add("is-loading");
   try {
-    await saveStateNow();
+    await flushBeforeHouseholdChange();
     await reloadSelectedHousehold();
   } catch (error) {
     console.warn("Refresh failed", error);
@@ -22617,9 +22682,9 @@ $("#householdPicker").addEventListener("change", async (event) => {
   const previousValue = households.find((household) => household.selected)?.id || "";
   if (message) message.textContent = "";
   picker.disabled = true;
-  householdSwitchInProgress = true;
   try {
-    await saveStateNow();
+    await flushBeforeHouseholdChange();
+    householdSwitchInProgress = true; // from here a stray edit on the old screen must not schedule a save into the new household
     await api("/api/households/select", {
       method: "POST",
       body: JSON.stringify({ householdId: picker.value })
@@ -22795,7 +22860,45 @@ function updateExportReportScopeFields() {
   form.querySelectorAll("[data-export-scope]").forEach((field) => {
     field.hidden = field.dataset.exportScope !== scopeType;
   });
-  $("#submitExportReportButton").textContent = isCalendar ? `Export .${calendarFormat}` : "Export .xlsx";
+  // A whole-year Reports export can also be the tax pack (one zip for the tax preparer).
+  const packAvailable = section === "reports" && scopeType === "year";
+  $("#exportReportPackField").hidden = !packAvailable;
+  $("#submitExportReportButton").textContent = isCalendar ? `Export .${calendarFormat}` : packAvailable && form.reportFormat.value === "zip" ? "Export tax pack (.zip)" : "Export .xlsx";
+}
+
+// The tax pack: the year's tax sheet (CSV), the same sheet as a printable summary (HTML, opens in any browser and prints or saves as PDF), a list of the
+// receipts attached to tagged charges, and a note. Made on this device from the tags already on transactions. Receipt photos are not bundled.
+async function taxPackFiles(year) {
+  const names = new Map(allLines().map((line) => [line.id, line.name]));
+  const lineName = (id) => names.get(id) || "";
+  const text = (name, value) => ({ name, bytes: new TextEncoder().encode(value) });
+  const taxRows = taxSheetRows(state.transactions, year, { lineName });
+  const summaryBody = taxSummaryHtml(state.transactions, year, { lineName, currency: state.household.currency || "USD", householdName: state.household?.name || "" });
+  const style = "body{font:14px/1.5 -apple-system,Segoe UI,sans-serif;color:#111;margin:24px;max-width:900px} h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:18px 0 6px} .meta{color:#555;margin:0 0 14px} table{border-collapse:collapse;width:100%;margin:6px 0 12px} th,td{border-bottom:1px solid #ddd;padding:4px 8px;text-align:right} th:first-child,td:first-child,th:nth-child(2),td:nth-child(2),th:nth-child(3),td:nth-child(3){text-align:left}";
+  if (!receiptInbox) { try { receiptInbox = (await api("/api/receipts")).receipts; } catch (_error) { receiptInbox = []; } }
+  const receiptById = new Map((receiptInbox || []).map((receipt) => [receipt.id, receipt]));
+  const receiptRows = [["Date", "Payee", "Charge", "Tags", "Receipt shop", "Receipt date", "Receipt total", "Receipt items"]];
+  state.transactions.filter((row) => String(row.date || "").startsWith(`${year}-`) && (row.receiptIds || []).length && (row.tags || []).map(taxTagOf).some((tag) => tag))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+    .forEach((row) => (row.receiptIds || []).forEach((id) => {
+      const receipt = receiptById.get(id) || {};
+      receiptRows.push([row.date, row.payee || "", Number(row.amount || 0).toFixed(2), (row.tags || []).join(" "), receipt.merchant || "", receipt.date || "", receipt.total == null ? "" : Number(receipt.total).toFixed(2), Array.isArray(receipt.items) ? receipt.items.length : (receipt.itemCount ?? "")]);
+    }));
+  const readme = `Tax pack ${year}${state.household?.name ? ` - ${state.household.name}` : ""}
+Made ${dateKey(new Date())} by FamilyLoop.
+
+tax-sheet-${year}.csv  Every tagged transaction by tag, with a subtotal per tag (opens in Excel or Numbers).
+tax-summary-${year}.html  The same, laid out to print or save as a PDF.
+receipts-${year}.csv  The receipts attached to tagged charges (shop, date, total). The photos are in FamilyLoop under Activity.
+
+A transaction with two tags is listed under both, so the tag totals should not be added together.
+`;
+  return [
+    text("README.txt", readme),
+    text(`tax-sheet-${year}.csv`, csvFromRows(taxRows)),
+    text(`tax-summary-${year}.html`, `<!doctype html><html><head><meta charset="utf-8"><title>Tax summary ${escapeHtml(year)}</title><style>${style}</style></head><body>${summaryBody}</body></html>`),
+    text(`receipts-${year}.csv`, csvFromRows(receiptRows))
+  ];
 }
 
 function openExportReportDialog(defaultSection) {
@@ -22804,6 +22907,7 @@ function openExportReportDialog(defaultSection) {
   sectionSelect.innerHTML = Object.entries(REPORT_SECTIONS).map(([key, meta]) => `<option value="${key}">${escapeHtml(meta.label)}</option>`).join("");
   sectionSelect.value = REPORT_SECTIONS[defaultSection] ? defaultSection : "budget";
   form.calendarFormat.value = "xlsx";
+  form.reportFormat.value = "xlsx";
   // Opening the dialog from Reports itself defaults to whatever scope the
   // page is already showing, so the export and the on-screen view never
   // drift apart - every other page just defaults to the current month.
@@ -22818,8 +22922,22 @@ function openExportReportDialog(defaultSection) {
   $("#exportReportDialog").showModal();
 }
 
+// Pages whose export is not a report workbook. The page keeps its own export button (shown only on a narrow screen, where the top bar's Export is
+// hidden: .page-export-narrow) and the top-bar Export presses it, so there is one export code path and one visible Export button at any width.
+const PAGE_EXPORTS = {
+  investments: { label: "Export holdings", selector: "[data-export-investments]" },
+  prices: { label: "Export price history", selector: "[data-export-prices]" },
+  ious: { label: "Export all records", selector: "[data-export-ious]" },
+  partners: { label: "Export statement and setup", selector: "[data-export-partners-statement]" },
+  journal: { label: "Export journal", selector: "[data-journal-export]" }
+};
+
 $("#downloadCsvButton").addEventListener("click", () => {
-  openExportReportDialog(currentView);
+  const pageExport = PAGE_EXPORTS[currentView];
+  if (!pageExport) { openExportReportDialog(currentView); return; }
+  const button = document.querySelector(pageExport.selector);
+  if (button) button.click();
+  else showToast("There is nothing to export yet.", { type: "info" });
 });
 
 // Print lives next to Export in the header (not inside each page): Budget prints the month, Reports prints the range on screen.
@@ -22833,6 +22951,7 @@ $("#cancelExportReportButton").addEventListener("click", () => $("#exportReportD
 $("#exportReportSection").addEventListener("change", updateExportReportScopeFields);
 $("#exportReportScopeType").addEventListener("change", updateExportReportScopeFields);
 $("#exportReportCalendarFormat").addEventListener("change", updateExportReportScopeFields);
+$("#exportReportFormat").addEventListener("change", updateExportReportScopeFields);
 
 $("#exportReportImportButton").addEventListener("click", () => {
   $("#exportReportDialog").close();
@@ -22895,6 +23014,16 @@ $("#exportReportForm").addEventListener("submit", async (event) => {
       downloadTextFile("familyloop-calendar.csv", "text/csv", buildCalendarCsv(state.calendar.events, state.calendar.chores));
     }
     $("#exportReportDialog").close();
+    return;
+  }
+  if (section === "reports" && data.scopeType === "year" && data.reportFormat === "zip") {
+    const year = data.year || state.budget.month.slice(0, 4);
+    $("#exportReportMessage").textContent = "";
+    try {
+      downloadZipFile(`tax-pack-${year}.zip`, await taxPackFiles(year));
+      $("#exportReportDialog").close();
+      showToast("Your tax pack is downloading.", { type: "info", duration: 3000 });
+    } catch (error) { $("#exportReportMessage").textContent = error.message || "Could not build the tax pack"; }
     return;
   }
   let scope;
@@ -23950,7 +24079,7 @@ $("#householdForm").addEventListener("submit", async (event) => {
     if (duplicateCurrency) {
       throw new Error(`You already belong to a household using ${selectedCountry.currency}`);
     }
-    await saveStateNow();
+    await flushBeforeHouseholdChange();
     await api("/api/households", {
       method: "POST",
       body: JSON.stringify({ name: data.name.trim(), country: data.country })
@@ -25071,14 +25200,18 @@ document.addEventListener("click", (event) => {
     downloadCsvFile("price-history", [["Date", "Shop", "Item", "Product", "Quantity", "Unit", "Amount paid", "Discount", "Price per unit", "Per"], ...body]);
   } else if ("exportPartnersStatement" in data) {
     const statement = lastPartnersStatement;
-    if (!statement) return;
+    if (!statement) { showToast("There is nothing to export yet.", { type: "info" }); return; }
     const rows = [["PROPERTIES"], ["Property", "Income", "Loan", "HOA", "Repairs and expenses", "Net"]];
     statement.properties.forEach((row) => rows.push([row.name, row.income, row.loan, row.hoa, row.repair + row.expense, row.net]));
     rows.push([], ["PARTNERS"], ["Partner", "Share %", "Contributed", "Withdrawn", "Share of net", "Balance", "To square up (+ send, - receive)"]);
     statement.partners.forEach((row) => rows.push([row.name, row.effectivePct.toFixed(0), row.contributed, row.withdrawn, row.share, row.balance, row.toSquare]));
     rows.push([], ["MONTHS"], ["Month", "Income", "Expenses", "Net", "Contributions", "Withdrawals"]);
     statement.months.forEach((row) => rows.push([row.month, row.income, row.expenses, row.net, row.contributions, row.withdrawals]));
-    downloadCsvFile("partners-statement", rows);
+    const setup = JSON.stringify(partnersSanitizeConfig(ensurePartnersData()), null, 2);
+    downloadZipFile(`partners-${dateKey(new Date())}.zip`, [
+      { name: "partners-statement.csv", bytes: new TextEncoder().encode(csvFromRows(rows)) },
+      { name: "partners-setup.json", bytes: new TextEncoder().encode(setup) } // the file "Import setup" reads
+    ]);
   } else if ("exportIous" in data) {
     const rows = [["Date", "Person", "Direction", "Amount", "Reason", "Settled"]];
     [...state.ious].sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach((iou) => rows.push([iou.date, iou.person, iou.direction === "owed_to_me" ? "They owe me" : "I owe them", iou.amount, iou.reason || "", iou.settled ? "yes" : "no"]));

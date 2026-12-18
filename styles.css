@@ -11500,3 +11500,10 @@ html[data-theme="dark"] .home-safe-short .home-safe-amount { color: #ff9b94; }
 /* Ledger toolbar: + Add subcategory sits with the other small actions */
 .ledger-subcategory-add { display: flex; align-items: center; }
 .transactions-grid .ledger-card > .ledger-subcategory-add { flex: 0 0 auto; order: 4; }
+
+/* The page's own Export button only shows where the top bar's Export is hidden (narrow screens) */
+@media (min-width: 761px) { .page-export-narrow { display: none !important; } }
+
+/* "Collapse all" / "Expand all" above a page with two or more foldable cards */
+.collapse-all-row { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 0.4rem; margin: 0 0 0.1rem; }
+.collapse-all-button { min-height: 32px; padding: 0 0.7rem; font-size: 0.8rem; font-weight: 700; }

@@ -733,3 +733,10 @@ test("Reports: rows in a list can be ticked and moved together, a subcategory in
   assert.ok(css.includes(".reports-bulk-move[hidden] { display: none; }"), "the move bar stays hidden until a row is ticked");
   assert.ok(app.includes("row.payee, row.note, row.memo, ledgerSearchLabels(row),") && app.includes("return line ? `${line.category} ${line.name}`"));
 });
+
+test("a household switch, Sync and Add household flush every pending save first", () => {
+  assert.match(app, /async function flushBeforeHouseholdChange\(\) \{\n  for \(let attempt = 0; attempt < 4; attempt \+= 1\) \{\n    await saveStateNow\(\);\n    if \(!autosavePending\) return;/);
+  assert.equal((app.match(/await flushBeforeHouseholdChange\(\);/g) || []).length, 3, "picker, Sync and Add household");
+  const picker = app.slice(app.indexOf('$("#householdPicker").addEventListener("change"'));
+  assert.ok(picker.indexOf("flushBeforeHouseholdChange()") < picker.indexOf("householdSwitchInProgress = true"), "the flush happens before the switch flag blocks autosaves");
+});

@@ -49,3 +49,32 @@ test("pages wire the tax sheet into Reports for a year", () => {
   assert.match(app, /taxSheetRows\(state\.transactions, scope\.year/);
   assert.match(read("index.html"), /lib\/tax-sheet\.js/);
 });
+
+test("taxKeywordTags names the tags a shop very likely carries", () => {
+  const { taxKeywordTags } = require("../lib/tax-sheet");
+  assert.deepEqual(taxKeywordTags("Walgreens Pharmacy #123"), ["medical"]);
+  assert.deepEqual(taxKeywordTags("Red Cross donation"), ["charity"]);
+  assert.deepEqual(taxKeywordTags("Whole Foods"), []);
+  assert.deepEqual(taxKeywordTags(""), []);
+  assert.deepEqual(taxKeywordTags(null), []);
+});
+
+test("a receipt that is linked to its charge tags a pharmacy or charity for the Tax sheet, with Undo, and respects a No", () => {
+  const app = read("app.js");
+  const body = app.slice(app.indexOf("function receiptsAutoTax(linked)"), app.indexOf("// Reloads the list of receipts, then links the certain ones."));
+  assert.match(body, /taxKeywordTags\(name\)\.concat\(taxKeywordTags\(transaction\.payee\)\)/);
+  assert.match(body, /dismissed\.has\(`\$\{key\}\|\$\{tag\}`\)/);
+  assert.match(body, /const taxTagged = receiptsAutoTax\(linked\);/);
+  assert.match(body, /offerUndo\(/);
+  assert.match(body, /filter\(\(item\) => taxTagOf\(item\) !== tag\)/);
+});
+
+test("the whole-year Reports export can be a tax pack zip, inside the one top-bar Export dialog", () => {
+  const app = read("app.js"), html = read("index.html");
+  assert.match(html, /id="exportReportPackField" hidden/);
+  assert.match(html, /<option value="zip">Tax pack for your tax preparer \(\.zip\)<\/option>/);
+  assert.match(app, /const packAvailable = section === "reports" && scopeType === "year";/);
+  assert.match(app, /async function taxPackFiles\(year\)/);
+  for (const name of ["README.txt", "tax-sheet-${year}.csv", "tax-summary-${year}.html", "receipts-${year}.csv"]) assert.ok(app.includes(name), name);
+  assert.match(app, /downloadZipFile\(`tax-pack-\$\{year\}\.zip`, await taxPackFiles\(year\)\)/);
+});
