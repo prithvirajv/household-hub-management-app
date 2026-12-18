@@ -2425,6 +2425,73 @@ let pendingNoteFocus = null;
 const noteAddAsSub = new Set();
 let investmentsLastAutoRefresh = 0;
 
+// Long pages: some cards get a Hide/Show button next to their title (the choice is remembered on this device). A card is matched by its heading text on a
+// page; "collapsed" is how it starts before the person chooses. Done after the page is drawn, so the cards' own markup and handlers are untouched.
+const COLLAPSIBLE_CARDS = [
+  { view: "reports", title: /^tax sheet/i, key: "reports.tax", collapsed: true, summary: () => { const tags = taxTagSummary(state.transactions, currentReportsScope().year); return tags.length ? `${tags.length} tag${tags.length === 1 ? "" : "s"}, ${exactMoney.format(tags.reduce((sum, tag) => sum + tag.total, 0))}` : "nothing tagged yet"; } },
+  { view: "reports", title: /^budget vs expense/i, key: "reports.budgetvsactual", collapsed: true },
+  { view: "reports", title: /^cash flow breakdown/i, key: "reports.cashflowbreakdown", collapsed: true },
+  { view: "reports", title: /^transactions/i, key: "reports.transactions", collapsed: true },
+  { view: "reports", title: /^category report/i, key: "reports.category", collapsed: false },
+  { view: "bills", title: /^upcoming/i, key: "bills.upcoming", collapsed: false },
+  { view: "bills", title: /^charges that repeat/i, key: "bills.repeating", collapsed: false },
+  { view: "paychecks", title: /^due-date flow/i, key: "paychecks.flow", collapsed: true },
+  { view: "sharing", title: /^included areas/i, key: "sharing.areas", collapsed: true },
+  { view: "budget", title: /^margin moves/i, key: "budget.margin", collapsed: true },
+  { view: "calendar", title: /^chore rotation/i, key: "calendar.rotation", collapsed: true },
+  { view: "calendar", title: /^birthdays/i, key: "calendar.birthdays", collapsed: false },
+  { view: "wealth", title: /^debt payoff tracker/i, key: "wealth.debts", collapsed: false },
+  { view: "home", title: /^new in familyloop/i, key: "home.whatsnew", collapsed: false },
+  { view: "home", title: /^recent activity/i, key: "home.recent", collapsed: true }
+];
+const CARD_COLLAPSE_STORAGE_KEY = "familyloop.cardCollapse";
+function readCardCollapse() {
+  try { return JSON.parse(localStorage.getItem(CARD_COLLAPSE_STORAGE_KEY) || "{}") || {}; } catch (_error) { return {}; }
+}
+function enhanceCollapsibleCards(view) {
+  // A report filtered down to one card shows that card open: it is the one asked for.
+  const singleReport = currentView === "reports" && reportsCardFilter !== "all";
+  const stored = readCardCollapse();
+  COLLAPSIBLE_CARDS.filter((entry) => entry.view === currentView).forEach((entry) => {
+    const card = [...view.querySelectorAll("section.card, details.card, article.card")].find((item) => {
+      const heading = item.querySelector("h2, h3");
+      return heading && entry.title.test(heading.textContent.trim()) && !item.closest(".collapsible-card");
+    });
+    if (!card) return;
+    const heading = card.querySelector("h2, h3");
+    let head = heading;
+    while (head.parentElement !== card) head = head.parentElement;
+    if (head === card) return;
+    const collapsedNow = singleReport ? false : (entry.key in stored ? Boolean(stored[entry.key]) : Boolean(entry.collapsed));
+    card.classList.add("collapsible-card");
+    head.classList.add("collapse-keep");
+    if (head.previousElementSibling && head.previousElementSibling.classList.contains("card-label")) head.previousElementSibling.classList.add("collapse-keep");
+    const note = document.createElement("small");
+    note.className = "collapse-summary muted";
+    if (entry.summary) note.textContent = entry.summary();
+    const label = heading.textContent.trim();
+    if (head === heading) { note.classList.add("collapse-keep"); head.after(note); } else head.appendChild(note); // never inside the heading itself
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "collapse-toggle ghost";
+    const apply = (collapsed) => {
+      card.classList.toggle("is-collapsed", collapsed);
+      button.textContent = collapsed ? "Show" : "Hide";
+      button.setAttribute("aria-expanded", String(!collapsed));
+      button.setAttribute("aria-label", `${collapsed ? "Show" : "Hide"} ${label}`);
+    };
+    apply(collapsedNow);
+    button.addEventListener("click", () => {
+      const next = !card.classList.contains("is-collapsed");
+      apply(next);
+      const saved = readCardCollapse();
+      saved[entry.key] = next;
+      try { localStorage.setItem(CARD_COLLAPSE_STORAGE_KEY, JSON.stringify(saved)); } catch (_error) { /* storage blocked: the choice lasts until the next page draw */ }
+    });
+    card.appendChild(button);
+  });
+}
+
 function render() {
   if (!state) return;
   // "Needs a category" only lasts while the person is on Transactions.
@@ -2460,6 +2527,7 @@ function render() {
   // up in state.transactions and redraw this page, so a waiting receipt that now certainly matches one is linked before the page is drawn.
   if (currentView === "transactions" && receiptInbox) receiptsLinkWaiting();
   view.innerHTML = viewTabsHtml() + (renderers[currentView] || renderers.budget)();
+  enhanceCollapsibleCards(view);
   if (pageScroll !== null) window.scrollTo(0, pageScroll);
   innerScroll.forEach(([selector, top]) => { const el = top ? view.querySelector(selector) : null; if (el) el.scrollTop = top; });
   lastInnerScrollKey = innerScrollKey;
@@ -3705,6 +3773,32 @@ function billSuggestionsCardHtml() {
   </section>`;
 }
 
+// Bills: bills whose plan is lower than what they cost in each of the last three full months (billDrift in lib/recurring-charges.js).
+function billDriftCardHtml() {
+  const rows = billDrift(state.transactions, allLines(), dateKey(new Date()), state.goals.dismissedBillDrift || []).slice(0, 5);
+  if (!rows.length) return "";
+  return `<section class="card bill-drift" id="billDrift">
+    <div class="card-label">Plan check</div><h3>${rows.length === 1 ? "A bill costs more than you planned" : `${rows.length} bills cost more than you planned`}</h3>
+    ${rows.map((row) => `<div class="compact-row bill-drift-row">
+      <div><strong>${escapeHtml(row.name)}</strong><small>planned ${exactMoney.format(row.planned)}, the last three months were ${row.months.map((value) => exactMoney.format(value)).join(", ")}</small></div>
+      <button type="button" class="pill-button" data-drift-apply="${escapeHtml(row.lineId)}">Plan ${exactMoney.format(row.suggested)}</button>
+      <button type="button" class="ghost" data-drift-no="${escapeHtml(row.lineId)}:${row.suggested}">Keep ${exactMoney.format(row.planned)}</button>
+    </div>`).join("")}
+  </section>`;
+}
+
+// Bills: yearly charges (insurance, memberships) that come round again in the next 90 days (yearlyAhead in lib/recurring-charges.js).
+function yearlyAheadCardHtml() {
+  const rows = yearlyAhead(state.transactions, dateKey(new Date()), state.goals.hiddenRepeating || []);
+  if (!rows.length) return "";
+  const total = rows.reduce((sum, row) => sum + row.amount, 0);
+  return `<section class="card yearly-ahead" id="yearlyAhead">
+    <div class="card-label">Coming up</div><h3>Yearly charges in the next 90 days</h3>
+    <p class="muted">${rows.length === 1 ? "One charge" : `${rows.length} charges`} adding up to about ${exactMoney.format(total)}.</p>
+    ${rows.map((row) => `<div class="compact-row"><div><strong>${escapeHtml(row.payee)}</strong><small>${formatShortDate(row.nextDate)} · ${row.daysAway === 0 ? "today" : `in ${row.daysAway} day${row.daysAway === 1 ? "" : "s"}`}</small></div><b>${exactMoney.format(row.amount)}</b></div>`).join("")}
+  </section>`;
+}
+
 function ordinalDay(day) {
   const n = Number(day);
   const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th";
@@ -3777,6 +3871,26 @@ function bindMoneyAheadEvents() {
       target.planned = before.planned;
       if (before.notABill) target.notABill = true;
     }, autosaveState);
+  }));
+  document.querySelectorAll("[data-drift-apply]").forEach((button) => button.addEventListener("click", () => {
+    const row = billDrift(state.transactions, allLines(), dateKey(new Date()), state.goals.dismissedBillDrift || []).find((item) => item.lineId === button.dataset.driftApply);
+    const line = row && state.budget.categories.flatMap((category) => category.lines).find((item) => item.id === row.lineId);
+    if (!line) return;
+    const before = line.planned;
+    line.planned = row.suggested;
+    autosaveState();
+    render();
+    offerUndo(`${row.name} is now planned at ${exactMoney.format(row.suggested)}.`, () => {
+      const target = state.budget.categories.flatMap((category) => category.lines).find((item) => item.id === row.lineId);
+      if (target) target.planned = before;
+    }, autosaveState);
+  }));
+  document.querySelectorAll("[data-drift-no]").forEach((button) => button.addEventListener("click", () => {
+    const key = button.dataset.driftNo;
+    state.goals.dismissedBillDrift = [...(state.goals.dismissedBillDrift || []), key].slice(-200);
+    autosaveState();
+    render();
+    offerUndo("Got it, the plan stays as it is.", () => { state.goals.dismissedBillDrift = (state.goals.dismissedBillDrift || []).filter((item) => item !== key); }, autosaveState);
   }));
   document.querySelectorAll("[data-bill-suggest-no]").forEach((button) => button.addEventListener("click", () => {
     const key = button.dataset.billSuggestNo;
@@ -3862,6 +3976,8 @@ function renderBills() {
             ${filtered.length ? filtered.map(billRow).join("") : `<div class="empty-inline">No bills match this filter.</div>`}
           </div>
         </section>
+        ${billDriftCardHtml()}
+        ${yearlyAheadCardHtml()}
         ${billSuggestionsCardHtml()}
         ${repeatingChargesCardHtml()}
       </div>
@@ -4846,7 +4962,7 @@ function ledgerEntryRow(transaction, index, transferMatch, refundPair = null) {
       <button class="icon-button ledger-row-more" data-ledger-row-more="${index}" type="button" aria-label="More options for ${escapeHtml(transaction.payee)}" aria-expanded="${ledgerExpandedRows.has(ledgerRowKey(transaction))}" title="Account, split, receipt, tags, delete">⋯</button>
       ${ledgerRefundPill(refundPair)}
       ${paybackLineHtml(transaction, index)}
-      ${transaction.notSpending && !transaction.lineId ? `<span class="pill pill-info" title="Shares moving in or out, or a trade inside an investment account. It counts toward the account's balance but not as spending or income.">Investment movement, not spending</span>` : ""}
+      ${transaction.notSpending && !transaction.lineId ? `<span class="pill pill-info ledger-movement-pill" title="Shares moving in or out, or a trade inside an investment account. It counts toward the account's balance but not as spending or income.">Investment movement, not spending</span>` : ""}
       ${needsCategory(transaction) ? `<span class="pill pill-warning ledger-needs-category" title="No subcategory yet - this counts toward your balance but not toward any budget line. Choose one on this row.">Needs a category</span>` : ""}
       ${tagChipsHtml(transaction.tags, "data-remove-ledger-tag", "data-add-ledger-tag", index)}
       ${splitEditorHtml(transaction, index)}
@@ -5237,6 +5353,7 @@ function renderTransactions() {
               <button data-assign-ledger="${transaction.id}:${transaction.payee}:${transaction.amount}:${transaction.date}" type="button">Assign</button>
             </div>
           `).join("")}
+          <div class="ledger-subcategory-add"><button type="button" class="pill-button" id="ledgerAddSubcategoryButton" title="Add a new subcategory (budget line) so transactions can be filed under it. Opens the Budget page's Manage subcategories box.">+ Add subcategory</button></div>
           ${(() => {
             const waiting = unassignedTransactionSummary().count;
             if (!waiting && !ledgerNeedsCategoryOnly) return "";
@@ -11465,17 +11582,28 @@ function yearReviewCardHtml(year) {
 }
 
 // Reports > Year in review > Tax sheet (lib/tax-sheet.js): the year's tagged transactions by tag, with a CSV for each tag or for all of them.
+function taxSuggestionsHtml(year) {
+  const rows = taxTagSuggestions(state.transactions, year, state.goals.dismissedTaxTags || []).slice(0, 6);
+  if (!rows.length) return "";
+  return `<div class="tax-suggestions"><span class="card-label">Looks tax-related</span>
+    ${rows.map((row) => `<div class="compact-row tax-suggestion-row"><div><strong>${escapeHtml(row.payee)}</strong><small>${row.count} charge${row.count === 1 ? "" : "s"}, ${exactMoney.format(row.total)} · tag as <b>${escapeHtml(row.tag)}</b>${row.why === "learned" ? " (you tagged it before)" : ""}</small></div>
+      <button type="button" class="pill-button" data-tax-suggest-add="${escapeHtml(row.key)}">Tag ${escapeHtml(row.tag)}</button>
+      <button type="button" class="ghost" data-tax-suggest-no="${escapeHtml(row.key)}">No</button></div>`).join("")}</div>`;
+}
+
 function taxSheetCardHtml(year) {
   const tags = taxTagSummary(state.transactions, year);
   if (!tags.length) return `<section class="card tax-sheet" id="taxSheet">
     <div class="card-label">Tax time</div><h3>Tax sheet for ${year}</h3>
     <p class="muted">Tag transactions in Activity (for example <b>charity</b>, <b>medical</b> or <b>work</b>) and they are added up here by tag, ready to download as a spreadsheet for your tax preparer.</p>
+    ${taxSuggestionsHtml(year)}
   </section>`;
   return `<section class="card tax-sheet" id="taxSheet">
     <div class="card-label">Tax time</div><h3>Tax sheet for ${year}</h3>
     <p class="muted">Your tagged transactions from ${year}, by tag. A transaction with two tags shows under both, so do not add the tags together.</p>
     ${tags.map((entry) => `<div class="compact-row tax-row"><div><strong>${escapeHtml(entry.tag)}</strong><small>${entry.count} transaction${entry.count === 1 ? "" : "s"}</small></div><b>${exactMoney.format(entry.total)}</b><button type="button" class="ghost" data-tax-download="${escapeHtml(entry.tag)}">Download</button></div>`).join("")}
-    <div class="button-row"><button type="button" data-tax-download="*">Download all tags (CSV)</button></div>
+    <div class="button-row"><button type="button" data-tax-download="*">Download all tags (CSV)</button><button type="button" class="ghost" data-tax-print>Print summary</button></div>
+    ${taxSuggestionsHtml(year)}
   </section>`;
 }
 
@@ -15860,6 +15988,16 @@ function bindViewEvents() {
 
   $("#newTransactionDetails")?.addEventListener("toggle", (event) => { newTransactionOpen = event.currentTarget.open; });
   $("#manageSubcategories")?.addEventListener("toggle", (event) => { manageSubcategoriesOpen = event.currentTarget.open; });
+  // The Transactions toolbar's "+ Add subcategory": subcategories are budget lines, so this opens the Budget page's Manage subcategories panel, brings it
+  // into view and focuses the name box.
+  $("#ledgerAddSubcategoryButton")?.addEventListener("click", () => {
+    manageSubcategoriesOpen = true;
+    currentView = "budget";
+    render();
+    const panel = $("#manageSubcategories");
+    panel?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setTimeout(() => $("#transactionSubcategoryName")?.focus({ preventScroll: true }), 350);
+  });
   $("#cleanupPanel")?.addEventListener("toggle", (event) => { cleanupPanelOpen = event.currentTarget.open; });
   $("#pendingBanksDetails")?.addEventListener("toggle", (event) => { pendingBanksOpen = event.currentTarget.open; });
 
@@ -16629,6 +16767,29 @@ function bindViewEvents() {
       else reportsScope = { type: "year", year: state.budget.month.slice(0, 4) };
       render();
     });
+  });
+  document.querySelectorAll("[data-tax-suggest-add]").forEach((button) => button.addEventListener("click", () => {
+    const scope = currentReportsScope();
+    const row = taxTagSuggestions(state.transactions, scope.year, state.goals.dismissedTaxTags || []).find((item) => item.key === button.dataset.taxSuggestAdd);
+    if (!row) return;
+    const before = row.indexes.map((index) => [index, [...(state.transactions[index].tags || [])]]);
+    row.indexes.forEach((index) => { const tx = state.transactions[index]; tx.tags = [...(tx.tags || []), row.tag]; });
+    autosaveState();
+    render();
+    offerUndo(`Tagged ${row.count} ${row.payee} charge${row.count === 1 ? "" : "s"} as ${row.tag}.`, () => { before.forEach(([index, tags]) => { if (state.transactions[index]) state.transactions[index].tags = tags; }); }, autosaveState);
+  }));
+  document.querySelectorAll("[data-tax-suggest-no]").forEach((button) => button.addEventListener("click", () => {
+    const key = button.dataset.taxSuggestNo;
+    state.goals.dismissedTaxTags = [...(state.goals.dismissedTaxTags || []), key].slice(-300);
+    autosaveState();
+    render();
+    offerUndo("Got it, that will not be suggested again.", () => { state.goals.dismissedTaxTags = (state.goals.dismissedTaxTags || []).filter((item) => item !== key); }, autosaveState);
+  }));
+  document.querySelector("[data-tax-print]")?.addEventListener("click", () => {
+    const scope = currentReportsScope();
+    if (scope.type !== "year") return;
+    const names = new Map(allLines().map((line) => [line.id, line.name]));
+    printHtmlDocument(`Tax summary ${scope.year}`, taxSummaryHtml(state.transactions, scope.year, { lineName: (id) => names.get(id) || "", currency: state.household.currency || "USD", householdName: state.household.name || "" }));
   });
   document.querySelectorAll("[data-tax-download]").forEach((button) => button.addEventListener("click", () => {
     const scope = currentReportsScope();

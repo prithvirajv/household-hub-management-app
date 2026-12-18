@@ -138,6 +138,7 @@ they filter the budget by owner.
 2. Select **Add category** and type a name (e.g. Housing, Food, Debt).
 3. Inside a category, select **+ Add subcategory** for each budget line
    (e.g. Rent, Groceries) and give it a planned amount.
+   (You can also press **+ Add subcategory** in the toolbar on the Transactions page; it takes you to the **Manage subcategories** box at the bottom of the Budget page, where you type a name, pick the category and press **Add subcategory**.)
 4. Optionally set a due day on a bill-like line to get Calendar reminders
    and its own sinking-fund set-aside math.
 5. As you assign transactions to a line (see Transactions below), **Spent**
@@ -1608,7 +1609,13 @@ access — safe to explore the whole app without setting anything up first.
 
 **App lock** (phone app only, More > Profile > App lock): turns on Face ID, fingerprint or your phone's passcode when FamilyLoop opens and when you come back to it after a minute or more away. It is kept on that phone and does not change your account. If Face ID stops working, **Sign out instead** on the lock screen is always there. It needs the newest build of the phone app.
 
-**Tax sheet** (Reports, **Year**): tag your transactions in Activity, for example charity, medical or work, and this card adds them up by tag for the year. Download one tag or all of them as a spreadsheet to hand to your tax preparer. A transaction with two tags shows under both, so do not add the tags together.
+**Tax sheet** (Reports, **Year**): tag your transactions in Activity, for example charity, medical or work, and this card adds them up by tag for the year. Download one tag or all of them as a spreadsheet, or **Print summary** for a one-page report (the print window can save a PDF) to hand to your tax preparer. Under **Looks tax-related** it suggests tags: pharmacies and clinics as medical, charities as charity, and any payee you have already tagged before. **Tag** applies it to all of that payee's charges this year (Undo works); **No** stops it being suggested.
+
+**Hide / Show** (long pages): some cards have a **Hide** or **Show** button at the top right, for example the Tax sheet, Budget vs Expense and Cash flow breakdown in Reports, Due-date flow in Paycheck/Income, Included areas in Sharing and Chore rotation in Calendar. Collapsed, a card keeps only its title (the Tax sheet also shows how many tags and the total). Your choice is remembered on that device.
+
+**Plan check** (Bills): a bill whose cost was clearly above its plan in each of the last three full months. **Plan $X** sets the plan to the middle of those months, **Keep** leaves it. Undo works.
+
+**Yearly charges in the next 90 days** (Bills): insurance, domains, memberships and other charges that come round once a year, soonest first, with the total. A transaction with two tags shows under both, so do not add the tags together.
 
 **Allowance** (Calendar): when you add or edit a chore, type an amount in "Allowance each time it is done". Each person who marks it done earns that amount, and the Allowance card adds it up. Press **Paid** when you hand it over; the count starts again from that day.
 

@@ -9379,6 +9379,7 @@ html[data-theme="dark"] .note-check-delete {
 }
 /* A ledger row posted without a category: a full-width note under the row's fields (the row is a fixed grid with no room inline). */
 .ledger-entry-row .ledger-needs-category,
+.ledger-entry-row .ledger-movement-pill,
 .ledger-entry-row .ledger-refund-pill {
   grid-column: 1 / -1;
   justify-self: start;
@@ -10251,6 +10252,7 @@ div.household-size-ok > .household-size-detail > summary { cursor: pointer; }
   .transactions-grid .ledger-entry-row:not(.row-expanded) > .icon-button:not(.ledger-row-more),
   .transactions-grid .ledger-entry-row:not(.row-expanded) > .tag-chip-row { display: none; }
   .transactions-grid .ledger-entry-row .ledger-needs-category,
+  .transactions-grid .ledger-entry-row .ledger-movement-pill,
   .transactions-grid .ledger-entry-row .ledger-refund-pill,
   .transactions-grid .ledger-entry-row .split-editor,
   .transactions-grid .ledger-entry-row .ledger-payback-line { flex: 1 1 100%; }
@@ -11482,3 +11484,22 @@ html[data-theme="dark"] .home-safe-short .home-safe-amount { color: #ff9b94; }
 
 /* Reports: tax sheet */
 .tax-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.6rem; align-items: center; }
+
+/* Tax suggestions, plan check */
+.tax-suggestion-row, .bill-drift-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.5rem; align-items: center; }
+.tax-suggestions { display: grid; gap: 0.4rem; margin-top: 0.8rem; }
+@media (max-width: 640px) { .tax-suggestion-row, .bill-drift-row { grid-template-columns: 1fr 1fr; } .tax-suggestion-row > div, .bill-drift-row > div { grid-column: 1 / -1; } }
+
+/* Collapsible cards on long pages: a Hide/Show button at the top right; collapsed, only the title row stays. */
+.collapsible-card { position: relative; }
+.collapsible-card > .collapse-keep { padding-right: 4.6rem; }
+.collapsible-card > .collapse-toggle { position: absolute; top: 0.6rem; right: 0.7rem; min-height: 32px; padding: 0.2rem 0.7rem; font-size: 0.82rem; }
+.collapsible-card .collapse-summary { display: block; }
+.collapsible-card .collapse-summary:empty { display: none; }
+.collapsible-card.is-collapsed { gap: 0.2rem; align-self: start; }
+.collapsible-card.is-collapsed > :not(.collapse-keep):not(.collapse-toggle) { display: none !important; }
+.collapsible-card.is-collapsed > .collapse-keep .button-row, .collapsible-card.is-collapsed > .collapse-keep > button:not(.collapse-toggle) { display: none; }
+
+/* Ledger toolbar: + Add subcategory sits with the other small actions */
+.ledger-subcategory-add { display: flex; align-items: center; }
+.transactions-grid .ledger-card > .ledger-subcategory-add { flex: 0 0 auto; order: 4; }
