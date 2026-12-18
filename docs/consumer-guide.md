@@ -1615,6 +1615,14 @@ access — safe to explore the whole app without setting anything up first.
 
 **Phone app:** Budget shows the Flow card (where the month's income is allocated), and Calendar (Chore rotation, Export and import) and Paychecks (Add paycheck) fold their long cards; the Calendar has one Export button that asks for .ics or .csv.
 
+**Tagged for you (Home):** when FamilyLoop tags a charge for the Tax sheet on its own (from a receipt, or as it arrives from the bank), a **Tagged for you** card lists it with **Looks right** and **Undo** (also **All look right** and **Undo all**). Undo takes the tag off and FamilyLoop will not tag that payee again. The card clears after 30 days or once you have answered.
+
+**Restore from a backup (Profile > Your data):** **Add what is missing from a backup zip** reads a "Download everything" zip and adds the budget lines, transactions and shared expenses that are not in this household yet. It shows the counts first, never replaces or deletes anything, and has Undo. (Notes, recipes, the journal and assets stay in the zip: open the files to copy from them.)
+
+**Tax sheet, merge and compare:** each tag shows last year's total beside it with the change (for example "2025: $80.00 (+88%)"). **Merge tags** moves every charge from one tag into another ("health" into "medical") and has Undo.
+
+**Export remembers:** the Export window reopens on the last section, range type and format you used on that page (dates are not remembered, so a range opens on the current month).
+
 **Collapse all / Expand all:** a page with two or more foldable cards (Budget, Bills, Calendar, Reports) has these two buttons at the top. Budget's Due soon, Calendar's Upcoming schedule and Bills' checking, afford and monthly cards now fold too.
 
 **Household switch:** before the household changes (picker, Sync, Add household) everything you just edited is saved first, including a change made while the save was running.

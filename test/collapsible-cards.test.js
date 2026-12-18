@@ -62,3 +62,11 @@ test("long pages: secondary cards on Budget, Calendar and Bills fold, and a page
   assert.match(app, /\["Collapse all", true\], \["Expand all", false\]/);
   assert.match(read("styles.css"), /\.collapse-all-row \{ grid-column: 1 \/ -1;/);
 });
+
+test("the Export window remembers the last section, range type and formats per page", () => {
+  const app = read("app.js");
+  assert.match(app, /const EXPORT_PREFS_KEY = "familyloop\.exportPrefs";/);
+  assert.match(app, /saveExportPrefs\(currentView, \{ section, scopeType: data\.scopeType, calendarFormat: data\.calendarFormat, reportFormat: data\.reportFormat \}\);/);
+  assert.match(app, /const remembered = readExportPrefs\(\)\[currentView\];/);
+  assert.match(app, /if \(defaultSection !== "reports" && \["month", "range", "year"\]\.includes\(remembered\.scopeType\)\)/, "Reports keeps following the range on screen");
+});

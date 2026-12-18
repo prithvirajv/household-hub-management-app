@@ -3338,6 +3338,7 @@ function renderHome() {
           ${items.length || billsAndGoals.length || noteReminders.length ? "" : `<div class="empty-inline">Nothing past due or due today — you're all caught up.</div>`}
         </section>
         ${homeAiReviewHtml()}
+        ${homeTaxAutoReviewHtml()}
         ${homeOddChargesHtml()}
         ${renderHomeEmailReceiptsCard()}
         ${renderHomeSchoolCard()}
@@ -3747,6 +3748,25 @@ function homeDoNextHtml() {
       <div class="do-next-copy"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.detail)}</small></div>
       <button type="button" class="${item.key === "cash" || item.key.startsWith("card:") ? "" : "ghost"}" ${item.action.view ? `data-do-next-view="${item.action.view}"` : item.action.dismiss ? `data-do-next-dismiss="${escapeHtml(item.action.dismiss)}"` : `data-do-next-scroll="${item.action.scroll}"`}>${escapeHtml(item.action.label)}</button>
     </li>`).join("")}</ol>
+  </section>`;
+}
+
+// Charges FamilyLoop tagged for the Tax sheet on its own (a pharmacy, a charity, a payee already tagged twice): one tap to confirm, or Undo, which also stops that payee being
+// tagged automatically again.
+function homeTaxAutoReviewHtml() {
+  const rows = taxAutoReviewRows(state.transactions, dateKey(new Date()));
+  if (!rows.length) return "";
+  const shown = rows.slice(0, 5);
+  return `<section class="card home-tax-auto" id="homeTaxAuto">
+    <div class="section-head"><div><span class="card-label">Tax sheet</span><h3>Tagged for you</h3></div>
+      ${rows.length > 1 ? `<div class="button-row"><button type="button" class="ghost" data-tax-auto-ok-all>All ${rows.length} look right</button><button type="button" class="ghost" data-tax-auto-undo-all>Undo all</button></div>` : ""}</div>
+    <p class="muted">${rows.length} charge${rows.length === 1 ? " was" : "s were"} tagged for your Tax sheet. Undo takes the tag off and FamilyLoop will not tag that payee again.</p>
+    ${shown.map(({ index, transaction }) => `<div class="compact-row air-row">
+      <div><strong>${escapeHtml(transaction.payee)}</strong><small>${formatShortDate(transaction.date)} · ${exactMoney.format(Math.abs(Number(transaction.amount) || 0))} · ${transaction.autoTax.tags.map((tag) => escapeHtml(tag)).join(", ")}</small></div>
+      <button type="button" class="pill-button" data-tax-auto-ok="${index}" aria-label="The tax tag on ${escapeHtml(transaction.payee)} looks right">Looks right</button>
+      <button type="button" class="ghost" data-tax-auto-undo="${index}" aria-label="Undo the tax tag on ${escapeHtml(transaction.payee)}">Undo</button>
+    </div>`).join("")}
+    ${rows.length > shown.length ? `<button type="button" class="ghost" data-goto-view="reports">${rows.length - shown.length} more</button>` : ""}
   </section>`;
 }
 
@@ -4516,6 +4536,7 @@ function receiptsAutoTax(linked) {
     taxKeywordTags(name).concat(taxKeywordTags(transaction.payee)).filter((tag, at, all) => all.indexOf(tag) === at).forEach((tag) => {
       if (dismissed.has(`${key}|${tag}`) || (transaction.tags || []).map(taxTagOf).includes(tag)) return;
       transaction.tags = [...(transaction.tags || []), tag];
+      transaction.autoTax = { tags: [...((transaction.autoTax && transaction.autoTax.tags) || []), tag], at: dateKey(new Date()) };
       tagged.push({ index, tag });
     });
   });
@@ -4529,7 +4550,7 @@ function receiptsLinkWaiting() {
   if (taxTagged.length) {
     const label = [...new Set(taxTagged.map((entry) => entry.tag))].join(" and ");
     offerUndo(`${taxTagged.length === 1 ? "A receipt was" : `${taxTagged.length} receipts were`} tagged ${label} for your Tax sheet.`, () => {
-      taxTagged.forEach(({ index, tag }) => { const row = state.transactions[index]; if (row) row.tags = (row.tags || []).filter((item) => taxTagOf(item) !== tag); });
+      taxTagged.forEach(({ index, tag }) => { const row = state.transactions[index]; if (!row) return; row.tags = (row.tags || []).filter((item) => taxTagOf(item) !== tag); if (row.autoTax) { row.autoTax.tags = row.autoTax.tags.filter((item) => item !== tag); if (!row.autoTax.tags.length) delete row.autoTax; } });
     }, autosaveState);
   }
   autosaveState();
@@ -11665,7 +11686,13 @@ function taxSheetCardHtml(year) {
   return `<section class="card tax-sheet" id="taxSheet">
     <div class="card-label">Tax time</div><h3>Tax sheet for ${year}</h3>
     <p class="muted">Your tagged transactions from ${year}, by tag. A transaction with two tags shows under both, so do not add the tags together. It is included in the top-bar <b>Export</b> (a "Tax sheet" tab; pick <b>Tax pack</b> there for one zip to hand over) and in <b>Print</b>.</p>
-    ${tags.map((entry) => `<div class="compact-row tax-row"><div><strong>${escapeHtml(entry.tag)}</strong><small>${entry.count} transaction${entry.count === 1 ? "" : "s"}</small></div><b>${exactMoney.format(entry.total)}</b></div>`).join("")}
+    ${taxTagComparison(state.transactions, year).map((entry) => `<div class="compact-row tax-row"><div><strong>${escapeHtml(entry.tag)}</strong><small>${entry.count} transaction${entry.count === 1 ? "" : "s"}${entry.prevCount ? ` · ${year - 1}: ${exactMoney.format(entry.prevTotal)}${entry.change === null ? "" : ` (${entry.change > 0 ? "+" : ""}${entry.change}%)`}` : ` · nothing tagged in ${year - 1}`}</small></div><b>${exactMoney.format(entry.total)}</b></div>`).join("")}
+    ${tags.length > 1 ? `<details class="tax-merge" data-keep-open><summary>Merge tags</summary>
+      <p class="muted">Two tags that mean the same thing ("health" and "medical")? Move every charge from one into the other. Undo is offered.</p>
+      <div class="button-row"><label>Merge <select id="taxMergeFrom">${tags.map((entry) => `<option value="${escapeHtml(entry.tag)}">${escapeHtml(entry.tag)}</option>`).join("")}</select></label>
+      <label>into <select id="taxMergeTo">${tags.map((entry, index) => `<option value="${escapeHtml(entry.tag)}" ${index === 1 ? "selected" : ""}>${escapeHtml(entry.tag)}</option>`).join("")}</select></label>
+      <button type="button" class="ghost" id="taxMergeButton">Merge</button></div>
+    </details>` : ""}
     ${taxSuggestionsHtml(year)}
   </section>`;
 }
@@ -12005,6 +12032,8 @@ function renderProfile() {
       <h3>Download everything</h3>
       <p class="muted">One zip with your budget, transactions, shared expenses, assets, notes, recipes and journal (with photos). The spreadsheets open in Excel or Numbers. It is made on this device and goes nowhere else.</p>
       <div class="button-row"><button type="button" class="ghost" data-download-everything>⬇ Download everything (zip)</button></div>
+      <p class="muted restore-note">Lost something? <button type="button" class="text-button" data-restore-backup>Add what is missing from a backup zip</button>. It only adds budget lines, transactions and shared expenses that are not here yet (it never replaces or deletes anything), and asks first.</p>
+      <input type="file" id="restoreBackupInput" accept=".zip,application/zip" hidden>
     </div>
     <div class="card">
       <div class="card-label">Email</div>
@@ -14126,6 +14155,39 @@ function bindViewEvents() {
     render();
     showToast(`${done} confirmed. FamilyLoop will use the same category for those payees next time.`, { type: "info" });
   });
+  const undoTaxAuto = (indexes) => {
+    const done = indexes.map((index) => {
+      const transaction = state.transactions[index];
+      if (!transaction || !transaction.autoTax) return null;
+      const snapshot = { index, tags: [...(transaction.tags || [])], autoTax: JSON.parse(JSON.stringify(transaction.autoTax)) };
+      const { dismissKeys } = taxAutoUndo(transaction);
+      return { ...snapshot, dismissKeys };
+    }).filter(Boolean);
+    if (!done.length) return;
+    state.goals.dismissedTaxTags = [...new Set([...(state.goals.dismissedTaxTags || []), ...done.flatMap((entry) => entry.dismissKeys)])];
+    autosaveState();
+    offerUndo(`${done.length === 1 ? "The tax tag was" : `${done.length} tax tags were`} removed. Those payees will not be tagged automatically again.`, () => {
+      done.forEach((entry) => { const row = state.transactions[entry.index]; if (row) { row.tags = entry.tags; row.autoTax = entry.autoTax; } });
+      const restored = new Set(done.flatMap((entry) => entry.dismissKeys));
+      state.goals.dismissedTaxTags = (state.goals.dismissedTaxTags || []).filter((key) => !restored.has(key));
+    }, autosaveState);
+    render();
+  };
+  document.querySelectorAll("[data-tax-auto-ok]").forEach((button) => button.addEventListener("click", () => {
+    const transaction = state.transactions[Number(button.dataset.taxAutoOk)];
+    if (!transaction?.autoTax) return;
+    transaction.autoTax.confirmed = true;
+    autosaveState();
+    render();
+  }));
+  document.querySelectorAll("[data-tax-auto-undo]").forEach((button) => button.addEventListener("click", () => undoTaxAuto([Number(button.dataset.taxAutoUndo)])));
+  document.querySelector("[data-tax-auto-ok-all]")?.addEventListener("click", () => {
+    taxAutoReviewRows(state.transactions, dateKey(new Date())).forEach(({ transaction }) => { transaction.autoTax.confirmed = true; });
+    autosaveState();
+    render();
+    showToast("Confirmed. Those tags stay on the Tax sheet.", { type: "info" });
+  });
+  document.querySelector("[data-tax-auto-undo-all]")?.addEventListener("click", () => undoTaxAuto(taxAutoReviewRows(state.transactions, dateKey(new Date())).map(({ index }) => index)));
   $("#affordForm")?.addEventListener("submit", (event) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -16848,6 +16910,18 @@ function bindViewEvents() {
     render();
     offerUndo("Got it, that will not be suggested again.", () => { state.goals.dismissedTaxTags = (state.goals.dismissedTaxTags || []).filter((item) => item !== key); }, autosaveState);
   }));
+  $("#taxMergeButton")?.addEventListener("click", () => {
+    const from = $("#taxMergeFrom").value;
+    const to = $("#taxMergeTo").value;
+    if (!from || !to || taxTagOf(from) === taxTagOf(to)) { showToast("Pick two different tags to merge.", { type: "info" }); return; }
+    const changed = taxMergeTags(state.transactions, from, to);
+    if (!changed.length) return;
+    autosaveState();
+    offerUndo(`Moved ${changed.length} charge${changed.length === 1 ? "" : "s"} from "${from}" to "${to}".`, () => {
+      changed.forEach((entry) => { const row = state.transactions[entry.index]; if (!row) return; row.tags = entry.tags; if (row.autoTax && entry.autoTags) row.autoTax.tags = entry.autoTags; });
+    }, autosaveState);
+    render();
+  });
   document.querySelector("[data-reports-year-review]")?.addEventListener("click", (event) => {
     reportsScope = { type: "year", year: event.currentTarget.dataset.reportsYearReview };
     reportsCardFilter = "all";
@@ -21218,7 +21292,7 @@ function postDraftToLedger(inboxItem) {
   // A category the AI chose on its own is remembered so Home can list it for a quick "Looks right" (lib/do-next.js).
   if (inboxItem.lineSource === "ai-high" && lineId) posted.aiPick = { lineId, at: dateKey(new Date()) };
   const autoTags = taxAutoTags(state.transactions, posted.payee, posted.amount, state.goals?.dismissedTaxTags, posted.tags);
-  if (autoTags.length) posted.tags = [...(posted.tags || []), ...autoTags]; // pharmacy / clinic / charity, or a payee already tagged twice: lands in the Tax sheet
+  if (autoTags.length) { posted.tags = [...(posted.tags || []), ...autoTags]; posted.autoTax = { tags: autoTags, at: dateKey(new Date()) }; } // pharmacy / clinic / charity, or a payee already tagged twice: lands in the Tax sheet
   state.transactions.unshift(posted);
   state.transactionInboxDone ||= [];
   if (!state.transactionInboxDone.includes(inboxItem.id)) state.transactionInboxDone.push(inboxItem.id);
@@ -22903,6 +22977,18 @@ A transaction with two tags is listed under both, so the tag totals should not b
   ];
 }
 
+// The Export window remembers, per page, the last section, time range type and formats used there (this browser only), so a monthly export is one tap.
+// Dates are not remembered (they would be stale): "Date range" opens on the current month, "Whole year" on this year.
+const EXPORT_PREFS_KEY = "familyloop.exportPrefs";
+function readExportPrefs() {
+  try { return JSON.parse(localStorage.getItem(EXPORT_PREFS_KEY) || "{}") || {}; } catch (_error) { return {}; }
+}
+function saveExportPrefs(view, prefs) {
+  const all = readExportPrefs();
+  all[view] = prefs;
+  try { localStorage.setItem(EXPORT_PREFS_KEY, JSON.stringify(all)); } catch (_error) { /* storage blocked: the choice lasts until the window closes */ }
+}
+
 function openExportReportDialog(defaultSection) {
   const form = $("#exportReportForm");
   const sectionSelect = $("#exportReportSection");
@@ -22919,6 +23005,14 @@ function openExportReportDialog(defaultSection) {
   form.rangeStart.value = defaultScope.type === "range" ? defaultScope.start : `${state.budget.month}-01`;
   form.rangeEnd.value = defaultScope.type === "range" ? defaultScope.end : monthEndDateKey(state.budget.month);
   form.year.value = defaultScope.type === "year" ? defaultScope.year : state.budget.month.slice(0, 4);
+  const remembered = readExportPrefs()[currentView];
+  if (remembered) {
+    if (REPORT_SECTIONS[remembered.section]) sectionSelect.value = remembered.section;
+    // From Reports the range follows what is on screen (above); from any other page the last range type comes back.
+    if (defaultSection !== "reports" && ["month", "range", "year"].includes(remembered.scopeType)) form.scopeType.value = remembered.scopeType;
+    if (["xlsx", "ics", "csv"].includes(remembered.calendarFormat)) form.calendarFormat.value = remembered.calendarFormat;
+    if (["xlsx", "zip"].includes(remembered.reportFormat)) form.reportFormat.value = remembered.reportFormat;
+  }
   $("#exportReportMessage").textContent = "";
   updateExportReportScopeFields();
   $("#exportReportDialog").showModal();
@@ -23009,6 +23103,7 @@ $("#exportReportForm").addEventListener("submit", async (event) => {
   const form = event.currentTarget;
   const data = Object.fromEntries(new FormData(form));
   const section = data.section;
+  saveExportPrefs(currentView, { section, scopeType: data.scopeType, calendarFormat: data.calendarFormat, reportFormat: data.reportFormat });
   if (section === "calendar" && data.calendarFormat !== "xlsx") {
     if (data.calendarFormat === "ics") {
       downloadTextFile("familyloop-calendar.ics", "text/calendar", buildCalendarIcs(state.calendar.events, state.calendar.chores));
@@ -25325,7 +25420,36 @@ document.addEventListener("click", (event) => {
     printHtmlDocument(`Plan · ${label}`, `<h1>${escapeHtml(label)}</h1><ul>${planDayLines().map((line) => `<li class="chk"><span class="box"></span><span class="${line.done ? "done" : ""}">${line.time ? `<b>${escapeHtml(line.time)}</b> ` : ""}${escapeHtml(line.title)}</span></li>`).join("")}</ul>`);
   } else if ("journalImport" in data) {
     $("#journalImportInput")?.click();
+  } else if ("restoreBackup" in data) {
+    $("#restoreBackupInput")?.click();
   }
+});
+
+// Restore from a "Download everything" zip: adds what the household is missing, after showing the counts. Never replaces or deletes; Undo puts it back.
+document.addEventListener("change", async (event) => {
+  if (event.target.id !== "restoreBackupInput") return;
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (!file || !state) return;
+  let files;
+  try {
+    const zip = zipReadStored(await file.arrayBuffer());
+    const decoder = new TextDecoder();
+    files = Object.fromEntries(["budget.csv", "transactions.csv", "shared-expenses.csv"].map((name) => [name, zip.has(name) ? decoder.decode(zip.get(name)) : ""]));
+    if (!files["budget.csv"] && !files["transactions.csv"] && !files["shared-expenses.csv"]) throw new Error("That zip does not look like a FamilyLoop backup (no budget.csv or transactions.csv).");
+  } catch (error) { showToast(error.message || "Could not read that zip.", { type: "error" }); return; }
+  const plan = backupRestorePlan(state, files);
+  if (!plan.total) { showToast("Nothing to add: everything in that backup is already here.", { type: "info" }); return; }
+  const parts = [plan.transactions.length && `${plan.transactions.length} transaction${plan.transactions.length === 1 ? "" : "s"}`, plan.budgetLines.length && `${plan.budgetLines.length} budget line${plan.budgetLines.length === 1 ? "" : "s"}`, plan.ious.length && `${plan.ious.length} shared expense${plan.ious.length === 1 ? "" : "s"}`].filter(Boolean);
+  const ok = await showConfirm(`This backup has ${parts.join(", ")} that are not in this household. Add them? Nothing already here is changed or removed.${plan.unplaced ? ` ${plan.unplaced} transaction${plan.unplaced === 1 ? "" : "s"} will need a category.` : ""}`, { title: "Add from backup", confirmLabel: "Add them", danger: false });
+  if (!ok) return;
+  const before = JSON.parse(JSON.stringify({ categories: state.budget.categories, transactions: state.transactions, ious: state.ious || [] }));
+  const added = applyBackupRestore(state, plan, (seed) => uniqueId(seed));
+  autosaveState();
+  offerUndo(`Added ${added.transactions} transaction${added.transactions === 1 ? "" : "s"}, ${added.budgetLines} budget line${added.budgetLines === 1 ? "" : "s"} and ${added.ious} shared expense${added.ious === 1 ? "" : "s"} from the backup.`, () => {
+    state.budget.categories = before.categories; state.transactions = before.transactions; state.ious = before.ious;
+  }, autosaveState);
+  render();
 });
 
 document.addEventListener("change", async (event) => {
