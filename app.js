@@ -3164,8 +3164,8 @@ function renderHome() {
           if (!next) return "";
           return `<section class="card home-next-up"><div class="home-next-up-row"><span class="card-label">Next up</span><strong>${next.task.startTime ? `${escapeHtml(next.task.startTime)} · ` : ""}${escapeHtml(next.task.title)}</strong>${next.more ? `<small class="muted">${next.more} more today</small>` : ""}<button id="homeNextUpOpenPlan" class="ghost" type="button">Open Plan</button></div></section>`;
         })()}
-        <section class="card">
-          <div class="section-head"><div><span class="card-label">Action needed</span><h3>Past due and due today</h3></div></div>
+        <section class="card home-todo">
+          <div class="section-head"><div><span class="card-label">To do</span><h3>Past due and due today</h3></div></div>
           ${(() => {
             const overdue = homeOverdueSummary(items);
             return overdue.length ? `<p class="home-overdue-summary" role="status"><b>Overdue:</b> ${overdue.map((part) => `<button type="button" class="pill-button" data-goto-view="${part.view}">${escapeHtml(part.label)}</button>`).join(" ")}</p>` : "";
@@ -3176,7 +3176,14 @@ function renderHome() {
               <div><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.kind)} · ${item.overdue ? "Past due" : "Due today"} · ${escapeHtml(item.detail)}</small></div>
               <div class="chore-complete-group">${item.completion}</div>
               <button class="icon-button" data-home-edit-item="${item.reference}:${item.month}" type="button" aria-label="Edit ${escapeHtml(item.title)} in Calendar">✎</button>
-            </div>`).join("") : `<div class="empty-inline">Nothing past due or due today — you're all caught up.</div>`}
+            </div>`).join("") : ""}
+          ${billsAndGoals.length ? (() => {
+            const row = (reminder) => `<div class="compact-row"><span class="compact-row-icon ${reminder.kind === "goal" ? "" : "due-today"}">${reminder.kind === "goal" ? "🎯" : "💵"}</span><div><strong>${escapeHtml(reminder.title)}</strong><small>${escapeHtml(reminder.detail)}</small></div><button class="pill-button" data-dismiss-reminder="${escapeHtml(reminder.id)}" type="button">Done</button></div>`;
+            // The first five show; a longer list folds the rest under one line instead of running down the page.
+            return billsAndGoals.slice(0, 5).map(row).join("") + (billsAndGoals.length > 5 ? `<details class="home-more"><summary>${billsAndGoals.length - 5} more bills and goals</summary>${billsAndGoals.slice(5).map(row).join("")}</details>` : "");
+          })() : ""}
+          ${noteReminders.map((note) => `<div class="compact-row ${note.overdue ? "overdue" : ""}"><span class="compact-row-icon ${note.overdue ? "overdue" : "due-today"}">📝</span><div><strong>${escapeHtml(note.title)}</strong><small>Note · ${note.overdue ? "Past due" : "Due today"} · ${escapeHtml(note.detail)}</small></div><button class="pill-button" data-goto-view="notes" type="button">Open</button></div>`).join("")}
+          ${items.length || billsAndGoals.length || noteReminders.length ? "" : `<div class="empty-inline">Nothing past due or due today — you're all caught up.</div>`}
         </section>
         ${renderHomeEmailReceiptsCard()}
         ${renderHomeSchoolCard()}
@@ -3226,18 +3233,6 @@ function renderHome() {
       </div>
       <div class="side-stack">
         <section class="card home-side-panel">
-          <div class="home-panel-section">
-            <div class="card-label">Bills &amp; goals</div><h3>Needs funding or payment</h3>
-            ${billsAndGoals.length ? (() => {
-              const row = (reminder) => `<div class="compact-row"><div><strong>${escapeHtml(reminder.title)}</strong><small>${escapeHtml(reminder.detail)}</small></div><button class="pill-button" data-dismiss-reminder="${escapeHtml(reminder.id)}" type="button">Done</button></div>`;
-              // The first five show; a longer list folds the rest under one line instead of running down the page.
-              return billsAndGoals.slice(0, 5).map(row).join("") + (billsAndGoals.length > 5 ? `<details class="home-more"><summary>${billsAndGoals.length - 5} more</summary>${billsAndGoals.slice(5).map(row).join("")}</details>` : "");
-            })() : `<div class="empty-inline">No open bills or goals right now.</div>`}
-          </div>
-          <div class="home-panel-section">
-            <div class="section-head"><div><span class="card-label">Notes</span><h3>Reminders due</h3></div><button id="homeOpenNoteRemindersButton" class="ghost" type="button">Open Notes</button></div>
-            ${noteReminders.length ? noteReminders.map((note) => `<div class="compact-row ${note.overdue ? "overdue" : ""}"><div><strong>${escapeHtml(note.title)}</strong><small>${note.overdue ? "Past due" : "Due today"} · ${escapeHtml(note.detail)}</small></div></div>`).join("") : `<div class="empty-inline">No note reminders due.</div>`}
-          </div>
           <div class="home-panel-section">
             <div class="card-label">Household</div><h3>Recent activity</h3>
             ${recentActivity.length ? recentActivity.map((entry) => `<div class="compact-row"><div><strong>${entry.icon} ${escapeHtml(entry.title)}</strong><small>${escapeHtml(entry.detail)} · ${formatShortDate(String(entry.at).slice(0, 10))}</small></div></div>`).join("") : `<div class="empty-inline">Nothing recent to show.</div>`}

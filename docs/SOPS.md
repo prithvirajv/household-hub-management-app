@@ -743,7 +743,7 @@ The overnight pipeline (lib/linked-apply.js) and the in-app import (app.js `addB
 
 ## UX pass (Dec 2026)
 
-- Home: **Action needed** (past due / due today) sits right under Next up; the **What's new** card is the last card of the main column.
+- Home: one **To do** card (`.home-todo`) holds calendar items past due or due today, open bills and goals (first five, the rest under "N more bills and goals") and note reminders, one line each; the side column keeps only Recent activity. On a phone the page header is tighter (36px icons), section tabs wrap instead of scrolling, and the Print button is hidden. It sits right under Next up; the **What's new** card is the last card of the main column.
 - Notes: composer with colour swatches and the 📌 pin; `.notes-more-views` holds Archive, Trash and Edit labels; `.note-progress` on checklist cards; ⋮ → `data-note-all-to-plan` copies a note's open items to today's Plan through `planNoteItems` / `planTaskFromNoteItem` (skips items already in Plan, with Undo).
 - Transactions: `ledgerSearch` / `ledgerSearchMatches` (every word must appear in payee, note, subcategory, account, date or amount). A search lifts the month limit for the ledger list only; Bank stream is untouched. The input re-draws after a 250 ms pause and restores focus and caret.
 - Budget: `budgetSoFarHtml` ("This month so far") uses `plannedTotal`, `spentTotal` and `spentByLine`, so it matches the lists below it.

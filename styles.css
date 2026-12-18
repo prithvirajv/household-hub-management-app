@@ -11319,3 +11319,38 @@ button.report-subcategory-row:last-of-type { border-bottom: none; }
 @media (max-width: 760px) { .card-due-row { grid-template-columns: 6.5rem minmax(0, 1fr); } .card-due-row > div { grid-column: 1 / -1; } }
 
 .cash-details > summary { cursor: pointer; padding: 0.5rem 0.2rem; font-weight: 700; font-size: 0.88rem; }
+
+/* ---- Home: one to-do list, one line per item ---- */
+.home-todo, .home-side-panel { --row-gap: 0.35rem; }
+.home-todo .compact-row, .home-side-panel .compact-row { flex-wrap: nowrap; padding: 0.4rem 0.6rem; gap: 0.55rem; margin-top: 0.3rem; }
+.home-todo .compact-row > div:first-child, .home-todo .compact-row-icon + div,
+.home-side-panel .compact-row > div:first-child { flex: 1 1 0; min-width: 0; }
+.home-todo .compact-row strong, .home-side-panel .compact-row strong { display: inline; font-size: 0.9rem; }
+.home-todo .compact-row small, .home-side-panel .compact-row small { display: block; margin-top: 0.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-todo .compact-row strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-todo .compact-row > button, .home-todo .compact-row .chore-complete-group { flex: 0 0 auto; }
+.home-todo .compact-row-icon { width: 24px; height: 24px; min-width: 24px; }
+.home-todo .home-more { margin-top: 0.3rem; }
+.home-todo .compact-row button, .home-todo .compact-row .pill-button { min-height: 32px; height: 32px; padding: 0 0.7rem; font-size: 0.8rem; }
+.home-todo .compact-row .icon-button { width: 32px; min-width: 32px; padding: 0; }
+.home-todo .compact-row .chore-complete-group { display: flex; gap: 0.35rem; align-items: center; }
+@media (max-width: 760px) {
+  /* A phone: the title may use two lines, so the buttons never squeeze it down to "Credit card pay…". */
+  .home-todo .compact-row strong { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .home-todo .compact-row small { white-space: normal; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
+  .topbar-actions .icon-button, .topbar-actions .month-control input[type="month"] { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
+  .topbar-actions .month-control input[type="month"] { width: auto; }
+  .topbar { grid-template-columns: minmax(0, 1fr) repeat(5, 36px); gap: 0.3rem; margin-bottom: 0.3rem; }
+  .topbar-actions .notification-bell-wrap .icon-button { width: 36px; }
+  .topbar-actions #signOutButton { min-height: 32px; height: 32px; }
+  #viewTitle { margin: 0; }
+  .home-status-line { margin: 0; font-size: 0.8rem; }
+}
+@media (max-width: 760px) { .topbar-actions #signOutButton { white-space: nowrap; padding: 0 0.5rem; font-size: 0.85rem; } }
+@media (max-width: 760px) {
+  /* Section tabs wrap onto a second line instead of running off the edge (Goals and Partners were cut off). */
+  .view-tabs { flex-wrap: wrap; overflow: visible; border-radius: 18px; }
+  .view-tabs > * { flex: 1 1 auto; text-align: center; }
+  /* Print is a desktop job: it no longer takes a row of its own on a phone. */
+  .budget-print-row { display: none; }
+}

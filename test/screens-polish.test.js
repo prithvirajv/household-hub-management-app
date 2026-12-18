@@ -457,6 +457,9 @@ test("Notes: the composer uses colour swatches and a pin, the top bar tucks Arch
 test("Home: Action needed comes right after Next up and What's new moves to the end of the main column", () => {
   const home = app.slice(app.indexOf("function renderHome() {"), app.indexOf('<div class="side-stack">', app.indexOf("function renderHome() {")));
   assert.ok(home.indexOf("Past due and due today") < home.indexOf("renderHomeSchoolCard()"));
+  // One to-do list: calendar items, bills and goals, and note reminders share the card; the side column keeps only Recent activity.
+  assert.ok(home.includes('<section class="card home-todo">') && home.includes("billsAndGoals.slice(0, 5).map(row)") && home.includes("noteReminders.map((note)"));
+  assert.ok(!app.includes("Needs funding or payment") && !app.includes("homeOpenNoteRemindersButton\" class"));
   assert.ok(home.lastIndexOf("renderWhatsNewCard()") > home.indexOf("renderPlanSuggestionsCard()"));
   assert.ok(!home.slice(0, home.indexOf("renderHomeBriefingCard()")).includes("renderWhatsNewCard()"));
 });
