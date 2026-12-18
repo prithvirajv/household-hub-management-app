@@ -11471,3 +11471,7 @@ button.report-subcategory-row:last-of-type { border-bottom: none; }
 
 /* Home: month-end check-in */
 .month-end-list { margin: 0.3rem 0 0.6rem; padding-left: 1.2rem; display: grid; gap: 0.25rem; }
+
+html[data-theme="dark"] .home-safe-amount { color: #5fd3a6; }
+html[data-theme="dark"] .home-safe-low .home-safe-amount { color: #f0c15a; }
+html[data-theme="dark"] .home-safe-short .home-safe-amount { color: #ff9b94; }
