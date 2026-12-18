@@ -11354,3 +11354,10 @@ button.report-subcategory-row:last-of-type { border-bottom: none; }
   /* Print is a desktop job: it no longer takes a row of its own on a phone. */
   .budget-print-row { display: none; }
 }
+
+/* Payslip contributions (401(k), ESPP) on a paycheck: account, amount and start date on one line. */
+.payslip-contributions { display: grid; gap: 0.4rem; }
+.payslip-contributions > small { color: var(--muted); font-weight: 700; }
+.payslip-contribution-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 0.4rem; align-items: center; padding: 0.4rem; border-radius: 6px; background: var(--soft-blue); }
+.payslip-contribution-row select { grid-column: 1 / -1; }
+.payslip-contribution-row select, .payslip-contribution-row input { min-width: 0; width: 100%; }

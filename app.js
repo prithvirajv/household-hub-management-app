@@ -5145,6 +5145,17 @@ function renderPaychecks() {
                 <label class="paycheck-recurrence-field">Repeat<select data-paycheck-recurrence="${index}" aria-label="How often ${escapeHtml(paycheck.name)} repeats">${Object.entries(paycheckRecurrenceLabels).map(([value, label]) => `<option value="${value}" ${paycheck.recurrence === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
                 ${isRecurring ? `<label class="paycheck-recurrence-field">End date (optional)<input type="date" data-paycheck-end-date="${index}" value="${paycheck.endDate || ""}" aria-label="Stop ${escapeHtml(paycheck.name)} from repeating after this date"></label>` : ""}
                 ${state.accounts.length ? `<label class="paycheck-recurrence-field">Deposit to<select data-paycheck-deposit-account="${index}" aria-label="Deposit account for ${escapeHtml(paycheck.name)}"><option value="">Not linked</option>${accountOptions(paycheck.depositAccountId || "", { excludeType: "credit_card" })}</select></label>` : ""}
+                <div class="payslip-contributions">
+                  <small>Taken out of the payslip into another account (401(k), ESPP)</small>
+                  ${(paycheck.contributions || []).map((contribution) => `
+                    <div class="payslip-contribution-row">
+                      <select data-contribution-account="${index}:${contribution.id}" aria-label="Account that receives this contribution">${accountOptions(contribution.accountId, { excludeType: "credit_card" })}</select>
+                      <input class="money-input" type="number" min="0" step="0.01" data-contribution-amount="${index}:${contribution.id}" value="${contribution.amount}" aria-label="Amount taken each pay date">
+                      <input type="date" data-contribution-since="${index}:${contribution.id}" value="${escapeHtml(contribution.since || "")}" aria-label="Count from this pay date">
+                      <button class="icon-button danger-button" data-remove-contribution="${index}:${contribution.id}" type="button" aria-label="Remove this contribution">×</button>
+                    </div>`).join("")}
+                  ${state.accounts.some((account) => account.type !== "credit_card") ? `<button class="ghost" data-add-contribution="${index}" type="button">+ Add a payslip contribution</button><small class="muted">Each pay date from the date shown adds the amount to that account. What lands in the bank stays as typed above, so type the take-home amount.</small>` : `<small class="muted">Add the account on the Wealth page first.</small>`}
+                </div>
                 ${occurrencesThisMonth.length ? `<div class="pay-dates-this-month">
                   <small>Pay dates in ${formatMonth(state.budget.month)} (edit or delete individually)</small>
                   ${occurrencesThisMonth.map((occurrence) => `
@@ -16882,6 +16893,39 @@ function bindViewEvents() {
       render();
     });
   });
+
+  // Payslip contributions (401(k), ESPP): money that leaves the payslip and goes straight into another account.
+  const contributionOf = (key) => {
+    const [index, id] = String(key).split(":");
+    const paycheck = state.paychecks[Number(index)];
+    return { paycheck, contribution: paycheck?.contributions?.find((item) => item.id === id) };
+  };
+  document.querySelectorAll("[data-add-contribution]").forEach((button) => button.addEventListener("click", () => {
+    const paycheck = state.paychecks[Number(button.dataset.addContribution)];
+    if (!paycheck) return;
+    const target = state.accounts.find((account) => account.type !== "credit_card" && !account.closedAt) || state.accounts.find((account) => account.type !== "credit_card");
+    if (!target) return;
+    (paycheck.contributions ||= []).push({ id: uniqueId("contribution"), accountId: target.id, amount: 0, since: dateKey(new Date()) });
+    paycheckMoreOpen.add(paycheck.id || String(button.dataset.addContribution));
+    autosaveState();
+    render();
+  }));
+  document.querySelectorAll("[data-contribution-account]").forEach((select) => select.addEventListener("change", () => {
+    const { contribution } = contributionOf(select.dataset.contributionAccount);
+    if (contribution) { contribution.accountId = select.value; autosaveState(); render(); }
+  }));
+  document.querySelectorAll("[data-contribution-amount]").forEach((input) => input.addEventListener("change", () => {
+    const { contribution } = contributionOf(input.dataset.contributionAmount);
+    if (contribution) { contribution.amount = Math.max(0, Number(input.value) || 0); autosaveState(); render(); }
+  }));
+  document.querySelectorAll("[data-contribution-since]").forEach((input) => input.addEventListener("change", () => {
+    const { contribution } = contributionOf(input.dataset.contributionSince);
+    if (contribution && input.value) { contribution.since = input.value; autosaveState(); render(); }
+  }));
+  document.querySelectorAll("[data-remove-contribution]").forEach((button) => button.addEventListener("click", () => {
+    const { paycheck, contribution } = contributionOf(button.dataset.removeContribution);
+    if (paycheck && contribution) { paycheck.contributions = paycheck.contributions.filter((item) => item !== contribution); autosaveState(); render(); }
+  }));
 
   document.querySelectorAll("[data-paycheck-deposit-account]").forEach((select) => {
     select.addEventListener("change", () => {

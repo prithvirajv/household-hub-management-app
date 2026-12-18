@@ -784,3 +784,8 @@ Scheduler job `familyloop-price-refresh` (02:30 America/New_York, before the 03:
 ## Expiry reminders
 
 Sent by the daily `familyloop-bill-reminders` Cloud Scheduler job (`/api/internal/bill-reminders`), only to people who turned them on in Profile. No job of its own. What was sent is kept in `plans.expiryServer`.
+
+## Payslip contributions (401(k), ESPP)
+
+- A paycheck may carry `contributions: [{ id, accountId, amount, since }]` (Paychecks page, inside "Change dates, repeat or deposit account"). `paycheckContributionsInto()` in `lib/shared-logic.js` adds each pay date on or after `since` to that account inside `accountCashBalance`, so account balances, net worth and its trend all agree; one-time and bonus paychecks count once, recurring ones count one per materialized occurrence (a deleted pay date adds nothing). The paycheck's own `amount` is still the take-home deposited to `depositAccountId`. The phone app has the same function in `src/wealthLogic.ts`; the phone has no editor for it yet, it only reads what web saved.
+- `since` defaults to the day the row is added, so a long-running paycheck does not retroactively pile onto an opening balance that was already typed in. Tests: `test/payslip-contributions.test.js`.

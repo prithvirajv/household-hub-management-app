@@ -502,6 +502,16 @@ Each entry shows its name, amount and the budget lines it feeds. Its date, repea
    lines until it's fully assigned.
 4. Optionally set **Deposit to account** (under Wealth) so that account's
    balance reflects the deposit automatically.
+5. **Money taken out of the payslip (401(k), ESPP).** Type the take-home
+   amount as the paycheck, then open "Change dates, repeat or deposit account"
+   and use **+ Add a payslip contribution**: pick the account (the 401(k) or
+   ESPP you added in Wealth), the amount taken each pay date, and the date to
+   count from (today by default, so older pay dates do not change a balance you
+   already typed in). Each pay date from then on adds the amount to that
+   account's balance and to net worth, while the bank deposit stays the
+   take-home. Deleting a single pay date skips its contribution too. If the
+   account is linked to a bank or broker feed, the feed's own balance still
+   wins, so there is nothing to add by hand.
 
 **Income from your linked accounts (automatic)**
 - When a linked account shows the same payer depositing a similar amount on a
