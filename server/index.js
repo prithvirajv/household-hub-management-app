@@ -31,6 +31,7 @@ const { buildMonthlyDigest, lastMonthKey, currentMonthKey } = require("./monthly
 const { overspendLines, newOverspend, buildOverspendEmail } = require("./overspend-alerts");
 const { billReminders, buildBillEmail, todayKeyIn } = require("./bill-reminders");
 const { expiringDocuments, expiryStage, expiryWhen } = require("../lib/expiry");
+const { publicFiles } = require("./public-files");
 const { holdingSymbols, applyQuotes } = require("./price-refresh");
 const { buildWeeklyDigest } = require("./weekly-digest");
 const { RECIPE_IMPORT_SYSTEM, RECIPE_VIDEO_TYPES, RECIPE_VIDEO_MAX_BYTES, buildRecipeImportParts, validateRecipeImportRequest, parseRecipeDraft, RECIPE_COMPARE_SYSTEM, validateRecipeCompareRequest, buildRecipeCompareParts, parseRecipeCompare, createImportLimiter } = require("../lib/recipe-import");
@@ -174,18 +175,7 @@ app.use("/api/internal/receipt-mail", express.json({ limit: "4mb" })); // a forw
 app.use("/api/state", express.json({ limit: HOUSEHOLD_STATE_BODY_LIMIT_BYTES }));
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser(SESSION_SECRET));
-app.use(express.static(path.join(__dirname, ".."), {
-  // Without this, express.static's own default-index behavior serves
-  // index.html for "/" before the explicit welcome.html route below ever
-  // runs - "index" only affects directory requests, so /index.html itself
-  // is unaffected and still serves normally.
-  index: false,
-  setHeaders(res, filePath) {
-    if (/\.(html|css|js)$/.test(filePath)) {
-      res.setHeader("Cache-Control", "no-store");
-    }
-  }
-}));
+app.use(publicFiles(path.join(__dirname, ".."), express)); // only the files the app needs; see public-files.js
 
 const mailTransport = SMTP_HOST
   ? nodemailer.createTransport({
@@ -5868,9 +5858,6 @@ if (TEST_EXPOSE_NOTIFICATIONS) {
   });
 }
 
-app.get("/", (_req, res) => {
-  res.sendFile(path.join(__dirname, "..", "welcome.html"));
-});
 
 // Public - no session. The token itself is the access credential (same
 // model as any "anyone with the link" share), so intentionally reachable

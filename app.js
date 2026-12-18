@@ -1072,7 +1072,7 @@ function billAndGoalReminders() {
     .filter((line) => line.dueDay && Number(line.planned || 0) > spentByLine(line.id))
     .map((line) => ({
       id: `bill:${line.id}`,
-      title: `${line.name} payoff due`,
+      title: `${line.name} due`,
       detail: `Due day ${line.dueDay} · ${money.format(Number(line.planned || 0) - spentByLine(line.id))} left`
     }));
   const goalReminders = (state.goals?.sinkingFunds || [])
@@ -3364,6 +3364,7 @@ function cashOutlookChartHtml(outlook, floor) {
   </div>`;
 }
 
+let cashDetailsOpen = false; // kept across re-draws, so typing a card's due day does not fold the section away
 function cashOutlookCardHtml() {
   const data = cashOutlookData();
   const head = `<div class="card-label">Looking ahead</div><h3>Will your checking cover what is coming?</h3>`;
@@ -3382,6 +3383,7 @@ function cashOutlookCardHtml() {
       : `It stays above ${money.format(settings.floor)} for the next ${CASH_OUTLOOK_DAYS} days.`}</p>
     ${hasPay ? "" : `<p class="fc-warning">No paydays found ahead, so only money going out is counted. <button type="button" class="ghost" data-goto-view="paychecks">Set your pay to repeat</button></p>`}
     ${cashOutlookChartHtml(outlook, settings.floor)}
+    <details data-keep-open class="cash-details" data-cash-details ${cashDetailsOpen ? "open" : ""}><summary>What is coming, card dates and settings</summary>
     ${cardsOwed > 0 ? `<p class="muted">You also owe ${money.format(cardsOwed)} on cards with no due date below. Paying all of it would take the lowest point to ${money.format(outlook.lowest.balance - cardsOwed)}.</p>` : ""}
     ${cardDueFieldsHtml(data.cards)}
     <div class="cash-events">${events.slice(0, 8).map(row).join("") || `<div class="empty-inline">No paydays or bills with a date in this time.</div>`}</div>
@@ -3392,6 +3394,7 @@ function cashOutlookCardHtml() {
       <label class="fc-check"><input type="checkbox" data-cash-setting="savings" ${settings.savings ? "checked" : ""}> Include savings accounts</label>
     </div>
     <small class="muted">From your paychecks, bills with a due date, scheduled payments${settings.everyday ? " and the last 90 days of other spending from these accounts" : ""}.${onCard ? ` ${onCard} bill${onCard === 1 ? "" : "s"} you pay by card ${onCard === 1 ? "is" : "are"} counted through your card payments.` : ""} An estimate: check your bank before moving money.</small>
+    </details>
   </section>`;
 }
 
@@ -3455,6 +3458,7 @@ function repeatingChargesCardHtml() {
 
 function bindMoneyAheadEvents() {
   const save = (change) => { change(); autosaveState(); render(); };
+  document.querySelector("[data-cash-details]")?.addEventListener("toggle", (event) => { cashDetailsOpen = event.currentTarget.open; });
   document.querySelectorAll("[data-card-due-day]").forEach((input) => input.addEventListener("change", () => save(() => {
     const account = state.accounts.find((item) => item.id === input.dataset.cardDueDay);
     const day = Math.round(Number(input.value));
@@ -11392,7 +11396,7 @@ function renderHelp() {
         "<strong>By category</strong> on the right totals your recurring bills per budget category.",
         "To add a bill or change an amount, select <strong>Open Budget</strong>.",
         "<strong>Will your checking cover what is coming?</strong> looks 45 days ahead from your paychecks, bills and scheduled payments, and shows the lowest your balance gets. Set <strong>Warn me below</strong> to the cushion you want; Home warns you when it is within 30 days.",
-        "Under <strong>Card payment dates</strong>, give each card its due day, and type the statement amount when it arrives, so the payment comes out on the right day. Home lists a card payment due within a week.",
+        "Open <strong>What is coming, card dates and settings</strong>; under <strong>Card payment dates</strong>, give each card its due day, and type the statement amount when it arrives, so the payment comes out on the right day. Home lists a card payment due within a week.",
         "<strong>Charges that repeat</strong> lists monthly and yearly charges found in your transactions and marks price rises. Select × on one you do not need to watch."
       ],
       tips: ["Marking a bill paid here also clears it from Home's Bills &amp; Goals card - they are the same reminder."] },
