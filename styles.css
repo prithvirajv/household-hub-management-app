@@ -10662,7 +10662,7 @@ html[data-theme="dark"] :is(.bills-due-good, .bills-paid-check, .budget-ledger-c
 
 /* Contrast groups from the layout check: green text on dark panels (ghost-accent buttons, "N more" summaries, Help tips, today in the Plan week), the small
    "$N left" notes on the Budget's tinted rows in light mode, and a tap-sized "Add income" link. */
-html[data-theme="dark"] :is(.ghost-accent, .calendar-agenda-day > h4 > em, .home-more > summary, .help-tips strong, .plan-week-day.today .plan-week-day-number, .plan-week-day-count, .help-toc-link:hover) { --green: #6ee5be; }
+html[data-theme="dark"] :is(.ghost-accent, .home-more > summary, .help-tips strong, .plan-week-day.today .plan-week-day-number, .plan-week-day-count, .help-toc-link:hover, .calendar-agenda-day > h4 > em) { --green: #6ee5be; }
 .category-name small { color: var(--green-ink); }
 .link-button { min-height: 24px; }
 /* The ink for green text on a green tint, in dark mode: the light-mode mix sinks into dark panels (tag chips, quick-add buttons, "$N left"). */
