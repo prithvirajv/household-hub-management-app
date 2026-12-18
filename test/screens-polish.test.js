@@ -123,6 +123,7 @@ test("test servers get a free port from the OS, never a guessed one another serv
   const helpers = read("test/helpers.js");
   assert.ok(helpers.includes("probe.listen(0") && !helpers.includes("Math.random"));
   assert.ok(helpers.includes("Test server exited early") && helpers.includes('server.kill("SIGKILL")'));
+  assert.ok(helpers.includes("portTaken") && helpers.includes("EADDRINUSE") && helpers.includes("--- server output ---"), "a port taken in between is retried and any other early exit shows what the server printed");
   assert.ok(!read("test/auth.integration.test.js").includes("Math.random"));
 });
 

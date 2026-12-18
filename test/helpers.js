@@ -16,9 +16,23 @@ function pickPort() {
   });
 }
 
-async function waitForServer(baseUrl, server) {
+// What the server printed, kept (last ~4 KB) so a server that exits early says why instead of just "exited early".
+function captureOutput(server) {
+  const box = { text: "" };
+  const keep = (chunk) => { box.text = (box.text + chunk).slice(-4000); };
+  if (server.stdout) server.stdout.on("data", keep);
+  if (server.stderr) server.stderr.on("data", keep);
+  return box;
+}
+
+async function waitForServer(baseUrl, server, output) {
   for (let attempt = 0; attempt < 300; attempt += 1) {
-    if (server && server.exitCode !== null) throw new Error(`Test server exited early (code ${server.exitCode})`);
+    if (server && server.exitCode !== null) {
+      const error = new Error(`Test server exited early (code ${server.exitCode})${output && output.text ? `\n--- server output ---\n${output.text.trim()}` : ""}`);
+      error.exitedEarly = true;
+      error.portTaken = Boolean(output && /EADDRINUSE|address already in use/i.test(output.text));
+      throw error;
+    }
     try {
       const response = await fetch(`${baseUrl}/readyz`);
       if (response.ok) return;
@@ -30,7 +44,22 @@ async function waitForServer(baseUrl, server) {
   throw new Error("Test server did not become ready");
 }
 
+// The OS hands out a free port, it is released, and only then does the server bind it, so another test starting at the same moment can take it
+// in between. When the server dies because its port was taken, try again with a new one; any other early exit fails with the server's own output.
 async function startTestServer(env = {}) {
+  let lastError;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      return await startTestServerOnce(env);
+    } catch (error) {
+      lastError = error;
+      if (!error.portTaken) throw error;
+    }
+  }
+  throw lastError;
+}
+
+async function startTestServerOnce(env = {}) {
   const port = await pickPort();
   const baseUrl = `http://127.0.0.1:${port}`;
   const server = spawn(process.execPath, ["server/index.js"], {
@@ -47,7 +76,13 @@ async function startTestServer(env = {}) {
     },
     stdio: ["ignore", "pipe", "pipe"]
   });
-  await waitForServer(baseUrl, server);
+  const output = captureOutput(server);
+  try {
+    await waitForServer(baseUrl, server, output);
+  } catch (error) {
+    if (server.exitCode === null) server.kill("SIGKILL"); // never leave a half-started server behind
+    throw error;
+  }
 
   return {
     baseUrl,
