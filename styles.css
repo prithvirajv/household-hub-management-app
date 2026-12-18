@@ -11400,3 +11400,9 @@ button.report-subcategory-row:last-of-type { border-bottom: none; }
 .goal-ring-stats .split-stat { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0.15rem; }
 .goal-ring-stats .split-stat span { font-size: 0.75rem; color: var(--muted); }
 .goal-ring-stats .split-stat b { font-size: 0.95rem; white-space: normal; }
+
+/* Paychecks: the paychecks come first; assigning a bill to one is a smaller job below them. */
+.paycheck-assign { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 0.9rem; }
+.paycheck-assign h4 { margin: 0 0 0.15rem; font-size: 1rem; }
+.paycheck-assign > .muted { margin: 0 0 0.6rem; font-size: 0.85rem; }
+.paycheck-empty { margin: 0.8rem 0 0; }

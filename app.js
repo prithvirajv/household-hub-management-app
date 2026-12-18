@@ -5248,12 +5248,6 @@ function renderPaychecks() {
         ${payslipSuggestionHtml()}
         <section class="card">
           <div class="section-head"><div><span class="card-label">Cash flow</span><h3>Paycheck/Income plan</h3></div><button id="addPaycheckButton" type="button">+ Add paycheck/income</button></div>
-          <div class="paycheck-builder">
-            <label>Paycheck/Income<select id="paycheckSelect">${paycheckOptions}</select></label>
-            <label>Subcategory<select id="paycheckLineSelect">${lineOptions}</select></label>
-            <label>Amount<input id="paycheckAmountSelect" type="number" min="0" step="0.01" placeholder="150.48"></label>
-            <button id="assignBillButton" type="button">Assign bill</button>
-          </div>
           <div class="paycheck-grid">
             ${state.paychecks
               .map((paycheck, index) => ({ paycheck, index }))
@@ -5318,6 +5312,16 @@ function renderPaychecks() {
               </article>`;
             }).join("")}
           </div>
+          ${paycheckOptions ? `<div class="paycheck-assign">
+            <h4>Assign a bill to a paycheck</h4>
+            <p class="muted">Pick a paycheck, then the budget line and the amount it should cover.</p>
+            <div class="paycheck-builder">
+              <label>Paycheck/Income<select id="paycheckSelect">${paycheckOptions}</select></label>
+              <label>Subcategory<select id="paycheckLineSelect">${lineOptions}</select></label>
+              <label>Amount<input id="paycheckAmountSelect" type="number" min="0" step="0.01" placeholder="150.48"></label>
+              <button id="assignBillButton" type="button">Assign bill</button>
+            </div>
+          </div>` : `<p class="muted paycheck-empty">No paychecks yet. Press + Add paycheck/income above, type your take-home amount and how often you are paid.</p>`}
         </section>
       </div>
       <div class="side-stack">

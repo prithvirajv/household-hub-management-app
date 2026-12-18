@@ -803,4 +803,4 @@ Sent by the daily `familyloop-bill-reminders` Cloud Scheduler job (`/api/interna
 - **Undo**: `offerUndo()` toasts now also cover deleting a ledger transaction (this also forgets the "do not bring this bank row in again" signature), skipping one pay date and removing a payslip contribution.
 
 - **Page titles** say what the page is, with a short month ("Calendar · Dec 2026", "Bills · Dec 2026", "Income · Dec 2026", "Transactions · Dec 2026"; `shortMonthLabel()`), so a title no longer wraps and pushes Sign out onto a second row. An empty Transactions month shows a "Go to <latest month>" button (`data-jump-month`). A goal's Saved / Target / percent figures wrap by the room they have (`.goal-ring-stats`, `auto-fit`) and stack label over value, so on a phone they no longer break one letter per line.
-
+- **Paychecks page** lists the paychecks first; "Assign a bill to a paycheck" (`.paycheck-assign`, the `#paycheckSelect` form) sits below them, and a household with no paychecks sees a short hint instead of an empty form.

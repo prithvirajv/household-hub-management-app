@@ -43,3 +43,10 @@ test("an empty month points at the latest month that has transactions, and a goa
   const css = read("styles.css");
   assert.ok(css.includes("grid-template-columns: repeat(auto-fit, minmax(5.6rem, 1fr));"), "goal figures wrap by the room they have");
 });
+
+test("Paychecks lists the paychecks first, with assigning a bill to one below them and a hint when there are none", () => {
+  const page = app.slice(app.indexOf("function renderPaychecks() {"), app.indexOf('<div class="side-stack">', app.indexOf("function renderPaychecks() {")));
+  assert.ok(page.indexOf('class="paycheck-grid"') < page.indexOf('class="paycheck-builder"'), "the builder is no longer above the paychecks");
+  assert.ok(page.includes("Assign a bill to a paycheck") && page.includes("No paychecks yet."));
+  for (const id of ["paycheckSelect", "paycheckLineSelect", "paycheckAmountSelect", "assignBillButton"]) assert.ok(page.includes(`id="${id}"`), id);
+});
