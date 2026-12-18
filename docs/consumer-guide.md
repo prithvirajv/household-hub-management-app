@@ -1533,7 +1533,7 @@ access — safe to explore the whole app without setting anything up first.
 
 *Receipts by email: when a forwarded order email is read, a **✉️ Receipts by email** card appears on Home with the shop, date, items, and whether its bank charge is already linked or still being waited for (**Open receipts** goes to Transactions; **Got it** hides them).*
 
-*Print: **Budget → 🖨 Print this month** (planned, spent and left, line by line) and **Reports → 🖨 Print** (income and spending by month, spending by category, budget against actual for the range you picked).*
+*Print: **Budget → the 🖨 Print button in the top bar, next to Export** (since 2026-12 it no longer sits inside the page) (planned, spent and left, line by line) and **Reports → the same 🖨 Print button in the top bar** (income and spending by month, spending by category, budget against actual for the range you picked).*
 
 *On the phone: Journal entries can be starred (and show on the web too) and "On this day" appears; **More → Prices** (what things cost you, from your receipts) and **More → Investments** (total, accounts, biggest positions) are read-only screens.*
 
@@ -1610,6 +1610,8 @@ access — safe to explore the whole app without setting anything up first.
 **App lock** (phone app only, More > Profile > App lock): turns on Face ID, fingerprint or your phone's passcode when FamilyLoop opens and when you come back to it after a minute or more away. It is kept on that phone and does not change your account. If Face ID stops working, **Sign out instead** on the lock screen is always there. It needs the newest build of the phone app.
 
 **Tax sheet** (Reports, **Year**): tag your transactions in Activity, for example charity, medical or work, and this card adds them up by tag for the year. Download one tag or all of them as a spreadsheet, or **Print summary** for a one-page report (the print window can save a PDF) to hand to your tax preparer. Under **Looks tax-related** it suggests tags: pharmacies and clinics as medical, charities as charity, and any payee you have already tagged before. **Tag** applies it to all of that payee's charges this year (Undo works); **No** stops it being suggested.
+
+**Budget page order:** the Flow card (where this month's income is allocated) is first, then This month so far; **Earlier months** (bills paid but planned at $0) starts collapsed under its title, press **Show** to fix them.
 
 **Hide / Show** (long pages): some cards have a **Hide** or **Show** button at the top right, for example the Tax sheet, Budget vs Expense and Cash flow breakdown in Reports, Due-date flow in Paycheck/Income, Included areas in Sharing and Chore rotation in Calendar. Collapsed, a card keeps only its title (the Tax sheet also shows how many tags and the total). Your choice is remembered on that device.
 

@@ -2302,6 +2302,7 @@ function renderShell() {
   $(".month-control").hidden = isAdminView || isNotesView || isHelpView || isRecipesView || isGoalsView || isWealthView || isJournalView || isPlanView || isDocumentsView || isDecisionsView || isIousView || currentView === "forecast" || currentView === "partners" || currentView === "investments" || currentView === "prices" || isProfileView || isHomeView || currentView === "calculators";
   $("#syncButton").hidden = isAdminView || isHelpView;
   $("#downloadCsvButton").hidden = isAdminView || isNotesView || isHelpView || isJournalView || isPlanView || isDocumentsView || isDecisionsView || isIousView || currentView === "forecast" || currentView === "partners" || currentView === "investments" || currentView === "prices" || isProfileView || isHomeView || currentView === "calculators";
+  $("#printPageButton").hidden = !(currentView === "budget" || currentView === "reports"); // the pages that have something laid out for paper
   renderNav();
   renderMobileTabBar();
   renderNotificationBell();
@@ -2438,6 +2439,7 @@ const COLLAPSIBLE_CARDS = [
   { view: "paychecks", title: /^due-date flow/i, key: "paychecks.flow", collapsed: true },
   { view: "sharing", title: /^included areas/i, key: "sharing.areas", collapsed: true },
   { view: "budget", title: /^margin moves/i, key: "budget.margin", collapsed: true },
+  { view: "budget", title: /paid but planned at \$0/i, key: "budget.historyfix", collapsed: true },
   { view: "calendar", title: /^chore rotation/i, key: "calendar.rotation", collapsed: true },
   { view: "calendar", title: /^birthdays/i, key: "calendar.birthdays", collapsed: false },
   { view: "wealth", title: /^debt payoff tracker/i, key: "wealth.debts", collapsed: false },
@@ -4122,10 +4124,9 @@ function renderBudget() {
   return `
     <section class="work-grid transactions-grid">
       <div class="main-stack">
-        <div class="budget-print-row"><button type="button" class="ghost" data-print-budget title="Print this month's budget: planned against spent, line by line">🖨 Print this month</button></div>
+        ${budgetEnvelopeFlowHtml()}
         ${budgetSoFarHtml()}
         ${budgetHistoryFixHtml()}
-        ${budgetEnvelopeFlowHtml()}
         <section class="budget-ledger-card card">
           <div class="budget-ledger-head ${state.accounts.length ? "has-accounts" : ""}">
             <div><h3>Income</h3></div>
@@ -11662,7 +11663,7 @@ function renderReports() {
   const themeSwatches = [["fresh", "Fresh"], ["sunset", "Sunset"], ["ocean", "Ocean"]];
   return `
     <section class="card reports-toolbar">
-      <div class="section-head"><div><span class="card-label">Reports</span><h3>Scope</h3></div><button type="button" class="ghost" data-print-reports title="Print this range: income and spending, spending by category, budget against actual">🖨 Print</button></div>
+      <div class="section-head"><div><span class="card-label">Reports</span><h3>Scope</h3></div></div>
       <div class="reports-toolbar-fields">
         <div class="reports-scope-pills" role="group" aria-label="Time range">
           ${scopePills.map(([value, label]) => `<button type="button" class="${scope.type === value ? "active" : ""}" data-reports-scope-type="${value}">${label}</button>`).join("")}
@@ -22839,6 +22840,12 @@ $("#downloadCsvButton").addEventListener("click", () => {
   openExportReportDialog(currentView);
 });
 
+// Print lives next to Export in the header (not inside each page): Budget prints the month, Reports prints the range on screen.
+$("#printPageButton").addEventListener("click", () => {
+  if (currentView === "budget") printBudgetPage();
+  else if (currentView === "reports") printReportsPage();
+});
+
 $("#closeExportReportDialogButton").addEventListener("click", () => $("#exportReportDialog").close());
 $("#cancelExportReportButton").addEventListener("click", () => $("#exportReportDialog").close());
 $("#exportReportSection").addEventListener("change", updateExportReportScopeFields);
@@ -25050,7 +25057,7 @@ document.addEventListener("click", (event) => {
     if ("homeOpenReceipts" in homeReceipts.dataset) void goToViewAndRun("transactions", () => {}); else render();
     return;
   }
-  const target = event.target.closest("[data-export-investments], [data-export-prices], [data-export-partners-statement], [data-export-ious], [data-download-everything], [data-journal-entry-copy], [data-journal-entry-share], [data-journal-entry-print], [data-journal-photo], [data-iou-copy-reminder], [data-iou-share], [data-iou-venmo], [data-note-copy-text], [data-note-print], [data-note-clear-checks], [data-grocery-copy], [data-grocery-to-note], [data-grocery-print], [data-recipe-print], [data-recipe-copy], [data-plan-copy-day], [data-plan-print-day], [data-journal-import], [data-print-budget], [data-print-reports]");
+  const target = event.target.closest("[data-export-investments], [data-export-prices], [data-export-partners-statement], [data-export-ious], [data-download-everything], [data-journal-entry-copy], [data-journal-entry-share], [data-journal-entry-print], [data-journal-photo], [data-iou-copy-reminder], [data-iou-share], [data-iou-venmo], [data-note-copy-text], [data-note-print], [data-note-clear-checks], [data-grocery-copy], [data-grocery-to-note], [data-grocery-print], [data-recipe-print], [data-recipe-copy], [data-plan-copy-day], [data-plan-print-day], [data-journal-import]");
   if (!target) return;
   const data = target.dataset;
   if ("exportInvestments" in data) {
@@ -25160,10 +25167,6 @@ document.addEventListener("click", (event) => {
   } else if ("planPrintDay" in data) {
     const label = new Date(`${planSelectedDate}T00:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
     printHtmlDocument(`Plan · ${label}`, `<h1>${escapeHtml(label)}</h1><ul>${planDayLines().map((line) => `<li class="chk"><span class="box"></span><span class="${line.done ? "done" : ""}">${line.time ? `<b>${escapeHtml(line.time)}</b> ` : ""}${escapeHtml(line.title)}</span></li>`).join("")}</ul>`);
-  } else if ("printBudget" in data) {
-    printBudgetPage();
-  } else if ("printReports" in data) {
-    printReportsPage();
   } else if ("journalImport" in data) {
     $("#journalImportInput")?.click();
   }

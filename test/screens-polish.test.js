@@ -665,7 +665,9 @@ test("Journal export bundles photos in a zip (stored, with a reader for Import),
 test("Profile: sample of the monthly email and overspend alerts; Home: receipts that arrived by email; Budget and Reports print", () => {
   for (const part of ['id="monthlyDigestSampleButton"', 'box: "overspendAlertBox"', 'privateData.plans.overspendAlert = event.target.checked;', '"/api/monthly-digest/sample"',
     "function newEmailReceipts()", "function renderHomeEmailReceiptsCard()", "data-home-open-receipts", "data-home-seen-receipts", "receipt.source === \"email\" && receipt.status === \"read\"",
-    "data-print-budget", "data-print-reports", "function printBudgetPage()", "function printReportsPage()"]) assert.ok(app.includes(part), part);
+    'id="printPageButton"', "function printBudgetPage()", "function printReportsPage()"]) assert.ok(app.includes(part) || fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8").includes(part), part);
+  assert.ok(app.includes('$("#printPageButton").addEventListener("click"') && app.includes('currentView === "budget") printBudgetPage()') && app.includes('currentView === "reports") printReportsPage()'), "the header Print button prints Budget and Reports");
+  assert.ok(!app.includes("data-print-budget") && !app.includes("data-print-reports"), "no second Print button inside the pages");
   assert.ok(app.includes('(currentView === "transactions" || currentView === "home") && !receiptInboxLoading'), "Home loads the receipt list");
 });
 
