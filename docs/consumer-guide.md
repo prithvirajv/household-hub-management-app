@@ -1606,6 +1606,8 @@ access — safe to explore the whole app without setting anything up first.
 
 **Price went up** (Home, "A charge worth a look", and the unusual-charge alert if you have it on): a charge that held the same price for a while and has just gone up, for example Streamly from $9.99 to $12.99. That's fine hides it.
 
+**App lock** (phone app only, More > Profile > App lock): turns on Face ID, fingerprint or your phone's passcode when FamilyLoop opens and when you come back to it after a minute or more away. It is kept on that phone and does not change your account. If Face ID stops working, **Sign out instead** on the lock screen is always there. It needs the newest build of the phone app.
+
 **Tax sheet** (Reports, **Year**): tag your transactions in Activity, for example charity, medical or work, and this card adds them up by tag for the year. Download one tag or all of them as a spreadsheet to hand to your tax preparer. A transaction with two tags shows under both, so do not add the tags together.
 
 **Allowance** (Calendar): when you add or edit a chore, type an amount in "Allowance each time it is done". Each person who marks it done earns that amount, and the Allowance card adds it up. Press **Paid** when you hand it over; the count starts again from that day.
