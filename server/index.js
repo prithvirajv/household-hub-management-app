@@ -29,6 +29,7 @@ const { uploadGeminiVideo, deleteGeminiFile } = require("./gemini-files");
 const { plansForBrowser, plansWithStoredFeeds, registerCanvasRoutes, buildSchoolDigest } = require("./canvas-feeds");
 const { buildMonthlyDigest, lastMonthKey, currentMonthKey } = require("./monthly-digest");
 const { overspendLines, newOverspend, buildOverspendEmail } = require("./overspend-alerts");
+const { newOddCharges, buildOddChargeEmail } = require("./odd-charge-alerts");
 const { billReminders, buildBillEmail, todayKeyIn } = require("./bill-reminders");
 const { expiringDocuments, expiryStage, expiryWhen } = require("../lib/expiry");
 const { publicFiles } = require("./public-files");
@@ -4530,6 +4531,32 @@ async function sendExpiryReminders() {
   return sent;
 }
 
+// Emails (and pushes) people who turned on odd-charge alerts in Profile: a charge far above its payee's usual, or a new monthly subscription. Each charge once.
+async function sendOddChargeAlerts() {
+  let sent = 0;
+  for (const person of await peopleWithPlanFlag("oddChargeAlerts")) {
+    try {
+      if (!person.householdId) continue;
+      const loaded = await loadHouseholdStateVersioned(person.householdId);
+      if (!loaded) continue;
+      const todayKey = todayKeyIn(await householdTimeZone(person.householdId));
+      const already = person.plans?.oddServer?.sent || [];
+      const fresh = newOddCharges(loaded.state, todayKey, already);
+      const email = buildOddChargeEmail({ charges: fresh, currency: loaded.state.household?.currency, name: String(person.name || "").split(" ")[0] });
+      if (!email) continue;
+      const result = await sendTransactionalEmail({ to: person.email, subject: email.subject, text: email.text, html: `<pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(email.text)}</pre>` });
+      if (result?.error) continue;
+      await pushToUser(person.userId, email.subject);
+      const latest = (await loadStoredPlans(person.userId)) || person.plans;
+      await saveStoredPlans(person.userId, { ...latest, oddServer: { sent: [...already, ...fresh.map((charge) => charge.id)].slice(-120) } });
+      sent += 1;
+    } catch (error) {
+      console.error("Odd-charge alert failed for one person:", error.message);
+    }
+  }
+  return sent;
+}
+
 // Bill reminders, for people who turned them on in Profile. Called daily by Cloud Scheduler: an email and a phone notification two days before a monthly
 // bill is due when it is unpaid, and the day after it was due when it still is. What was sent is recorded so a retry never repeats it.
 app.post("/api/internal/bill-reminders", requireNotificationSecret, async (req, res, next) => {
@@ -4562,7 +4589,9 @@ app.post("/api/internal/bill-reminders", requireNotificationSecret, async (req, 
     }
     // The same daily run also tells people about documents that are expiring.
     const expiring = await sendExpiryReminders();
-    res.json({ ok: true, sent, skipped, ...(expiring ? { expiring } : {}) });
+    // ...and about charges that look unusual.
+    const oddCharges = await sendOddChargeAlerts();
+    res.json({ ok: true, sent, skipped, ...(expiring ? { expiring } : {}), ...(oddCharges ? { oddCharges } : {}) });
   } catch (error) {
     next(error);
   }

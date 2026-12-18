@@ -2602,6 +2602,7 @@ const SEARCH_COMMANDS = [
   { id: "add-transaction", icon: "➕", title: "Add a transaction", words: "add new transaction expense spend purchase", view: "transactions" },
   { id: "add-paycheck", icon: "💵", title: "Add a paycheck or income", words: "add new paycheck income salary pay", view: "paychecks" },
   { id: "payslip", icon: "🏦", title: "Put 401(k) or ESPP money from a payslip into an account", words: "401k espp payslip contribution retirement deduction", view: "paychecks" },
+  { id: "afford", icon: "🛒", title: "Can we afford this? Check a purchase against the budget and cash", words: "afford buy purchase should we buy spend cost price", view: "bills" },
   { id: "cards", icon: "💳", title: "Card payment dates and the next 45 days of cash", words: "card credit pay due payment cash outlook visa mastercard", view: "bills" },
   { id: "forecast", icon: "🔮", title: "Net worth forecast", words: "forecast retire retirement future college house", view: "forecast" },
   { id: "invite", icon: "🤝", title: "Invite someone to the household", words: "invite share member partner family spouse", view: "sharing" },
@@ -3403,6 +3404,48 @@ function cashOutlookChartHtml(outlook, floor) {
   </div>`;
 }
 
+// "Can we afford this?" (lib/can-we-afford.js): a price checked against the budget line, the month, the cash outlook and goals due soon. No AI call.
+let affordForm = { item: "", price: "", lineId: "" }; // kept across re-draws so typing is not lost
+let affordAsked = false;
+function affordCardHtml() {
+  const lines = allLines();
+  const data = affordAsked ? affordResult() : null;
+  const icon = { ok: "✓", tight: "!", no: "✕" };
+  return `<section class="card afford-card" id="affordCard">
+    <div class="card-label">Before you buy</div><h3>Can we afford this?</h3>
+    <form class="afford-form" id="affordForm">
+      <label>What is it?<input name="item" value="${escapeHtml(affordForm.item)}" placeholder="New laptop" maxlength="60"></label>
+      <label>Price<input name="price" type="number" min="0" step="0.01" inputmode="decimal" value="${escapeHtml(affordForm.price)}" placeholder="900" required></label>
+      <label>Comes out of<select name="lineId"><option value="">Not sure</option>${lines.map((line) => `<option value="${escapeHtml(line.id)}" ${line.id === affordForm.lineId ? "selected" : ""}>${escapeHtml(line.category)} · ${escapeHtml(line.name)}</option>`).join("")}</select></label>
+      <button type="submit">Check</button>
+    </form>
+    ${data ? `<div class="afford-result afford-${data.verdict}" role="status">
+      <p class="afford-headline"><b>${escapeHtml(data.headline)}</b>${affordForm.item ? ` ${escapeHtml(affordForm.item)}, ${money.format(Number(affordForm.price))}.` : ""}</p>
+      ${data.checks.map((check) => `<div class="afford-check afford-${check.status}"><span class="afford-icon" aria-hidden="true">${icon[check.status]}</span><div><strong>${escapeHtml(check.title)}</strong><small>${escapeHtml(check.detail)}</small></div></div>`).join("")}
+      ${data.verdict !== "ok" && data.safeDate && !data.safeDate.today ? `<p class="muted">Waiting until <b>${formatShortDate(data.safeDate.date)}</b> keeps cash above your floor.</p>` : ""}
+      ${data.verdict !== "ok" && data.mostToday !== null ? `<p class="muted">Today you could spend up to <b>${money.format(data.mostToday)}</b> without crossing the floor${affordForm.lineId ? " or the budget line" : ""}.</p>` : ""}
+    </div>` : ""}
+    <small class="muted">An estimate from your own numbers: it uses this month's plan, your next ${CASH_OUTLOOK_DAYS} days of money in and out, and goals due within 90 days. It is not financial advice.</small>
+  </section>`;
+}
+
+function affordResult() {
+  const price = Number(affordForm.price);
+  const cash = cashOutlookData();
+  const today = dateKey(new Date());
+  const line = affordForm.lineId ? allLines().find((item) => item.id === affordForm.lineId) : null;
+  const lines = allLines();
+  const monthLeft = lines.reduce((sum, item) => sum + Math.max(0, Number(item.planned || 0) - spentByLine(item.id)), 0);
+  return purchaseCheck({
+    price, days: cash ? cash.outlook.days : [], floor: cash ? cash.settings.floor : 0,
+    line: line ? { name: line.name, planned: Number(line.planned || 0), spent: spentByLine(line.id) } : null,
+    monthLeft: lines.some((item) => Number(item.planned || 0) > 0) ? monthLeft : null,
+    goals: (state.goals?.sinkingFunds || []).filter((fund) => fund.targetDate && Number(fund.saved || 0) < Number(fund.target || 0))
+      .map((fund) => ({ name: fund.name || "Goal", left: Number(fund.target || 0) - Number(fund.saved || 0), dateLabel: formatShortDate(fund.targetDate), daysAway: Math.round((Date.parse(fund.targetDate) - Date.parse(today)) / 86400000) })),
+    money: (value) => money.format(value)
+  });
+}
+
 let cashDetailsOpen = false; // kept across re-draws, so typing a card's due day does not fold the section away
 function cashOutlookCardHtml() {
   const data = cashOutlookData();
@@ -3598,6 +3641,12 @@ function homeOddChargesHtml() {
   </section>`;
 }
 
+// A calendar reminder set for the next charge of a repeating payee (marked with subscriptionKey so it is not added twice).
+function subscriptionReminderSet(item) {
+  const today = dateKey(new Date());
+  return (state.calendar.events || []).some((event) => event.subscriptionKey === item.key && String(event.date || "") >= today);
+}
+
 // Charges that repeat (lib/recurring-charges.js): what they add up to and which went up.
 function repeatingChargesCardHtml() {
   const hidden = new Set(state.goals.hiddenRepeating || []);
@@ -3606,9 +3655,10 @@ function repeatingChargesCardHtml() {
   const yearly = found.reduce((sum, item) => sum + item.perYear, 0);
   const rose = found.filter((item) => item.rise).length;
   const row = (item) => `<div class="repeat-row">
-    <div><strong>${escapeHtml(item.payee)}</strong><small class="muted">${item.cadence === "yearly" ? "Yearly" : "Monthly"} · last ${formatShortDate(item.lastDate)}</small>
+    <div><strong>${escapeHtml(item.payee)}</strong><small class="muted">${item.cadence === "yearly" ? "Yearly" : "Monthly"} · last ${formatShortDate(item.lastDate)} · next about ${formatShortDate(item.nextDate)}</small>
       ${item.rise ? `<span class="pill pill-warning">Up from ${exactMoney.format(item.rise.from)}</span>` : ""}${item.varies ? `<span class="pill pill-info">Amount varies</span>` : ""}</div>
     <b>${item.varies ? "about " : ""}${exactMoney.format(item.amount)}</b>
+    ${subscriptionReminderSet(item) ? `<span class="pill pill-info" title="A calendar reminder is set">Reminder set</span>` : `<button type="button" class="ghost repeat-remind" data-repeat-remind="${escapeHtml(item.key)}" title="Add a calendar reminder three days before it charges again, to decide whether to keep it">Remind me</button>`}
     <button type="button" class="icon-button repeat-hide" data-repeat-hide="${escapeHtml(item.key)}" aria-label="Do not list ${escapeHtml(item.payee)}" title="Not something to watch">×</button>
   </div>`;
   return `<section class="card repeating-charges">
@@ -3640,6 +3690,27 @@ function bindMoneyAheadEvents() {
   })));
   document.querySelector("[data-cash-floor]")?.addEventListener("change", (event) => { const floor = Math.max(0, Number(event.currentTarget.value) || 0); save(() => { state.goals.cashOutlook = { ...cashOutlookSettings(), floor }; }); });
   document.querySelectorAll("[data-cash-setting]").forEach((box) => box.addEventListener("change", () => save(() => { state.goals.cashOutlook = { ...cashOutlookSettings(), [box.dataset.cashSetting]: box.checked }; })));
+  document.querySelectorAll("[data-repeat-remind]").forEach((button) => button.addEventListener("click", () => {
+    const today = dateKey(new Date());
+    const item = repeatingCharges(state.transactions, today).find((entry) => entry.key === button.dataset.repeatRemind);
+    if (!item || subscriptionReminderSet(item)) return;
+    // Three days before it charges again; if that is already past, tomorrow.
+    const before = new Date(`${item.nextDate}T12:00:00`);
+    before.setDate(before.getDate() - 3);
+    const tomorrow = new Date(`${today}T12:00:00`);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const date = dateKey(before > tomorrow ? before : tomorrow);
+    const dateTime = `${date}T09:00`;
+    const event = {
+      id: uniqueId("event"), title: `Keep or cancel ${item.payee}? It charges about ${exactMoney.format(item.amount)} on ${formatShortDate(item.nextDate)}`,
+      date, dateTime, notifyAt: new Date(dateTime).toISOString(), reminderAt: dateTime, monthDay: undefined, type: "reminder", annual: false, location: "",
+      reminderDays: undefined, recurrence: "once", assignees: resolveAssignees([sessionUser?.email || "Household owner"]), subscriptionKey: item.key
+    };
+    state.calendar.events.push(event);
+    autosaveState();
+    render();
+    offerUndo(`Reminder set for ${formatShortDate(date)}.`, () => { state.calendar.events = state.calendar.events.filter((entry) => entry.id !== event.id); }, autosaveState);
+  }));
   document.querySelectorAll("[data-repeat-hide]").forEach((button) => button.addEventListener("click", () => save(() => { state.goals.hiddenRepeating = [...new Set([...(state.goals.hiddenRepeating || []), button.dataset.repeatHide])]; })));
   document.querySelector("[data-repeat-show-all]")?.addEventListener("click", () => save(() => { state.goals.hiddenRepeating = []; }));
 }
@@ -3679,6 +3750,7 @@ function renderBills() {
     <section class="work-grid">
       <div class="main-stack">
         ${cashOutlookCardHtml()}
+        ${affordCardHtml()}
         <section class="card">
           <div class="section-head">
             <div><span class="card-label">Bills</span><h3>Upcoming</h3></div>
@@ -11581,6 +11653,7 @@ function renderProfile() {
       <label class="canvas-auto"><input type="checkbox" id="overspendAlertBox" ${privateData.plans?.overspendAlert ? "checked" : ""}> <span>Alert me when a budget line reaches 80% or goes over what I planned for it this month (email, and a notification on my phone if the app is installed; checked once a day, each line told once per month).</span></label>
       <label class="canvas-auto"><input type="checkbox" id="billRemindersBox" ${privateData.plans?.billReminders ? "checked" : ""}> <span>Remind me about bills: two days before an unpaid monthly bill is due, and the day after if it is still unpaid (email and phone notification).</span></label>
       <label class="canvas-auto"><input type="checkbox" id="expiryRemindersBox" ${privateData.plans?.expiryReminders ? "checked" : ""}> <span>Remind me about documents that are expiring: 30 days ahead, a week ahead and on the day (email and phone notification).</span></label>
+      <label class="canvas-auto"><input type="checkbox" id="oddChargeAlertsBox" ${privateData.plans?.oddChargeAlerts ? "checked" : ""}> <span>Tell me about an unusual charge: far more than that payee usually charges, or a new monthly subscription (email and phone notification, checked once a day, each charge told once).</span></label>
       <label class="canvas-auto"><input type="checkbox" id="weeklyDigestBox" ${privateData.plans?.weeklyDigest ? "checked" : ""}> <span>Email me a short summary every Sunday morning: last week's spending, bills due this week, what is on the calendar.</span></label>
     </div>`}
     ${learnedRulesCardHtml()}
@@ -13694,6 +13767,14 @@ function bindViewEvents() {
     render();
     showToast(`${done} confirmed. FamilyLoop will use the same category for those payees next time.`, { type: "info" });
   });
+  $("#affordForm")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    affordForm = { item: String(data.get("item") || "").trim(), price: String(data.get("price") || ""), lineId: String(data.get("lineId") || "") };
+    affordAsked = Number(affordForm.price) > 0;
+    render();
+    document.querySelector("#affordCard .afford-result")?.scrollIntoView({ block: "nearest" });
+  });
   document.querySelectorAll("[data-allowance-paid]").forEach((button) => button.addEventListener("click", () => {
     const key = button.dataset.allowancePaid;
     const today = dateKey(new Date());
@@ -14990,6 +15071,11 @@ function bindViewEvents() {
     privateData.plans.expiryReminders = event.target.checked;
     autosavePlans();
     showToast(event.target.checked ? "You'll be told when a document is about to expire." : "Expiry reminders are off.", { type: "info" });
+  });
+  $("#oddChargeAlertsBox")?.addEventListener("change", (event) => {
+    privateData.plans.oddChargeAlerts = event.target.checked;
+    autosavePlans();
+    showToast(event.target.checked ? "You'll be told about unusual charges." : "Odd-charge alerts are off.", { type: "info" });
   });
   $("#weeklyDigestBox")?.addEventListener("change", (event) => {
     privateData.plans.weeklyDigest = event.target.checked;

@@ -1603,3 +1603,10 @@ access — safe to explore the whole app without setting anything up first.
 **Not a bill** (Bills): the button on each row keeps the budget line but stops listing it as a bill. Undo brings it back.
 
 **Allowance** (Calendar): when you add or edit a chore, type an amount in "Allowance each time it is done". Each person who marks it done earns that amount, and the Allowance card adds it up. Press **Paid** when you hand it over; the count starts again from that day.
+
+**Unusual-charge alerts** (Profile): turn on "Tell me about an unusual charge" and you get an email, and a notification on your phone, when a payee charges far more than usual or a new monthly subscription charges for the third time. Each charge is told once. Home also shows them under "Charges worth a look" for two weeks.
+
+**Can we afford this?** (Bills): type a price, say what it is and, if you know, which budget line it comes out of, then press **Check**. It looks at that line, the rest of the month, your cash over the next 45 days and goals due soon, and answers yes, tight or not right now, with the date it would be safe and the most you could spend today. It is an estimate from your own numbers, not advice.
+
+**Remind me about a subscription** (Bills, Charges that repeat): each charge now shows when it is likely to come next. **Remind me** puts a reminder in your calendar three days before, so you can decide whether to keep it. Undo takes it back.
+

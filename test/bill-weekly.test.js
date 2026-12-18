@@ -51,6 +51,8 @@ test("weekly summary: last 7 days of spending by category, month progress, bills
 test("the markers stay on the server; both endpoints need the secret, are opt-in and do not repeat", async () => {
   assert.equal(plansWithStoredFeeds({ billServer: { forged: 1 }, weeklyServer: { forged: 1 } }, { billServer: { sent: ["a"] }, weeklyServer: { sentAt: "x" } }).billServer.sent[0], "a");
   assert.equal(plansForBrowser({ billServer: {}, weeklyServer: {} }).weeklyServer, undefined);
+  assert.equal(plansForBrowser({ oddServer: { sent: ["x"] } }).oddServer, undefined, "the unusual-charge markers never reach the browser");
+  assert.deepEqual(plansWithStoredFeeds({ oddServer: { sent: ["forged"] } }, { oddServer: { sent: ["real"] } }).oddServer, { sent: ["real"] }, "and the browser cannot rewrite them");
   const secret = "test-notification-secret-value";
   const app = await startTestServer({ NOTIFICATION_SECRET: secret });
   try {
@@ -77,6 +79,17 @@ test("the markers stay on the server; both endpoints need the secret, are opt-in
     assert.deepEqual((await run("bill-reminders")).body, { ok: true, sent: 0, skipped: 1 }, "told once");
     assert.deepEqual((await run("weekly-digest")).body, { ok: true, sent: 1, skipped: 0 });
     assert.deepEqual((await run("weekly-digest")).body, { ok: true, sent: 0, skipped: 1 }, "not twice in a week");
+    // Unusual-charge alerts: opt-in, ride along on the daily bill-reminders call, and tell each charge once.
+    const day = (offset) => new Date(today.getTime() - offset * 86400000).toISOString().slice(0, 10);
+    const current = (await call("/api/state")).body;
+    current.transactions = [...(current.transactions || []), ...[150, 120, 90, 60, 30].map((offset, index) => ({ id: `u${index}`, date: day(offset), lineId: "rent", amount: 100, payee: "Power Co", accountId: "acct" })), { id: "spike", date: day(1), lineId: "rent", amount: 520, payee: "Power Co", accountId: "acct" }];
+    assert.equal((await call("/api/state", { method: "PUT", body: JSON.stringify(current) })).status, 200);
+    assert.equal((await run("bill-reminders")).body.oddCharges, undefined, "off by default");
+    const withPlans = (await call("/api/private-data")).body.plans;
+    assert.equal((await call("/api/private-data/plans", { method: "PUT", body: JSON.stringify({ ...withPlans, oddChargeAlerts: true }) })).status, 200);
+    assert.equal((await run("bill-reminders")).body.oddCharges, 1, "one person was told about the spike");
+    assert.equal((await run("bill-reminders")).body.oddCharges, undefined, "and it is not told again");
+    assert.equal((await call("/api/private-data")).body.plans.oddServer, undefined);
     const after = (await call("/api/private-data")).body.plans;
     assert.equal(after.billServer, undefined);
     assert.equal(after.weeklyServer, undefined);
