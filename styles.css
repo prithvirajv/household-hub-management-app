@@ -10338,7 +10338,13 @@ div.household-size-ok > .household-size-detail > summary { cursor: pointer; }
   .topbar-actions #helpButton { grid-column: 5; grid-row: 2; }
   .topbar-actions .notification-bell-wrap { grid-column: 6; grid-row: 2; }
   .topbar-actions .notification-bell-wrap .icon-button { width: 40px; }
-  .topbar-actions #downloadCsvButton, .topbar-actions #printPageButton, .topbar-actions .user-chip { display: none; }
+  .topbar-actions .user-chip { display: none; }
+  /* Print and Export sit in a small row of their own under the icons, only on the pages that have them */
+  .topbar-actions #printPageButton:not([hidden]), .topbar-actions #downloadCsvButton:not([hidden]) { display: inline-flex; align-items: center; justify-content: center; gap: 0.3rem; width: auto; min-width: 0; height: 34px; min-height: 34px; padding: 0 0.7rem; font-size: 0.82rem; font-weight: 700; grid-row: 4; }
+  .topbar-actions #printPageButton:not([hidden]) { grid-column: 3 / 5; }
+  .topbar-actions #downloadCsvButton:not([hidden]) { grid-column: 5 / 7; }
+  .topbar-actions #printPageButton:not([hidden])::after { content: "Print"; }
+  .topbar-actions #downloadCsvButton:not([hidden])::after { content: "Export"; }
   .topbar-actions .icon-button { width: 40px; min-width: 40px; height: 40px; min-height: 40px; }
   .topbar-actions .month-control { font-size: 0; }
   .topbar-actions .month-control input[type="month"] { font-size: 0.9rem; height: 40px; }
@@ -11501,8 +11507,8 @@ html[data-theme="dark"] .home-safe-short .home-safe-amount { color: #ff9b94; }
 .ledger-subcategory-add { display: flex; align-items: center; }
 .transactions-grid .ledger-card > .ledger-subcategory-add { flex: 0 0 auto; order: 4; }
 
-/* The page's own Export button only shows where the top bar's Export is hidden (narrow screens) */
-@media (min-width: 761px) { .page-export-narrow { display: none !important; } }
+/* The page's own export button is only the target the top-bar Export presses: never shown (one visible Export per page, at every width) */
+.page-export-source { display: none !important; }
 
 /* "Collapse all" / "Expand all" above a page with two or more foldable cards */
 .collapse-all-row { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 0.4rem; margin: 0 0 0.1rem; }

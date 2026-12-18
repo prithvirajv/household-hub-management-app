@@ -127,7 +127,20 @@ function createReceiptStore({ pool = null, memory = false } = {}) {
 // `findDocuments(req, ids)` -> the household's Documents rows for those ids ({ id, name, content_type, storage_object });
 // `loadDocumentFiles(docs)` -> [{ mimeType, imageBase64 }] read from storage (null where there is no storage, as in the demo);
 // `readReceipt(files)` -> a cleaned draft from the AI. Both of the last two are supplied by the server so this module stays testable.
-function registerReceiptRoutes({ app, store, requireSession, requireEditAccess, findDocuments, loadDocumentFiles, readReceipt, aiConfigured }) {
+// A name that is safe as a path inside a zip: no folders, no characters Windows or macOS reject, not empty.
+const zipSafeName = (value, fallback = "") => String(value || "").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-").replace(/\s+/g, " ").trim().replace(/^[.\s-]+/, "").slice(0, 80) || fallback;
+const FILE_EXTENSIONS = { "image/jpeg": ".jpg", "image/jpg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/heic": ".heic", "application/pdf": ".pdf" };
+function receiptZipPath(receipt, doc, index, count, used) {
+  const own = /\.[a-z0-9]{2,5}$/i.exec(String(doc.name || ""));
+  const extension = own ? own[0].toLowerCase() : FILE_EXTENSIONS[String(doc.contentType || "").toLowerCase()] || "";
+  const base = `${zipSafeName(receipt.date, "undated")} ${zipSafeName(receipt.merchant, "receipt")}${count > 1 ? ` ${index + 1}` : ""}`;
+  let name = `receipts/${base}${extension}`;
+  for (let n = 2; used.has(name.toLowerCase()); n += 1) name = `receipts/${base} (${n})${extension}`;
+  used.add(name.toLowerCase());
+  return name;
+}
+
+function registerReceiptRoutes({ app, store, requireSession, requireEditAccess, findDocuments, loadDocumentFiles, readReceipt, aiConfigured, sendReceiptPack = null }) {
   const limiter = createImportLimiter({ max: 40, windowMs: 60 * 60 * 1000 });
   const householdOf = (req) => req.sessionUser.household_id;
   const validId = (req, res) => {
@@ -145,6 +158,29 @@ function registerReceiptRoutes({ app, store, requireSession, requireEditAccess, 
       if (found.length !== wanted.length) return res.status(400).json({ error: "One of the receipt files could not be found" });
       const documents = wanted.map((doc) => { const stored = found.find((item) => item.id === doc.documentId); return { ...doc, name: stored.name || doc.name, contentType: stored.content_type || doc.contentType }; });
       res.status(201).json({ receipt: toClient(await store.create(householdOf(req), req.sessionUser.id, documents)) });
+    } catch (error) { next(error); }
+  });
+
+  // The tax pack: the files the page built (tax sheet, summary, receipt list) plus the photos of the receipts it names, as one zip. Only this household's
+  // receipts are read (an id from another household is skipped). The storage read lives in the server (sendReceiptPack); the demo has none and answers 501.
+  app.post("/api/receipts/pack", requireSession, async (req, res, next) => {
+    try {
+      if (!sendReceiptPack) return res.status(501).json({ error: "The tax pack with receipt photos is not available here" });
+      const body = req.body || {};
+      const ids = [...new Set((Array.isArray(body.receiptIds) ? body.receiptIds : []).map(String).filter((id) => UUID.test(id)))].slice(0, 300);
+      const files = (Array.isArray(body.files) ? body.files : []).slice(0, 12)
+        .map((file) => ({ name: zipSafeName(file && file.name), text: String((file && file.text) || "").slice(0, 2000000) })).filter((file) => file.name);
+      const used = new Set(files.map((file) => file.name.toLowerCase()));
+      const entries = [];
+      for (const id of ids) {
+        const row = await store.get(householdOf(req), id);
+        if (!row) continue;
+        const receipt = toClient(row);
+        const docs = receipt.documents || [];
+        docs.forEach((doc, index) => entries.push({ documentId: doc.documentId, zipPath: receiptZipPath(receipt, doc, index, docs.length, used) }));
+      }
+      const packName = `${zipSafeName(String(body.packName || "tax-pack").replace(/\.zip$/i, ""), "tax-pack")}.zip`;
+      await sendReceiptPack({ req, res, files, entries, packName });
     } catch (error) { next(error); }
   });
 
@@ -219,4 +255,4 @@ function registerReceiptRoutes({ app, store, requireSession, requireEditAccess, 
   });
 }
 
-module.exports = { registerReceiptRoutes, createReceiptStore };
+module.exports = { registerReceiptRoutes, createReceiptStore, zipSafeName, receiptZipPath };

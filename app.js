@@ -6728,7 +6728,7 @@ function renderJournalFilters(entries) {
     <div class="journal-filter-top">
       <input type="search" id="journalSearchInput" placeholder="Search title, body, tags…" value="${escapeHtml(journalSearchQuery)}" aria-label="Search journal entries">
       <button type="button" class="journal-tag-chip ${journalStarredOnly ? "active" : ""}" data-journal-starred-filter aria-pressed="${journalStarredOnly ? "true" : "false"}" title="Only entries you starred">★ Starred</button>
-      <button type="button" class="ghost page-export-narrow" data-journal-export title="Download ${journalFiltersActive() ? "the entries shown" : "every entry"} as a text file, or as a zip with the photos when entries have photos">⬇ Export</button>
+      <button type="button" class="ghost page-export-source" data-journal-export title="Download ${journalFiltersActive() ? "the entries shown" : "every entry"} as a text file, or as a zip with the photos when entries have photos">⬇ Export</button>
     </div>
     ${tags.length ? `<div class="journal-tag-filter-chips">
       <button type="button" class="journal-tag-chip ${journalActiveTagFilter === "" ? "active" : ""}" data-journal-tag-filter="">All</button>
@@ -9269,7 +9269,7 @@ function renderPartnersGroupPage() {
     <div class="partners-statement-wrap" ${hasRows ? "" : "hidden"}>    <div class="card">
       <div class="card-label">Partners</div><h3>Statement</h3>
       <div class="partners-toolbar">${rangeSelect}
-        <button type="button" class="ghost page-export-narrow" data-export-partners-statement title="Download the statement (properties, partners, months) and the setup file as a zip">⬇ Export</button>
+        <button type="button" class="ghost page-export-source" data-export-partners-statement title="Download the statement (properties, partners, months) and the setup file as a zip">⬇ Export</button>
         ${canEdit ? `<label class="partners-file ghost-button">Import setup<input type="file" accept="application/json,.json" id="partnersImportFile" hidden></label>` : ""}</div>
       <div class="partners-tiles">
         ${tile("Rent and income in", exactMoney.format(pool.income))}
@@ -9788,7 +9788,7 @@ function renderIOUs() {
         </form>
       </details>
       </div>
-      ${balances.length ? `<div class="ious-toolbar"><button type="button" class="ghost page-export-narrow" data-export-ious title="Download every record (open and settled) as a spreadsheet file">⬇ Export all records</button></div><div class="ious-people">${[...balances].sort((a, b) => Number(a.direction === "settled") - Number(b.direction === "settled")).map(personBalanceCard).join("")}</div>` : `<div class="card"><div class="empty-inline">No shared expenses yet</div></div>`}
+      ${balances.length ? `<div class="ious-toolbar"><button type="button" class="ghost page-export-source" data-export-ious title="Download every record (open and settled) as a spreadsheet file">⬇ Export all records</button></div><div class="ious-people">${[...balances].sort((a, b) => Number(a.direction === "settled") - Number(b.direction === "settled")).map(personBalanceCard).join("")}</div>` : `<div class="card"><div class="empty-inline">No shared expenses yet</div></div>`}
       ${settled.length ? `<details class="card ious-settled-details">
         <summary>Settled (${settled.length})</summary>
         ${settled.map((iou) => iouRow(iou)).join("")}
@@ -10464,7 +10464,7 @@ function renderInvestments() {
       <span class="inv-eyebrow">Household portfolio</span>
       <div class="inv-total">${money.format(snap.total)}</div>
       <p class="inv-sub">${snap.groups.length} account${snap.groups.length === 1 ? "" : "s"} · ${positionCount} position${positionCount === 1 ? "" : "s"} · ${escapeHtml(investmentsPricedAtText())}
-        <button type="button" class="ghost inv-refresh page-export-narrow" data-export-investments title="Download every holding (shares, price, value, cost, gain or loss) as a spreadsheet file">⬇ Export holdings</button>
+        <button type="button" class="ghost inv-refresh page-export-source" data-export-investments title="Download every holding (shares, price, value, cost, gain or loss) as a spreadsheet file">⬇ Export holdings</button>
         <button type="button" class="ghost inv-refresh" id="investmentsRefreshPrices" ${investmentsPriceBusy ? "disabled" : ""}>${investmentsPriceBusy ? "Updating…" : "Refresh prices"}</button>
         <span id="investmentsPriceStatus" class="muted" role="status">${escapeHtml(investmentsPriceStatus)}</span></p>
       <div class="inv-strip" role="img" aria-label="Accounts by size, coloured by owner">${snap.groups.map((group) => `<span style="flex:${Math.max(group.value, 1)};background:${colorOf(group.owner)}" title="${escapeHtml(group.owner)} · ${escapeHtml(group.name)}: ${money.format(group.value)}"></span>`).join("")}</div>
@@ -10637,7 +10637,7 @@ function renderPrices() {
       <span class="inv-eyebrow">Item prices</span>
       <div class="prices-headline">${groups.length} product${groups.length === 1 ? "" : "s"} from ${priceReceipts.length} receipt${priceReceipts.length === 1 ? "" : "s"}</div>
       <p class="muted">${itemCount} item${itemCount === 1 ? "" : "s"}${dates.length ? `, ${escapeHtml(formatShortDate(dates[0]))} to ${escapeHtml(formatShortDate(dates[dates.length - 1]))}` : ""}. Prices are what you paid per unit after discounts; a product is compared only with the same product in the same unit (per lb, each, per dozen…).</p>
-    <p><button type="button" class="ghost page-export-narrow" data-export-prices title="Download every purchase (date, shop, item, quantity, unit price) as a spreadsheet file">⬇ Export price history</button></p>
+    <p><button type="button" class="ghost page-export-source" data-export-prices title="Download every purchase (date, shop, item, quantity, unit price) as a spreadsheet file">⬇ Export price history</button></p>
     </section>
     ${dearer.length || gaps.length ? `<section class="price-lookup">
       ${dearer.length ? `<div class="price-look"><h3>Dearer than usual lately</h3>${dearer.map((group) => `<div class="price-look-row"><b>${escapeHtml(group.label)}</b> ${money(group.last.price)} ${group.unitLabel} at ${escapeHtml(group.last.shopName)}, ${priceSigned(group.verdict.percent)} against your usual ${money(group.verdict.average)}</div>`).join("")}</div>` : ""}
@@ -21217,6 +21217,8 @@ function postDraftToLedger(inboxItem) {
   }
   // A category the AI chose on its own is remembered so Home can list it for a quick "Looks right" (lib/do-next.js).
   if (inboxItem.lineSource === "ai-high" && lineId) posted.aiPick = { lineId, at: dateKey(new Date()) };
+  const autoTags = taxAutoTags(state.transactions, posted.payee, posted.amount, state.goals?.dismissedTaxTags, posted.tags);
+  if (autoTags.length) posted.tags = [...(posted.tags || []), ...autoTags]; // pharmacy / clinic / charity, or a payee already tagged twice: lands in the Tax sheet
   state.transactions.unshift(posted);
   state.transactionInboxDone ||= [];
   if (!state.transactionInboxDone.includes(inboxItem.id)) state.transactionInboxDone.push(inboxItem.id);
@@ -22867,7 +22869,7 @@ function updateExportReportScopeFields() {
 }
 
 // The tax pack: the year's tax sheet (CSV), the same sheet as a printable summary (HTML, opens in any browser and prints or saves as PDF), a list of the
-// receipts attached to tagged charges, and a note. Made on this device from the tags already on transactions. Receipt photos are not bundled.
+// receipts attached to tagged charges, and a note, from the tags already on transactions. The server adds the receipt photos (POST /api/receipts/pack).
 async function taxPackFiles(year) {
   const names = new Map(allLines().map((line) => [line.id, line.name]));
   const lineName = (id) => names.get(id) || "";
@@ -22889,7 +22891,7 @@ Made ${dateKey(new Date())} by FamilyLoop.
 
 tax-sheet-${year}.csv  Every tagged transaction by tag, with a subtotal per tag (opens in Excel or Numbers).
 tax-summary-${year}.html  The same, laid out to print or save as a PDF.
-receipts-${year}.csv  The receipts attached to tagged charges (shop, date, total). The photos are in FamilyLoop under Activity.
+receipts-${year}.csv  The receipts attached to tagged charges (shop, date, total). The photos are in the receipts folder when the pack was made with them.
 
 A transaction with two tags is listed under both, so the tag totals should not be added together.
 `;
@@ -22922,8 +22924,8 @@ function openExportReportDialog(defaultSection) {
   $("#exportReportDialog").showModal();
 }
 
-// Pages whose export is not a report workbook. The page keeps its own export button (shown only on a narrow screen, where the top bar's Export is
-// hidden: .page-export-narrow) and the top-bar Export presses it, so there is one export code path and one visible Export button at any width.
+// Pages whose export is not a report workbook. The page keeps its own export button as a hidden target (.page-export-source) and the top-bar Export
+// presses it, so there is one export code path and one visible Export button at every width.
 const PAGE_EXPORTS = {
   investments: { label: "Export holdings", selector: "[data-export-investments]" },
   prices: { label: "Export price history", selector: "[data-export-prices]" },
@@ -23019,11 +23021,38 @@ $("#exportReportForm").addEventListener("submit", async (event) => {
   if (section === "reports" && data.scopeType === "year" && data.reportFormat === "zip") {
     const year = data.year || state.budget.month.slice(0, 4);
     $("#exportReportMessage").textContent = "";
+    const submitButton = $("#submitExportReportButton");
+    submitButton.disabled = true;
+    const originalLabel = submitButton.textContent;
+    submitButton.textContent = "Building…";
     try {
-      downloadZipFile(`tax-pack-${year}.zip`, await taxPackFiles(year));
+      const files = await taxPackFiles(year);
+      // With live storage the server adds the receipt photos; the demo (or any failure) falls back to a pack built here without them.
+      const receiptIds = [...new Set(state.transactions.filter((row) => String(row.date || "").startsWith(`${year}-`) && (row.tags || []).length).flatMap((row) => row.receiptIds || []))];
+      let withPhotos = false;
+      if (receiptIds.length) {
+        try {
+          const response = await fetch("/api/receipts/pack", {
+            method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
+            body: JSON.stringify({ packName: `tax-pack-${year}`, receiptIds, files: files.map((file) => ({ name: file.name, text: new TextDecoder().decode(file.bytes) })) })
+          });
+          if (response.ok) {
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(await response.blob());
+            link.download = `tax-pack-${year}.zip`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+            withPhotos = true;
+          }
+        } catch (_error) { /* fall back below */ }
+      }
+      if (!withPhotos) downloadZipFile(`tax-pack-${year}.zip`, files);
       $("#exportReportDialog").close();
-      showToast("Your tax pack is downloading.", { type: "info", duration: 3000 });
+      showToast(withPhotos ? "Your tax pack, with the receipt photos, is downloading." : receiptIds.length ? "Your tax pack is downloading (without the receipt photos: they could not be fetched here)." : "Your tax pack is downloading.", { type: "info", duration: 4000 });
     } catch (error) { $("#exportReportMessage").textContent = error.message || "Could not build the tax pack"; }
+    finally { submitButton.disabled = false; submitButton.textContent = originalLabel; }
     return;
   }
   let scope;

@@ -2126,8 +2126,26 @@ async function readBestReceiptDraft(ask) {
   return best.draft;
 }
 const receiptStore = createReceiptStore({ pool: MEMORY_DB ? null : pool, memory: MEMORY_DB });
+// The tax pack zip: text files the page built, then each named receipt's stored files. Like the folder download, a missing storage object is skipped
+// rather than failing the pack, and the demo (no real file bytes) answers before any header is sent.
+async function sendReceiptPack({ req, res, files, entries, packName }) {
+  if (MEMORY_DB) return res.status(501).json({ error: "The tax pack with receipt photos needs live cloud storage and isn't available in demo/local mode" });
+  const documents = await findReceiptDocuments(req, entries.map((entry) => entry.documentId));
+  const byId = new Map(documents.map((document) => [document.id, document]));
+  res.setHeader("Content-Type", "application/zip");
+  res.setHeader("Content-Disposition", `attachment; filename="${packName}"`);
+  const archive = new ZipArchive({ zlib: { level: 9 } });
+  archive.on("error", (error) => res.destroy(error));
+  archive.pipe(res);
+  files.forEach((file) => archive.append(Buffer.from(file.text, "utf8"), { name: file.name }));
+  entries.forEach((entry) => {
+    const document = byId.get(entry.documentId);
+    if (document && document.status === "ready" && document.storage_object) archive.append(getObjectStream(document.storage_object), { name: entry.zipPath });
+  });
+  await archive.finalize();
+}
 registerReceiptRoutes({
-  app, store: receiptStore, requireSession, requireEditAccess,
+  app, store: receiptStore, requireSession, requireEditAccess, sendReceiptPack,
   findDocuments: findReceiptDocuments, loadDocumentFiles: loadReceiptDocumentFiles, readReceipt: readReceiptWithAi, aiConfigured: Boolean(GEMINI_API_KEY)
 });
 

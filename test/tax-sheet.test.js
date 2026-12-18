@@ -76,5 +76,33 @@ test("the whole-year Reports export can be a tax pack zip, inside the one top-ba
   assert.match(app, /const packAvailable = section === "reports" && scopeType === "year";/);
   assert.match(app, /async function taxPackFiles\(year\)/);
   for (const name of ["README.txt", "tax-sheet-${year}.csv", "tax-summary-${year}.html", "receipts-${year}.csv"]) assert.ok(app.includes(name), name);
-  assert.match(app, /downloadZipFile\(`tax-pack-\$\{year\}\.zip`, await taxPackFiles\(year\)\)/);
+  assert.match(app, /const files = await taxPackFiles\(year\);/);
+  assert.match(app, /fetch\("\/api\/receipts\/pack"/, "the server adds the receipt photos");
+  assert.match(app, /if \(!withPhotos\) downloadZipFile\(`tax-pack-\$\{year\}\.zip`, files\);/, "the demo falls back to a local zip");
+});
+
+test("taxAutoTags: keyword tags and a payee tagged twice before, spending only, never past a No or a tag already there", () => {
+  const { taxAutoTags } = require("../lib/tax-sheet");
+  const ledger = [
+    { payee: "Dr Lee Physio", amount: 90, tags: ["work"] }, { payee: "Dr Lee Physio", amount: 80, tags: ["work"] },
+    { payee: "Kiosk Cafe", amount: 5, tags: ["work"] }, { payee: "Kiosk Cafe", amount: 6, tags: [] }
+  ];
+  assert.deepEqual(taxAutoTags([], "Walgreens Pharmacy", 12), ["medical"]);
+  assert.deepEqual(taxAutoTags(ledger, "Dr Lee Physio", 90).sort(), ["medical", "work"], "keyword plus learned twice");
+  assert.deepEqual(taxAutoTags(ledger, "Kiosk Cafe", 5), [], "tagged once is not enough");
+  assert.deepEqual(taxAutoTags([], "Walgreens Pharmacy", -12), [], "a refund is not spending");
+  assert.deepEqual(taxAutoTags([], "Walgreens Pharmacy", 12, [], ["Medical"]), [], "already tagged");
+  const { payeeLearnKey } = require("../lib/shared-logic");
+  assert.deepEqual(taxAutoTags([], "Walgreens Pharmacy", 12, [`${payeeLearnKey("Walgreens Pharmacy")}|medical`]), [], "a No is respected");
+  assert.deepEqual(taxAutoTags([], "", 12), []);
+});
+
+test("a charge posted from the bank gets its tax tags, on the phone-less server path and in the app", () => {
+  const { postDraftToLedger } = require("../lib/linked-apply");
+  const state = { budget: { categories: [] }, transactions: [], accounts: [], household: { activity: [] }, goals: {}, transactionInboxDrafts: [], transactionInboxDone: [] };
+  postDraftToLedger(state, { id: "d1", date: "2026-03-03", payee: "CVS Pharmacy", amount: 14.5, lineId: "", tags: [] }, "2026-12-18");
+  assert.deepEqual(state.transactions[0].tags, ["medical"]);
+  postDraftToLedger(state, { id: "d2", date: "2026-03-04", payee: "Whole Foods", amount: 30, lineId: "", tags: [] }, "2026-12-18");
+  assert.deepEqual(state.transactions[0].tags, []);
+  assert.match(read("app.js"), /const autoTags = taxAutoTags\(state\.transactions, posted\.payee, posted\.amount, state\.goals\?\.dismissedTaxTags, posted\.tags\);/);
 });

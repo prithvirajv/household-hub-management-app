@@ -44,9 +44,11 @@ test("one Export per page: the top-bar Export is the one export, and the page's 
   const map = app.match(/const PAGE_EXPORTS = \{([\s\S]*?)\n\};/)[1];
   for (const key of ["investments", "prices", "ious", "partners", "journal"]) assert.ok(map.includes(`${key}: {`), key);
   for (const attr of ["data-export-investments", "data-export-prices", "data-export-ious", "data-export-partners-statement", "data-journal-export"]) {
-    assert.match(app, new RegExp(`class="[^"]*page-export-narrow[^"]*" ${attr}`), `${attr} is narrow-only`);
+    assert.match(app, new RegExp(`class="[^"]*page-export-source[^"]*" ${attr}`), `${attr} is only a hidden target`);
   }
-  assert.match(css, /@media \(min-width: 761px\) \{ \.page-export-narrow \{ display: none !important; \} \}/);
+  assert.match(css, /\.page-export-source \{ display: none !important; \}/);
+  assert.match(css, /\.topbar-actions #downloadCsvButton:not\(\[hidden\]\)::after \{ content: "Export"; \}/, "Export is also shown on a narrow screen");
+  assert.match(css, /\.topbar-actions #printPageButton:not\(\[hidden\]\)::after \{ content: "Print"; \}/);
   const partners = app.slice(app.indexOf('<div class="partners-toolbar">'), app.indexOf('<div class="partners-tiles">'));
   assert.equal((partners.match(/data-export-/g) || []).length, 1, "one Export button on Partners");
   assert.match(app, /partners-setup\.json/, "the setup file travels in the Partners zip");

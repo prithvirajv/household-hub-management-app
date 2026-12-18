@@ -6,6 +6,8 @@
 //   - tall cards with almost nothing in them                           -> warning
 //   - text below WCAG AA contrast (4.5:1, 3:1 for large/bold text)     -> warning (failure with --strict)
 //   - buttons smaller than 24px in either direction                    -> warning
+//   - more than one visible Export button on a page                    -> failure
+//   - a very long page with no Hide/Show cards                         -> warning
 //   - with --a11y: accessibility violations found by axe-core (unlabeled controls, invalid ARIA, nested buttons, colour contrast...) -> failure
 // Usage: npm run check:layout [-- --strict] [-- --all] [-- --a11y] [-- --views=notes,plan] [-- --widths=375,1440] [-- --themes=dark]
 // Needs the Playwright browser that `npm run test:ui` already uses (npx playwright install chromium).
@@ -47,7 +49,7 @@ async function waitForServer(baseUrl, server) {
 
 // Runs inside the page: everything wrong with the view that is currently drawn.
 function inspectView({ strictContrast }) {
-  const problems = { overflow: [], tallEmpty: [], contrast: [], small: [] };
+  const problems = { overflow: [], tallEmpty: [], contrast: [], small: [], exports: [], longPage: [] };
   const clientWidth = document.documentElement.clientWidth;
   if (document.documentElement.scrollWidth > clientWidth + 1) {
     // Something inside a box that scrolls on its own (a week of meals, a wide table) is fine; only what pushes the page itself counts.
@@ -55,6 +57,14 @@ function inspectView({ strictContrast }) {
     const wide = [...document.querySelectorAll("body *")].filter((el) => el.offsetParent && el.getBoundingClientRect().right > clientWidth + 1 && !clipped(el)).slice(0, 3);
     problems.overflow.push(`page is ${document.documentElement.scrollWidth}px wide on a ${clientWidth}px screen${wide.length ? ` (${wide.map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]}`).join(", ")})` : ""}`);
   }
+  // One visible export per page: the top-bar Export plus any export button drawn in the page itself.
+  const visible = (el) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility !== "hidden" && !el.closest("[hidden]") && getComputedStyle(el).display !== "none"; };
+  const exportButtons = [document.getElementById("downloadCsvButton"), ...document.querySelectorAll("#view [data-export-investments], #view [data-export-prices], #view [data-export-ious], #view [data-export-partners-statement], #view [data-journal-export], #view [data-download-everything]")].filter((el) => el && visible(el));
+  if (exportButtons.length > 1) problems.exports.push(`${exportButtons.length} Export buttons are showing (${exportButtons.map((el) => el.id || el.getAttribute("data-export-investments") !== null && "investments" || el.className).join(", ")})`);
+  // A very long page with nothing foldable on it: the person has to scroll a long way to find anything. Help and Admin are reference pages.
+  const pageHeight = document.getElementById("view").scrollHeight;
+  const limit = clientWidth < 800 ? 4000 : 3000;
+  if (pageHeight > limit && !document.querySelector("#view .collapse-toggle") && !["help", "admin"].includes(currentView)) problems.longPage.push(`page is ${pageHeight}px tall (limit ${limit}px) and has no Hide/Show cards`);
   document.querySelectorAll("#view .card").forEach((card) => {
     if (!card.offsetParent) return;
     const box = card.getBoundingClientRect();
@@ -143,6 +153,8 @@ async function main() {
           problems.contrast.forEach((item) => (strict ? failures : warnings).push(`${where}: contrast ${item}`));
           problems.tallEmpty.forEach((item) => warnings.push(`${where}: ${item}`));
           problems.small.forEach((item) => warnings.push(`${where}: small target ${item}`));
+          problems.exports.forEach((item) => failures.push(`${where}: ${item}`));
+          problems.longPage.forEach((item) => warnings.push(`${where}: ${item}`));
           if (a11y && viewport.width >= 1024) {
             await page.evaluate(axeSource);
             const violations = await page.evaluate(async () => (await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"] }, resultTypes: ["violations"] })).violations.map((v) => `${v.id} (${v.nodes.length}): ${v.help} :: ${v.nodes.slice(0, 2).map((n) => n.target.join(" ").slice(0, 60)).join(" | ")}`));
