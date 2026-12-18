@@ -43,7 +43,9 @@ test("tax sheet rows: a header, each tag's transactions oldest first, a subtotal
 test("pages wire the tax sheet into Reports for a year", () => {
   const app = read("app.js");
   assert.match(app, /\$\{scope\.type === "year" \? taxSheetCardHtml\(scope\.year\) : ""\}/);
-  assert.match(app, /data-tax-download=/);
+  assert.ok(!app.includes("data-tax-download") && !app.includes("data-tax-print"), "no export buttons inside the card: the top-bar Export and Print carry the tax sheet");
+  assert.match(app, /sheets\.push\(\{ name: "Tax sheet", rows: taxRows/);
+  assert.match(app, /function taxPrintSection\(scope\)/);
   assert.match(app, /taxSheetRows\(state\.transactions, scope\.year/);
   assert.match(read("index.html"), /lib\/tax-sheet\.js/);
 });

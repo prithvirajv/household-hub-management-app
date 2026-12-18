@@ -76,7 +76,7 @@ test("pages wire the tax suggestions, print, plan check and yearly cards", () =>
   const app = read("app.js");
   assert.match(app, /data-tax-suggest-add=/);
   assert.match(app, /state\.goals\.dismissedTaxTags = /);
-  assert.match(app, /printHtmlDocument\(`Tax summary \$\{scope\.year\}`/);
+  assert.match(app, /taxSummaryHtml\(state\.transactions, scope\.year/); // printed as part of the Reports print
   assert.match(app, /\$\{billDriftCardHtml\(\)\}/);
   assert.match(app, /\$\{yearlyAheadCardHtml\(\)\}/);
   assert.match(app, /state\.goals\.dismissedBillDrift = /);

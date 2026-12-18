@@ -9204,8 +9204,7 @@ function renderPartnersGroupPage() {
     <div class="partners-statement-wrap" ${hasRows ? "" : "hidden"}>    <div class="card">
       <div class="card-label">Partners</div><h3>Statement</h3>
       <div class="partners-toolbar">${rangeSelect}
-        <button type="button" class="ghost" id="partnersExportButton">Export setup</button>
-        <button type="button" class="ghost" data-export-partners-statement title="Download the statement (properties, partners, months) as a spreadsheet file">⬇ Export statement</button>
+        <button type="button" class="ghost" data-export-partners-statement title="Download the statement (properties, partners, months) as a spreadsheet file">⬇ Export</button>
         ${canEdit ? `<label class="partners-file ghost-button">Import setup<input type="file" accept="application/json,.json" id="partnersImportFile" hidden></label>` : ""}</div>
       <div class="partners-tiles">
         ${tile("Rent and income in", exactMoney.format(pool.income))}
@@ -9428,7 +9427,6 @@ function bindPartnersEvents() {
     await api(`${groupPath}/rows`, { method: "DELETE" });
     await openPartnersGroup(partnersGroup.id);
   }));
-  $("#partnersExportButton")?.addEventListener("click", () => downloadTextFile("partners-setup.json", "application/json", JSON.stringify(partnersSanitizeConfig(data), null, 2)));
   $("#partnersRangeSelect")?.addEventListener("change", (event) => { partnersRangeMode = event.target.value; render(); });
 
   document.querySelectorAll("[data-partners-property-name]").forEach((input) => input.addEventListener("change", () => {
@@ -11596,14 +11594,13 @@ function taxSheetCardHtml(year) {
   const tags = taxTagSummary(state.transactions, year);
   if (!tags.length) return `<section class="card tax-sheet" id="taxSheet">
     <div class="card-label">Tax time</div><h3>Tax sheet for ${year}</h3>
-    <p class="muted">Tag transactions in Activity (for example <b>charity</b>, <b>medical</b> or <b>work</b>) and they are added up here by tag, ready to download as a spreadsheet for your tax preparer.</p>
+    <p class="muted">Tag transactions in Activity (for example <b>charity</b>, <b>medical</b> or <b>work</b>) and they are added up here by tag, ready for your tax preparer in the top-bar Export (a "Tax sheet" tab) and Print.</p>
     ${taxSuggestionsHtml(year)}
   </section>`;
   return `<section class="card tax-sheet" id="taxSheet">
     <div class="card-label">Tax time</div><h3>Tax sheet for ${year}</h3>
-    <p class="muted">Your tagged transactions from ${year}, by tag. A transaction with two tags shows under both, so do not add the tags together.</p>
-    ${tags.map((entry) => `<div class="compact-row tax-row"><div><strong>${escapeHtml(entry.tag)}</strong><small>${entry.count} transaction${entry.count === 1 ? "" : "s"}</small></div><b>${exactMoney.format(entry.total)}</b><button type="button" class="ghost" data-tax-download="${escapeHtml(entry.tag)}">Download</button></div>`).join("")}
-    <div class="button-row"><button type="button" data-tax-download="*">Download all tags (CSV)</button><button type="button" class="ghost" data-tax-print>Print summary</button></div>
+    <p class="muted">Your tagged transactions from ${year}, by tag. A transaction with two tags shows under both, so do not add the tags together. It is included in the top-bar <b>Export</b> (a "Tax sheet" tab) and in <b>Print</b>.</p>
+    ${tags.map((entry) => `<div class="compact-row tax-row"><div><strong>${escapeHtml(entry.tag)}</strong><small>${entry.count} transaction${entry.count === 1 ? "" : "s"}</small></div><b>${exactMoney.format(entry.total)}</b></div>`).join("")}
     ${taxSuggestionsHtml(year)}
   </section>`;
 }
@@ -16785,21 +16782,6 @@ function bindViewEvents() {
     autosaveState();
     render();
     offerUndo("Got it, that will not be suggested again.", () => { state.goals.dismissedTaxTags = (state.goals.dismissedTaxTags || []).filter((item) => item !== key); }, autosaveState);
-  }));
-  document.querySelector("[data-tax-print]")?.addEventListener("click", () => {
-    const scope = currentReportsScope();
-    if (scope.type !== "year") return;
-    const names = new Map(allLines().map((line) => [line.id, line.name]));
-    printHtmlDocument(`Tax summary ${scope.year}`, taxSummaryHtml(state.transactions, scope.year, { lineName: (id) => names.get(id) || "", currency: state.household.currency || "USD", householdName: state.household.name || "" }));
-  });
-  document.querySelectorAll("[data-tax-download]").forEach((button) => button.addEventListener("click", () => {
-    const scope = currentReportsScope();
-    if (scope.type !== "year") return;
-    const which = button.dataset.taxDownload;
-    const names = new Map(allLines().map((line) => [line.id, line.name]));
-    const rows = taxSheetRows(state.transactions, scope.year, { tags: which === "*" ? [] : [which], lineName: (id) => names.get(id) || "" });
-    downloadCsvFile(which === "*" ? `tax-sheet-${scope.year}` : `tax-${scope.year}-${which.replace(/[^a-z0-9]+/g, "-")}`, rows);
-    showToast("Tax sheet downloaded.", { type: "info" });
   }));
   document.querySelector("[data-reports-year-review]")?.addEventListener("click", (event) => {
     reportsScope = { type: "year", year: event.currentTarget.dataset.reportsYearReview };
@@ -24604,6 +24586,11 @@ function buildWorkbookSpec({ section, scope }) {
       const overview = reportsOverviewRows(monthKeys);
       sheets.push({ name: "Overview", rows: overview.rows, images: [] });
       chartData = { trend: overview.trend, cashFlow: overview.cashFlow };
+      if (scope.type === "year") {
+        const names = new Map(allLines().map((line) => [line.id, line.name]));
+        const taxRows = taxSheetRows(state.transactions, scope.year, { lineName: (id) => names.get(id) || "" });
+        if (taxRows.length > 1) sheets.push({ name: "Tax sheet", rows: taxRows, images: [] });
+      }
     }
 
     const builder = SECTION_MONTH_ROW_BUILDERS[section] || SECTION_MONTH_ROW_BUILDERS.budget;
@@ -24938,6 +24925,13 @@ function printBudgetPage() {
     <table><thead><tr><th>Category</th><th>Planned</th><th>Spent</th><th>Left</th></tr></thead><tbody>${rows}<tr class="cat"><td>Total</td><td>${printMoney(plannedAll)}</td><td>${printMoney(spentAll)}</td><td>${printMoney(plannedAll - spentAll)}</td></tr></tbody></table>`);
 }
 
+// A whole-year Reports print also carries the year's tax summary (tagged transactions by tag) when there is one.
+function taxPrintSection(scope) {
+  if (scope.type !== "year" || !taxTagSummary(state.transactions, scope.year).length) return "";
+  const names = new Map(allLines().map((line) => [line.id, line.name]));
+  return `<div style="page-break-before: always">${taxSummaryHtml(state.transactions, scope.year, { lineName: (id) => names.get(id) || "", currency: state.household.currency || "USD", householdName: state.household?.name || "" })}</div>`;
+}
+
 function printReportsPage() {
   const scope = currentReportsScope();
   const monthKeys = monthKeysForScope(scope);
@@ -24954,7 +24948,7 @@ function printReportsPage() {
     <h2>Income and spending</h2><table><thead><tr><th>Month</th><th>Income</th><th>Expenses</th><th>Net</th></tr></thead><tbody>${months.map((month) => `<tr><td>${escapeHtml(formatMonth(month.month))}</td><td>${printMoney(month.income)}</td><td>${printMoney(month.expenses)}</td><td>${printMoney(month.income - month.expenses)}</td></tr>`).join("")}<tr class="cat"><td>Total</td><td>${printMoney(income)}</td><td>${printMoney(expenses)}</td><td>${printMoney(income - expenses)}</td></tr></tbody></table>
     ${trend.length ? `<p>Net worth: <b>${printMoney(trend[trend.length - 1].value)}</b>${trend.length > 1 ? ` (${trend[trend.length - 1].value - trend[0].value >= 0 ? "up" : "down"} ${printMoney(Math.abs(trend[trend.length - 1].value - trend[0].value))} over the range)` : ""}</p>` : ""}
     <h2>Spending by category</h2><table><thead><tr><th>Category</th><th>Spent</th></tr></thead><tbody>${categories.filter((category) => category.value).map((category) => `<tr class="cat"><td>${escapeHtml(category.name)}</td><td>${printMoney(category.value)}</td></tr>${(category.lines || []).filter((line) => line.value).map((line) => `<tr><td>&nbsp;&nbsp;${escapeHtml(line.name)}</td><td>${printMoney(line.value)}</td></tr>`).join("")}`).join("")}</tbody></table>
-    <h2>Budget against actual</h2><table><thead><tr><th>Category</th><th>Planned</th><th>Actual</th><th>Left</th></tr></thead><tbody>${[...comparison.entries()].filter(([, row]) => row.planned || row.actual).map(([name, row]) => `<tr><td>${escapeHtml(name)}</td><td>${printMoney(row.planned)}</td><td>${printMoney(row.actual)}</td><td class="${row.actual > row.planned + 0.005 && row.planned > 0 ? "over" : ""}">${printMoney(row.planned - row.actual)}</td></tr>`).join("")}</tbody></table>`);
+    <h2>Budget against actual</h2><table><thead><tr><th>Category</th><th>Planned</th><th>Actual</th><th>Left</th></tr></thead><tbody>${[...comparison.entries()].filter(([, row]) => row.planned || row.actual).map(([name, row]) => `<tr><td>${escapeHtml(name)}</td><td>${printMoney(row.planned)}</td><td>${printMoney(row.actual)}</td><td class="${row.actual > row.planned + 0.005 && row.planned > 0 ? "over" : ""}">${printMoney(row.planned - row.actual)}</td></tr>`).join("")}</tbody></table>` + taxPrintSection(scope));
 }
 
 function noteToPlainText(note) {
