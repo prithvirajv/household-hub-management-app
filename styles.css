@@ -11361,3 +11361,21 @@ button.report-subcategory-row:last-of-type { border-bottom: none; }
 .payslip-contribution-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 0.4rem; align-items: center; padding: 0.4rem; border-radius: 6px; background: var(--soft-blue); }
 .payslip-contribution-row select { grid-column: 1 / -1; }
 .payslip-contribution-row select, .payslip-contribution-row input { min-width: 0; width: 100%; }
+
+/* ---- Home: "Do next" and "Check what was sorted for you" ---- */
+.home-do-next { border-left: 4px solid var(--green); }
+.do-next-list { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.do-next-item { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 0.7rem; align-items: center; }
+.do-next-icon { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: var(--soft); font-size: 1rem; }
+.do-next-copy strong { display: block; font-size: 1rem; }
+.do-next-copy small { display: block; color: var(--muted); font-size: 0.8rem; margin-top: 0.1rem; }
+.do-next-item button { min-height: 36px; white-space: nowrap; }
+@media (max-width: 560px) {
+  .do-next-item { grid-template-columns: 32px minmax(0, 1fr); }
+  .do-next-item button { grid-column: 1 / -1; width: 100%; min-height: 44px; }
+}
+.home-ai-review .muted { margin: 0.2rem 0 0.5rem; font-size: 0.85rem; }
+.air-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto; gap: 0.5rem; align-items: center; flex-wrap: nowrap; }
+.air-row > div:first-child { flex: none; }
+.air-row select { min-width: 0; width: 100%; min-height: 36px; }
+@media (max-width: 560px) { .air-row { grid-template-columns: minmax(0, 1fr) auto; } .air-row select { grid-column: 1 / -1; min-height: 44px; } }

@@ -254,7 +254,7 @@ test("the deploy script runs the layout check first (a failure stops it; a check
   assert.ok(deploy.indexOf("check-layout.js") < deploy.indexOf("gcloud builds") || !deploy.includes("gcloud builds"), "the gate comes before any build");
   assert.match(deploy, /layout_status.*-eq 1.*exit 1/s);
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
-  assert.equal(pkg.scripts.test, "node --test --test-concurrency=4 test/*.test.js");
+  assert.equal(pkg.scripts.test, "node --test --test-concurrency=4 --test-timeout=240000 test/*.test.js", "four files at a time, and a test that hangs fails after four minutes instead of stalling the run");
 });
 
 test("net worth rows fold like accounts: one summary line with Edit and the remove button side by side, the fields behind Edit", () => {

@@ -1372,7 +1372,7 @@ returns what the bank has sent it, so check a statement for anything old.
 
 On **Budget**, the right-hand panel's **N unassigned transactions** has an **Assign** button: it opens **Transactions** showing only the rows still waiting for a subcategory, from every month, in the ledger and in Bank stream (a green **Showing only rows that need a category** button with **Show all** sits in the toolbar; the same filter is there as **Needs a category (N)** whenever some rows are waiting). Choose a subcategory on each row, or tick several and use the bulk bar; each row leaves the list as it is assigned.
 
-**Home** keeps **Quick add** to one row of buttons, and the **To do** card lists everything waiting on you in one place, a line each: calendar items, bills and goals (first five, the rest folded under "N more bills and goals") and note reminders. Payees a bank pads with extra spaces are shown with single spaces. Small print is at least 12px and tap targets are at least 24px.
+**Home** keeps **Quick add** to one row of buttons, **Do next** at the very top picks the three most useful things right now (a low balance coming, a card payment due, bills past due, expiring documents) with one button each, and **Check what was sorted for you** lists bank transactions the AI placed or could not place: press **Looks right** or pick a better category, and FamilyLoop remembers the payee. The **To do** card lists everything waiting on you in one place, a line each: calendar items, bills and goals (first five, the rest folded under "N more bills and goals") and note reminders. Payees a bank pads with extra spaces are shown with single spaces. Small print is at least 12px and tap targets are at least 24px.
 
 ## Reports and Export
 

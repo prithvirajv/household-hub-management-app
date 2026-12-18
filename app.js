@@ -3155,7 +3155,7 @@ function renderHome() {
   return `
     <section class="work-grid">
       <div class="main-stack">
-        ${cashWarningCardHtml()}
+        ${homeDoNextHtml()}
         ${homeExpiringHtml()}
         ${renderBankSyncOkLine()}
         ${renderHomeBriefingCard()}
@@ -3185,6 +3185,7 @@ function renderHome() {
           ${noteReminders.map((note) => `<div class="compact-row ${note.overdue ? "overdue" : ""}"><span class="compact-row-icon ${note.overdue ? "overdue" : "due-today"}">📝</span><div><strong>${escapeHtml(note.title)}</strong><small>Note · ${note.overdue ? "Past due" : "Due today"} · ${escapeHtml(note.detail)}</small></div><button class="pill-button" data-goto-view="notes" type="button">Open</button></div>`).join("")}
           ${items.length || billsAndGoals.length || noteReminders.length ? "" : `<div class="empty-inline">Nothing past due or due today — you're all caught up.</div>`}
         </section>
+        ${homeAiReviewHtml()}
         ${renderHomeEmailReceiptsCard()}
         ${renderHomeSchoolCard()}
         ${renderBankSyncHealthCard()}
@@ -3419,13 +3420,60 @@ function homeExpiringHtml() {
     <button type="button" class="ghost" data-goto-view="documents">Open Documents</button></section>`;
 }
 
-// Home shows one line only when the balance is heading under the household's floor within 30 days.
-function cashWarningCardHtml() {
-  const data = cashOutlookData();
-  const below = data?.outlook.below;
-  // Without a payday ahead every household would seem to be running out, so nothing is said on Home then.
-  if (!below || !data.hasPay || below.date > cashAddDays(dateKey(new Date()), 30)) return "";
-  return `<section class="card home-cash-warning"><div class="home-next-up-row"><span class="card-label">Heads up</span><strong>Checking may drop below ${money.format(data.settings.floor)} on ${formatShortDate(below.date)}</strong></div><button type="button" class="ghost" data-goto-view="bills">See what is coming</button></section>`;
+// "Do next": the few most useful things right now, each with one button (rules in lib/do-next.js; no AI call).
+function homeDoNextData() {
+  const today = dateKey(new Date());
+  const cash = cashOutlookData();
+  const below = cash?.outlook.below;
+  const dismissed = state.budget.dismissedReminders?.[state.budget.month] || [];
+  const daysBetween = (from, to) => Math.round((new Date(`${to}T12:00:00`) - new Date(`${from}T12:00:00`)) / 86400000);
+  const review = aiReviewRows(state.transactions, today);
+  return doNextList({
+    money: (value) => money.format(Number(value) || 0),
+    // Without a payday ahead every household would seem to be running out, so nothing is said then.
+    cash: below && cash.hasPay && below.date <= cashAddDays(today, 30) ? { floor: cash.settings.floor, dateLabel: formatShortDate(below.date) } : null,
+    cards: cardDueData(today)
+      .filter((card) => card.due && card.due.next > 0.5 && card.due.nextDue <= cashAddDays(today, 7) && !dismissed.includes(`card:${card.id}:${card.due.nextDue}`))
+      .map((card) => ({ id: `card:${card.id}:${card.due.nextDue}`, name: card.name, amount: card.due.next, dateLabel: formatShortDate(card.due.nextDue), daysAway: daysBetween(today, card.due.nextDue) })),
+    overdue: homeOverdueSummary(homeActionItems()).map((part) => ({ ...part, count: parseInt(part.label, 10) || 0 })),
+    expiring: expiringDocuments(documentsData?.documents, today).map((item) => ({ name: item.name, when: expiryWhen(item.days), expired: item.days < 0 })),
+    review: { uncategorized: review.uncategorized.length, picks: review.picks.length },
+    goals: (state.goals?.sinkingFunds || []).filter((fund) => fund.targetDate && Number(fund.saved || 0) < Number(fund.target || 0))
+      .map((fund) => ({ name: fund.name || "Goal", left: Number(fund.target || 0) - Number(fund.saved || 0), date: fund.targetDate, dateLabel: formatShortDate(fund.targetDate), daysAway: daysBetween(today, fund.targetDate) }))
+  });
+}
+
+function homeDoNextHtml() {
+  const items = homeDoNextData();
+  if (!items.length) return "";
+  return `<section class="card home-do-next" aria-label="Do next">
+    <div class="card-label">Do next</div>
+    <ol class="do-next-list">${items.map((item) => `<li class="do-next-item">
+      <span class="do-next-icon" aria-hidden="true">${item.icon}</span>
+      <div class="do-next-copy"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.detail)}</small></div>
+      <button type="button" class="${item.key === "cash" || item.key.startsWith("card:") ? "" : "ghost"}" ${item.action.view ? `data-do-next-view="${item.action.view}"` : item.action.dismiss ? `data-do-next-dismiss="${escapeHtml(item.action.dismiss)}"` : `data-do-next-scroll="${item.action.scroll}"`}>${escapeHtml(item.action.label)}</button>
+    </li>`).join("")}</ol>
+  </section>`;
+}
+
+// The bank transactions that arrived on their own: ones the AI put in a category (confirm or change in one tap) and ones it could not place.
+function homeAiReviewHtml() {
+  const review = aiReviewRows(state.transactions, dateKey(new Date()));
+  const rows = [...review.uncategorized, ...review.picks];
+  if (!rows.length) return "";
+  const shown = rows.slice(0, 5);
+  const options = (selectedId) => (selectedId ? "" : `<option value="" disabled selected>Choose a category…</option>`) + allLines().map((line) => `<option value="${line.id}" ${line.id === selectedId ? "selected" : ""}>${escapeHtml(line.category)} - ${escapeHtml(line.name)}</option>`).join("");
+  return `<section class="card home-ai-review" id="homeAiReview">
+    <div class="section-head"><div><span class="card-label">Bank transactions</span><h3>Check what was sorted for you</h3></div>
+      ${review.picks.length > 1 ? `<button type="button" class="ghost" data-air-ok-all>All ${review.picks.length} look right</button>` : ""}</div>
+    <p class="muted">${review.uncategorized.length ? `${review.uncategorized.length} could not be placed. ` : ""}${review.picks.length ? `${review.picks.length} were placed by the AI. ` : ""}Confirm or change one and FamilyLoop learns the payee.</p>
+    ${shown.map(({ index, transaction }) => `<div class="compact-row air-row">
+      <div><strong>${escapeHtml(transaction.payee)}</strong><small>${formatShortDate(transaction.date)} · ${exactMoney.format(Math.abs(Number(transaction.amount) || 0))}${Number(transaction.amount) < 0 ? "" : " in"}</small></div>
+      <select data-air-line="${index}" aria-label="Category for ${escapeHtml(transaction.payee)}">${options(transaction.lineId)}</select>
+      ${transaction.aiPick && transaction.lineId ? `<button type="button" class="pill-button" data-air-ok="${index}" aria-label="The category for ${escapeHtml(transaction.payee)} looks right">Looks right</button>` : ""}
+    </div>`).join("")}
+    ${rows.length > shown.length ? `<button type="button" class="ghost" data-goto-view="transactions">${rows.length - shown.length} more in Activity</button>` : ""}
+  </section>`;
 }
 
 // Charges that repeat (lib/recurring-charges.js): what they add up to and which went up.
@@ -13429,6 +13477,46 @@ function bindViewEvents() {
     goToViewAndRun("plan");
   });
 
+  document.querySelectorAll("[data-do-next-view]").forEach((button) => button.addEventListener("click", () => goToViewAndRun(button.dataset.doNextView)));
+  document.querySelectorAll("[data-do-next-dismiss]").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(button.dataset.doNextDismiss)));
+  document.querySelectorAll("[data-do-next-scroll]").forEach((button) => button.addEventListener("click", () => {
+    const target = document.getElementById(button.dataset.doNextScroll);
+    if (!target) return;
+    target.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    target.querySelector("select, button")?.focus({ preventScroll: true });
+  }));
+  document.querySelectorAll("[data-air-line]").forEach((select) => select.addEventListener("change", async () => {
+    const index = Number(select.dataset.airLine);
+    const transaction = state.transactions[index];
+    if (!transaction || !select.value) return;
+    Object.assign(transaction, { lineId: select.value }, lineSnapshot(select.value));
+    if (transaction.memo === "Needs a category") transaction.memo = "Categorized by you";
+    delete transaction.aiPick;
+    refreshPaybackLines();
+    autosaveState();
+    render();
+    await learnFromCategoryChange(index);
+  }));
+  const confirmAiPick = (transaction) => {
+    if (!transaction?.aiPick || !transaction.lineId) return false;
+    transaction.aiPick.confirmed = true;
+    if (String(transaction.payee || "").trim()) learnPayeeLine(transaction.payee, transaction.lineId);
+    return true;
+  };
+  document.querySelectorAll("[data-air-ok]").forEach((button) => button.addEventListener("click", () => {
+    const transaction = state.transactions[Number(button.dataset.airOk)];
+    if (!confirmAiPick(transaction)) return;
+    autosaveState();
+    render();
+    showToast(`Learned: "${transaction.payee}" goes there from now on.`, { type: "info" });
+  }));
+  document.querySelector("[data-air-ok-all]")?.addEventListener("click", () => {
+    const rows = aiReviewRows(state.transactions, dateKey(new Date())).picks;
+    const done = rows.filter(({ transaction }) => confirmAiPick(transaction)).length;
+    autosaveState();
+    render();
+    showToast(`${done} confirmed. FamilyLoop will use the same category for those payees next time.`, { type: "info" });
+  });
   $("#homeOpenNoteRemindersButton")?.addEventListener("click", () => {
     state.notes.activeView = "reminders";
     autosaveState();
@@ -20379,6 +20467,8 @@ function postDraftToLedger(inboxItem) {
     const account = state.accounts.find((item) => item.id === inboxItem.accountId);
     if (account && Number.isFinite(Number(inboxItem.amount)) && inboxItem.date <= dateKey(new Date())) account.openingBalance = Math.round((Number(account.openingBalance || 0) + openingShiftForPostedRow(account, inboxItem)) * 100) / 100;
   }
+  // A category the AI chose on its own is remembered so Home can list it for a quick "Looks right" (lib/do-next.js).
+  if (inboxItem.lineSource === "ai-high" && lineId) posted.aiPick = { lineId, at: dateKey(new Date()) };
   state.transactions.unshift(posted);
   state.transactionInboxDone ||= [];
   if (!state.transactionInboxDone.includes(inboxItem.id)) state.transactionInboxDone.push(inboxItem.id);
