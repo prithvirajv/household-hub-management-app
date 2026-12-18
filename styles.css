@@ -11379,3 +11379,17 @@ button.report-subcategory-row:last-of-type { border-bottom: none; }
 .air-row > div:first-child { flex: none; }
 .air-row select { min-width: 0; width: 100%; min-height: 36px; }
 @media (max-width: 560px) { .air-row { grid-template-columns: minmax(0, 1fr) auto; } .air-row select { grid-column: 1 / -1; min-height: 44px; } }
+
+/* ---- Search box, Get set up, quick-add suggestions ---- */
+.global-search-heading { color: var(--muted); font-size: 0.8rem; font-weight: 700; padding: 0.2rem 0.1rem; }
+.home-setup { border-left: 4px solid var(--gold); }
+.setup-progress { height: 8px; border-radius: 999px; background: var(--soft); overflow: hidden; margin: 0.5rem 0 0.7rem; }
+.setup-progress > span { display: block; height: 100%; background: var(--green); border-radius: 999px; }
+.setup-list { list-style: none; margin: 0 0 0.7rem; padding: 0; display: grid; gap: 0.45rem; }
+.setup-list li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 0.6rem; align-items: start; }
+.setup-tick { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 900; color: #fff; }
+.setup-list li.done .setup-tick { background: var(--green); border-color: var(--green); }
+.setup-list li.done strong { color: var(--muted); text-decoration: line-through; font-weight: 600; }
+.setup-list small { display: block; color: var(--muted); font-size: 0.8rem; }
+.wealth-suggest { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.5rem 0; }
+.payslip-suggestion p { margin: 0.2rem 0 0.6rem; }

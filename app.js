@@ -2583,10 +2583,37 @@ function homeRecentActivity(limit = 8) {
 // right screen. Documents are searched only if already loaded (see
 // loadDocumentsData) - the search dialog triggers that load on open so
 // results are complete even if the viewer hasn't visited Documents yet.
+// Things to jump to or do from the search box. A result carries a `view` to open or a `command` to run.
+const SEARCH_COMMANDS = [
+  { id: "theme", icon: "🌙", title: "Switch dark or light mode", words: "dark light mode theme night" },
+  { id: "add-transaction", icon: "➕", title: "Add a transaction", words: "add new transaction expense spend purchase", view: "transactions" },
+  { id: "add-paycheck", icon: "💵", title: "Add a paycheck or income", words: "add new paycheck income salary pay", view: "paychecks" },
+  { id: "payslip", icon: "🏦", title: "Put 401(k) or ESPP money from a payslip into an account", words: "401k espp payslip contribution retirement deduction", view: "paychecks" },
+  { id: "cards", icon: "💳", title: "Card payment dates and the next 45 days of cash", words: "card credit pay due payment cash outlook visa mastercard", view: "bills" },
+  { id: "forecast", icon: "🔮", title: "Net worth forecast", words: "forecast retire retirement future college house", view: "forecast" },
+  { id: "invite", icon: "🤝", title: "Invite someone to the household", words: "invite share member partner family spouse", view: "sharing" },
+  { id: "export", icon: "⇩", title: "Export this page", words: "export download csv report" }
+];
+const SEARCH_SUGGESTED = ["add-transaction", "cards", "forecast", "add-paycheck", "invite", "theme"];
+
+// Pages by name, then the commands above, then the household's accounts; also what the box offers before anything is typed.
+function searchJumpResults(query) {
+  const words = String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (text) => !words.length || words.every((word) => text.includes(word));
+  const commandResult = (command) => ({ type: "Do", icon: command.icon, title: command.title, detail: command.view ? "Open" : "Run", view: command.view || "", command: command.id });
+  if (!words.length) return SEARCH_SUGGESTED.map((id) => SEARCH_COMMANDS.find((command) => command.id === id)).filter(Boolean).map(commandResult);
+  const pages = views.filter(([key, label]) => key !== "admin" && matches(`${key} ${label}`.toLowerCase()))
+    .map(([key, label, icon]) => ({ type: "Go to", icon, title: label, detail: "Open this page", view: key }));
+  const commands = SEARCH_COMMANDS.filter((command) => matches(`${command.title} ${command.words}`.toLowerCase())).map(commandResult);
+  const accounts = (state.accounts || []).filter((account) => matches(String(account.name || "").toLowerCase()))
+    .map((account) => ({ type: "Account", icon: account.type === "credit_card" ? "💳" : "🏦", title: account.name, detail: account.type === "credit_card" ? "Open Bills for its payment date" : "Open Wealth", view: account.type === "credit_card" ? "bills" : "wealth" }));
+  return [...pages, ...commands, ...accounts].slice(0, 8);
+}
+
 function globalSearchResults(query) {
   const normalized = String(query || "").trim().toLowerCase();
-  if (normalized.length < 2) return [];
-  const results = [];
+  if (normalized.length < 2) return searchJumpResults("");
+  const results = searchJumpResults(normalized);
 
   state.transactions.forEach((transaction) => {
     if (String(transaction.payee || "").toLowerCase().includes(normalized)) {
@@ -2608,7 +2635,7 @@ function globalSearchResults(query) {
     }
   });
 
-  return results.slice(0, 40);
+  return results.slice(0, 48);
 }
 
 // Only a genuinely fresh household (no accounts, no income, no paychecks, no
@@ -3155,6 +3182,7 @@ function renderHome() {
   return `
     <section class="work-grid">
       <div class="main-stack">
+        ${homeSetupChecklistHtml()}
         ${homeDoNextHtml()}
         ${homeExpiringHtml()}
         ${renderBankSyncOkLine()}
@@ -3418,6 +3446,57 @@ function homeExpiringHtml() {
     ${due.slice(0, 5).map((item) => `<div class="compact-row"><div><strong>${escapeHtml(item.name)}</strong><small>${expiryWhen(item.days)} · ${formatShortDate(item.expiryDate)}</small></div></div>`).join("")}
     ${due.length > 5 ? `<p class="muted">and ${due.length - 5} more</p>` : ""}
     <button type="button" class="ghost" data-goto-view="documents">Open Documents</button></section>`;
+}
+
+// Accounts most households have that are not here yet, one tap each (the new account opens ready to type its balance).
+function wealthSuggestionsHtml() {
+  const has = (test) => state.accounts.some((account) => test(account));
+  const suggestions = [
+    { name: "Checking", type: "checking", missing: !has((account) => account.type === "checking") },
+    { name: "Savings", type: "savings", missing: !has((account) => account.type === "savings") },
+    { name: "401(k)", type: "investment", missing: !has((account) => /401|retire|ira\b/i.test(account.name || "")) },
+    { name: "ESPP", type: "investment", missing: !has((account) => /espp|stock plan/i.test(account.name || "")) }
+  ].filter((item) => item.missing);
+  if (!suggestions.length) return "";
+  return `<div class="wealth-suggest" role="group" aria-label="Quick add"><span class="muted">Quick add</span>${suggestions.map((item) => `<button type="button" class="pill-button" data-suggest-account="${escapeHtml(item.name)}" data-suggest-type="${item.type}">+ ${escapeHtml(item.name)}</button>`).join("")}</div>`;
+}
+
+// A 401(k) or ESPP account exists but no paycheck feeds it: say so, with a button that adds the contribution row.
+function payslipSuggestionHtml() {
+  const fed = new Set(state.paychecks.flatMap((paycheck) => (paycheck.contributions || []).map((item) => item.accountId)));
+  const waiting = state.accounts.filter((account) => !account.closedAt && account.type === "investment" && /401|espp|retire|stock plan/i.test(account.name || "") && !fed.has(account.id));
+  const target = state.paychecks.find((paycheck) => (paycheck.recurrence || "once") !== "once" && (paycheck.recurrence || "") !== "bonus");
+  if (!waiting.length || !target) return "";
+  return `<section class="card payslip-suggestion" role="status"><div class="card-label">Suggestion</div>
+    <p><strong>${escapeHtml(waiting.map((account) => account.name).join(" and "))}</strong> ${waiting.length === 1 ? "is" : "are"} paid from your payslip, but no paycheck feeds ${waiting.length === 1 ? "it" : "them"} yet.</p>
+    <div class="button-row">${waiting.map((account) => `<button type="button" class="pill-button" data-suggest-contribution="${escapeHtml(account.id)}">Add ${escapeHtml(account.name)} to ${escapeHtml(target.name)}</button>`).join("")}</div></section>`;
+}
+
+// "Get set up": four steps a household needs for the rest of the app to be useful, ticked from what is already in the household.
+// Shown until every step is done or it is dismissed; it never comes back after that.
+function homeSetupSteps() {
+  const planned = allLines().some((line) => Number(line.planned || 0) > 0);
+  return [
+    { done: state.accounts.length > 0, title: "Add your accounts", detail: "Checking, savings, a card, your 401(k) or ESPP.", view: "wealth", cta: "Add accounts" },
+    { done: state.paychecks.length > 0, title: "Add your pay", detail: "Type the take-home amount and how often you are paid.", view: "paychecks", cta: "Add pay" },
+    { done: state.transactions.length > 0 || (linkedAccounts?.links || []).length > 0, title: "Bring in transactions", detail: "Link your bank or import a statement.", view: "transactions", cta: "Bring them in" },
+    { done: planned, title: "Plan your budget", detail: "Give each line the amount you plan to spend.", view: "budget", cta: "Open the budget" }
+  ];
+}
+
+function homeSetupChecklistHtml() {
+  if (state.setupChecklist?.dismissed) return "";
+  const steps = homeSetupSteps();
+  const done = steps.filter((step) => step.done).length;
+  if (done === steps.length) return "";
+  const next = steps.find((step) => !step.done);
+  return `<section class="card home-setup" aria-label="Get set up">
+    <div class="section-head"><div><span class="card-label">Get set up</span><h3>${done} of ${steps.length} done</h3></div>
+      <button type="button" class="icon-button ghost" id="homeSetupDismiss" aria-label="Hide the setup list" title="Hide the setup list">×</button></div>
+    <div class="setup-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${steps.length}" aria-valuenow="${done}"><span style="width:${Math.round((done / steps.length) * 100)}%"></span></div>
+    <ul class="setup-list">${steps.map((step) => `<li class="${step.done ? "done" : ""}"><span class="setup-tick" aria-hidden="true">${step.done ? "✓" : ""}</span><div><strong>${escapeHtml(step.title)}</strong>${step.done ? "" : `<small>${escapeHtml(step.detail)}</small>`}</div></li>`).join("")}</ul>
+    <button type="button" data-goto-view="${next.view}">${escapeHtml(next.cta)}</button>
+  </section>`;
 }
 
 // "Do next": the few most useful things right now, each with one button (rules in lib/do-next.js; no AI call).
@@ -5147,6 +5226,7 @@ function renderPaychecks() {
   return `
     <section class="work-grid">
       <div class="main-stack">
+        ${payslipSuggestionHtml()}
         <section class="card">
           <div class="section-head"><div><span class="card-label">Cash flow</span><h3>Paycheck/Income plan</h3></div><button id="addPaycheckButton" type="button">+ Add paycheck/income</button></div>
           <div class="paycheck-builder">
@@ -10716,7 +10796,7 @@ function renderWealth() {
           </article>`; }).join("") : `<div class="onboarding-empty compact-onboarding"><div class="empty-symbol" aria-hidden="true">↓</div><h3>Add a debt when you are ready</h3><p>Track its balance, rate, payment, and the asset it secures.</p></div>`}
         </section>
       </div>
-      <section class="card wealth-holdings"><div class="section-head"><div><span class="card-label">Net worth</span><h3>Assets, investments and liabilities</h3></div><div class="wealth-currency-row"><select id="wealthCurrencySelect" aria-label="Display currency">${[...new Set([state.household.currency || "USD", "USD", "EUR", "GBP", "INR"])].map((code) => `<option value="${code}" ${wealthDisplayCurrency() === code ? "selected" : ""}>${code}</option>`).join("")}</select><details class="add-menu" id="wealthAddMenu"><summary class="add-menu-button">+ Add</summary><div class="add-menu-list" role="menu"><button id="addAccountButton" type="button" role="menuitem"><strong>Bank account or card</strong><small>Checking, savings, cash or a credit card</small></button><button id="addInvestmentAccountButton" type="button" role="menuitem"><strong>Investment account</strong><small>Brokerage, retirement or 529 - track what it holds</small></button><button id="addNetWorthItemButton" type="button" role="menuitem"><strong>Property or other asset</strong><small>A home, a car, or a stock you hold outside an account</small></button></div></details></div></div><div class="net-worth-strip"><strong data-net-worth-total>${wealthMoney(netWorth().total)}</strong><span>Assets <b data-net-worth-assets>${wealthMoney(netWorth().assets)}</b> Liabilities <b data-net-worth-liabilities>${wealthMoney(netWorth().liabilities)}</b></span></div>${wealthDisplayCurrency() !== (state.household.currency || "USD") ? `<p class="muted wealth-currency-note">Converted from ${state.household.currency || "USD"} using real exchange rates${wealthFxRates ? "" : " — loading…"}. Individual accounts and holdings below still show ${state.household.currency || "USD"}.</p>` : ""}${emergencyFundHtml()}<div class="net-worth-accounts"><div class="net-worth-subhead">Accounts</div>${wealthAccountsHtml()}</div>${wealthItemGroupsHtml()}${state.goals.netWorth.assets.length || state.goals.netWorth.liabilities.length || state.accounts.length ? "" : `<div class="empty-inline">No assets, investments or liabilities yet</div>`}<div class="net-worth-transfers"><div class="net-worth-subhead">Transfers</div>${wealthTransfersHtml()}</div></section>
+      <section class="card wealth-holdings"><div class="section-head"><div><span class="card-label">Net worth</span><h3>Assets, investments and liabilities</h3></div><div class="wealth-currency-row"><select id="wealthCurrencySelect" aria-label="Display currency">${[...new Set([state.household.currency || "USD", "USD", "EUR", "GBP", "INR"])].map((code) => `<option value="${code}" ${wealthDisplayCurrency() === code ? "selected" : ""}>${code}</option>`).join("")}</select><details class="add-menu" id="wealthAddMenu"><summary class="add-menu-button">+ Add</summary><div class="add-menu-list" role="menu"><button id="addAccountButton" type="button" role="menuitem"><strong>Bank account or card</strong><small>Checking, savings, cash or a credit card</small></button><button id="addInvestmentAccountButton" type="button" role="menuitem"><strong>Investment account</strong><small>Brokerage, retirement or 529 - track what it holds</small></button><button id="addNetWorthItemButton" type="button" role="menuitem"><strong>Property or other asset</strong><small>A home, a car, or a stock you hold outside an account</small></button></div></details></div></div>${wealthSuggestionsHtml()}<div class="net-worth-strip"><strong data-net-worth-total>${wealthMoney(netWorth().total)}</strong><span>Assets <b data-net-worth-assets>${wealthMoney(netWorth().assets)}</b> Liabilities <b data-net-worth-liabilities>${wealthMoney(netWorth().liabilities)}</b></span></div>${wealthDisplayCurrency() !== (state.household.currency || "USD") ? `<p class="muted wealth-currency-note">Converted from ${state.household.currency || "USD"} using real exchange rates${wealthFxRates ? "" : " — loading…"}. Individual accounts and holdings below still show ${state.household.currency || "USD"}.</p>` : ""}${emergencyFundHtml()}<div class="net-worth-accounts"><div class="net-worth-subhead">Accounts</div>${wealthAccountsHtml()}</div>${wealthItemGroupsHtml()}${state.goals.netWorth.assets.length || state.goals.netWorth.liabilities.length || state.accounts.length ? "" : `<div class="empty-inline">No assets, investments or liabilities yet</div>`}<div class="net-worth-transfers"><div class="net-worth-subhead">Transfers</div>${wealthTransfersHtml()}</div></section>
     </section>`;
 }
 
@@ -13477,6 +13557,7 @@ function bindViewEvents() {
     goToViewAndRun("plan");
   });
 
+  $("#homeSetupDismiss")?.addEventListener("click", () => { state.setupChecklist = { dismissed: true }; autosaveState(); render(); });
   document.querySelectorAll("[data-do-next-view]").forEach((button) => button.addEventListener("click", () => goToViewAndRun(button.dataset.doNextView)));
   document.querySelectorAll("[data-do-next-dismiss]").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(button.dataset.doNextDismiss)));
   document.querySelectorAll("[data-do-next-scroll]").forEach((button) => button.addEventListener("click", () => {
@@ -16975,10 +17056,14 @@ function bindViewEvents() {
     button.addEventListener("click", () => {
       const occurrenceIndex = (state.paycheckOccurrences || []).findIndex((item) => item.id === button.dataset.deleteOccurrence);
       if (occurrenceIndex < 0) return;
-      state.paycheckOccurrences.splice(occurrenceIndex, 1);
+      const [removedOccurrence] = state.paycheckOccurrences.splice(occurrenceIndex, 1);
       state.budget.income = budgetIncomeFromPaychecks();
       autosaveState();
       render();
+      offerUndo(`Skipped the ${formatShortDate(removedOccurrence.date)} pay date.`, () => {
+        state.paycheckOccurrences.splice(Math.min(occurrenceIndex, state.paycheckOccurrences.length), 0, removedOccurrence);
+        state.budget.income = budgetIncomeFromPaychecks();
+      }, autosaveState);
     });
   });
 
@@ -16988,6 +17073,15 @@ function bindViewEvents() {
     const paycheck = state.paychecks[Number(index)];
     return { paycheck, contribution: paycheck?.contributions?.find((item) => item.id === id) };
   };
+  document.querySelectorAll("[data-suggest-contribution]").forEach((button) => button.addEventListener("click", () => {
+    const target = state.paychecks.find((paycheck) => (paycheck.recurrence || "once") !== "once" && (paycheck.recurrence || "") !== "bonus");
+    if (!target) return;
+    (target.contributions ||= []).push({ id: uniqueId("contribution"), accountId: button.dataset.suggestContribution, amount: 0, since: dateKey(new Date()) });
+    paycheckMoreOpen.add(target.id || String(state.paychecks.indexOf(target)));
+    autosaveState();
+    render();
+    showToast("Type the amount taken from each payslip.", { type: "info" });
+  }));
   document.querySelectorAll("[data-add-contribution]").forEach((button) => button.addEventListener("click", () => {
     const paycheck = state.paychecks[Number(button.dataset.addContribution)];
     if (!paycheck) return;
@@ -17012,7 +17106,13 @@ function bindViewEvents() {
   }));
   document.querySelectorAll("[data-remove-contribution]").forEach((button) => button.addEventListener("click", () => {
     const { paycheck, contribution } = contributionOf(button.dataset.removeContribution);
-    if (paycheck && contribution) { paycheck.contributions = paycheck.contributions.filter((item) => item !== contribution); autosaveState(); render(); }
+    if (paycheck && contribution) {
+      const position = paycheck.contributions.indexOf(contribution);
+      paycheck.contributions = paycheck.contributions.filter((item) => item !== contribution);
+      autosaveState();
+      render();
+      offerUndo("Removed the payslip contribution.", () => { paycheck.contributions.splice(Math.min(position, paycheck.contributions.length), 0, contribution); }, autosaveState);
+    }
   }));
 
   document.querySelectorAll("[data-paycheck-deposit-account]").forEach((select) => {
@@ -18252,8 +18352,8 @@ function bindViewEvents() {
   if (["wealth", "transactions", "home"].includes(currentView)) maybeAutoSyncLinkedAccounts(addBankStreamRows);
   maybeCatchUpBankStream();
 
-  const addWealthAccount = (type) => {
-    const name = `New account ${state.accounts.length + 1}`;
+  const addWealthAccount = (type, presetName = "") => {
+    const name = presetName || `New account ${state.accounts.length + 1}`;
     const netWorthId = uniqueId(name);
     state.goals.netWorth.assets.push({ id: netWorthId, name, value: 0, assetClass: "cash" });
     const newAccountId = uniqueId(name);
@@ -18266,6 +18366,7 @@ function bindViewEvents() {
     render();
   };
   $("#addAccountButton")?.addEventListener("click", () => addWealthAccount("checking"));
+  document.querySelectorAll("[data-suggest-account]").forEach((button) => button.addEventListener("click", () => addWealthAccount(button.dataset.suggestType, button.dataset.suggestAccount)));
   // An investment account starts empty; its Track holdings button is right on the new card.
   $("#addInvestmentAccountButton")?.addEventListener("click", () => addWealthAccount("investment"));
   // The Add menu closes when something outside it is clicked (choosing an item re-renders the page, which closes it too).
@@ -20438,11 +20539,19 @@ view.addEventListener("click", (event) => {
   const deleteTransactionButton = event.target.closest("[data-delete-transaction]");
   if (deleteTransactionButton) {
     allowLedgerRemoval();
+    const removedIndex = Number(deleteTransactionButton.dataset.deleteTransaction);
+    const signaturesBefore = [...(state.removedRowSignatures || [])];
     const [removed] = state.transactions.splice(Number(deleteTransactionButton.dataset.deleteTransaction), 1);
     rememberRemovedRow(state, removed);
     autosaveState();
     render();
     void offerPaycheckLearning(removed);
+    // Taking it back also forgets the "do not bring this bank row in again" note made by deleting it.
+    if (removed) offerUndo(`Deleted ${String(removed.payee || "the transaction").slice(0, 40)}.`, () => {
+      allowLedgerRemoval();
+      state.transactions.splice(Math.min(removedIndex, state.transactions.length), 0, removed);
+      state.removedRowSignatures = signaturesBefore;
+    }, autosaveState);
     return;
   }
 
@@ -21848,16 +21957,15 @@ $("#themeToggleButton").addEventListener("click", () => {
 function renderGlobalSearchResults() {
   const results = globalSearchResults($("#globalSearchInput").value);
   const query = $("#globalSearchInput").value.trim();
-  $("#globalSearchResults").innerHTML = query.length < 2
-    ? `<div class="empty-inline">Type at least 2 characters to search.</div>`
-    : results.length
+  const heading = query.length < 2 ? `<div class="global-search-heading">Jump to, or type to search everything</div>` : "";
+  $("#globalSearchResults").innerHTML = heading + (results.length
       ? results.map((result) => `
-        <button type="button" class="global-search-result" data-global-search-goto="${result.view}">
+        <button type="button" class="global-search-result" data-global-search-goto="${result.view}" ${result.command ? `data-global-search-command="${result.command}"` : ""}>
           <span class="global-search-result-icon">${result.icon}</span>
           <span class="global-search-result-text"><strong>${escapeHtml(result.title)}</strong><small>${result.type} · ${escapeHtml(result.detail)}</small></span>
         </button>
       `).join("")
-      : `<div class="empty-inline">No matches for "${escapeHtml(query)}".</div>`;
+      : `<div class="empty-inline">No matches for "${escapeHtml(query)}".</div>`);
 }
 
 $("#onboardingWizardDialog").addEventListener("click", (event) => {
@@ -21903,9 +22011,17 @@ $("#globalSearchInput").addEventListener("input", renderGlobalSearchResults);
 $("#globalSearchResults").addEventListener("click", (event) => {
   const button = event.target.closest("[data-global-search-goto]");
   if (!button) return;
-  currentView = button.dataset.globalSearchGoto;
+  const command = button.dataset.globalSearchCommand;
   $("#globalSearchDialog").close();
+  if (command === "theme") { $("#themeToggleButton").click(); return; }
+  if (command === "export") { $("#downloadCsvButton").click(); return; }
+  if (button.dataset.globalSearchGoto) currentView = button.dataset.globalSearchGoto;
   render();
+});
+
+// Enter opens the first result, so a typed "forecast" or "cards" then Enter is the whole trip.
+$("#globalSearchInput").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") { event.preventDefault(); $("#globalSearchResults .global-search-result")?.click(); }
 });
 
 $("#monthPicker").addEventListener("change", (event) => {
