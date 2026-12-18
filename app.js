@@ -3198,6 +3198,8 @@ function renderHome() {
       <div class="main-stack">
         ${homeSetupChecklistHtml()}
         ${homeDoNextHtml()}
+        ${homeSafeToSpendHtml()}
+        ${homeMonthEndHtml()}
         ${homeExpiringHtml()}
         ${renderBankSyncOkLine()}
         ${renderHomeBriefingCard()}
@@ -3580,6 +3582,53 @@ function homeDoNextData() {
   });
 }
 
+// "Safe to spend today": the most that could leave checking now without the next 45 days dropping under the cash floor (lib/can-we-afford.js).
+function homeSafeToSpendHtml() {
+  const data = cashOutlookData();
+  if (!data || !data.hasPay && !data.events.length) return "";
+  const safe = safeToSpend({ days: data.outlook.days, floor: data.settings.floor });
+  if (!safe) return "";
+  const note = safe.short > 0
+    ? (safe.floor > 0 ? `Checking drops ${money.format(safe.short)} under your ${money.format(safe.floor)} floor on ${formatShortDate(safe.lowDate)}.` : `Checking runs ${money.format(safe.short)} below zero on ${formatShortDate(safe.lowDate)}.`)
+    : `Your lowest point is ${money.format(safe.lowBalance)} on ${formatShortDate(safe.lowDate)}${safe.because ? `, after ${escapeHtml(safe.because.label)} (${money.format(safe.because.amount)})` : ""}${safe.floor > 0 ? `, against a ${money.format(safe.floor)} floor` : ""}.`;
+  return `<section class="card home-safe ${safe.short > 0 ? "home-safe-short" : safe.amount < 100 ? "home-safe-low" : ""}" aria-label="Safe to spend today">
+    <div class="card-label">Safe to spend today</div>
+    <div class="home-safe-row"><strong class="home-safe-amount">${safe.short > 0 ? "$0" : money.format(safe.amount)}</strong><span class="muted">${safe.short > 0 ? "Hold off on anything extra." : "in checking, on top of what is already coming."}</span></div>
+    <small class="muted">${note}</small>
+    <div class="button-row"><button type="button" class="ghost" data-goto-view="bills">Check a purchase</button></div>
+  </section>`;
+}
+
+// Month-end check-in (lib/month-end.js): in the last days of the month, where the month stands and what to fix before it closes. The next month opens on its
+// own from this plan, so it says what will carry over. "Got it" hides it for this month (state.goals.monthEndSeen).
+function homeMonthEndHtml() {
+  const today = dateKey(new Date());
+  const ending = monthEndWindow(today);
+  if (!ending.show || state.budget.month !== ending.monthKey || (state.goals?.monthEndSeen || []).includes(ending.monthKey)) return "";
+  const lines = allLines().map((line) => ({ name: line.name, category: line.category, planned: Number(line.planned || 0), spent: spentByLine(line.id), rolloverEnabled: Boolean(line.rolloverEnabled), dueDay: line.dueDay }));
+  const summary = monthEndSummary({ lines, uncategorized: aiReviewRows(state.transactions, today).uncategorized.length });
+  if (!(summary.planned > 0 || summary.spent > 0)) return "";
+  const names = (list) => list.map((item) => escapeHtml(item.name)).join(", ");
+  const when = ending.daysLeft === 0 ? "today" : ending.daysLeft === 1 ? "tomorrow" : `in ${ending.daysLeft} days`;
+  const rows = [
+    summary.over.count ? `<li><b>${summary.over.count} line${summary.over.count === 1 ? "" : "s"} over plan</b> by ${money.format(summary.over.total)}: ${names(summary.over.top)}${summary.over.count > 3 ? " and more" : ""}.</li>` : "",
+    summary.unpaid.count ? `<li><b>${summary.unpaid.count} bill${summary.unpaid.count === 1 ? "" : "s"} not fully paid</b> (${money.format(summary.unpaid.total)}): ${names(summary.unpaid.top)}${summary.unpaid.count > 3 ? " and more" : ""}.</li>` : "",
+    summary.uncategorized ? `<li><b>${summary.uncategorized} bank row${summary.uncategorized === 1 ? "" : "s"} still need a category</b>, so this month's totals are not final.</li>` : "",
+    summary.carry.count ? `<li><b>${money.format(summary.carry.total)} will roll over</b> from ${summary.carry.count} line${summary.carry.count === 1 ? "" : "s"} with rollover on: ${names(summary.carry.top)}${summary.carry.count > 3 ? " and more" : ""}.</li>` : ""
+  ].filter(Boolean).join("");
+  return `<section class="card home-month-end" aria-label="Month-end check-in">
+    <div class="card-label">Month ends ${when}</div>
+    <h3>${escapeHtml(monthLabel())} so far: ${money.format(summary.spent)} of ${money.format(summary.planned)} planned</h3>
+    <p class="muted">${summary.nothingToFix ? "Nothing needs fixing. " : ""}${money.format(summary.left)} of the plan is still unspent. Next month opens on its own from this plan the first time you open the app in it.</p>
+    ${rows ? `<ul class="month-end-list">${rows}</ul>` : ""}
+    <div class="button-row">
+      <button type="button" class="ghost" data-goto-view="budget">Open the budget</button>
+      <button type="button" class="ghost" data-goto-view="reports">See the month in Reports</button>
+      <button type="button" class="ghost" data-month-end-seen="${ending.monthKey}">Got it</button>
+    </div>
+  </section>`;
+}
+
 function homeDoNextHtml() {
   const items = homeDoNextData();
   if (!items.length) return "";
@@ -3690,6 +3739,11 @@ function bindMoneyAheadEvents() {
   })));
   document.querySelector("[data-cash-floor]")?.addEventListener("change", (event) => { const floor = Math.max(0, Number(event.currentTarget.value) || 0); save(() => { state.goals.cashOutlook = { ...cashOutlookSettings(), floor }; }); });
   document.querySelectorAll("[data-cash-setting]").forEach((box) => box.addEventListener("change", () => save(() => { state.goals.cashOutlook = { ...cashOutlookSettings(), [box.dataset.cashSetting]: box.checked }; })));
+  document.querySelectorAll("[data-month-end-seen]").forEach((button) => button.addEventListener("click", () => {
+    state.goals.monthEndSeen = [...(state.goals.monthEndSeen || []), button.dataset.monthEndSeen].slice(-24);
+    autosaveState();
+    render();
+  }));
   document.querySelectorAll("[data-repeat-remind]").forEach((button) => button.addEventListener("click", () => {
     const today = dateKey(new Date());
     const item = repeatingCharges(state.transactions, today).find((entry) => entry.key === button.dataset.repeatRemind);
@@ -7798,6 +7852,23 @@ async function rasterizeImageThumbnail(url) {
 // parsing was kept server-side elsewhere (see the pdf-parse endpoint comment):
 // a full client-side PDF library is only worth it for this one narrow,
 // bounded job (one page, small canvas), not for arbitrary PDF processing.
+// The PDF library (about 300 KB) is only needed for document thumbnails, so it is fetched the first time one is wanted instead of blocking every page load.
+let pdfJsLoading = null;
+function loadPdfJs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  pdfJsLoading ||= new Promise((resolve) => {
+    const script = document.createElement("script");
+    script.src = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js";
+    script.onload = () => {
+      if (window.pdfjsLib) window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+      resolve(window.pdfjsLib || null);
+    };
+    script.onerror = () => { pdfJsLoading = null; resolve(null); }; // offline: the next thumbnail tries again
+    document.head.appendChild(script);
+  });
+  return pdfJsLoading;
+}
+
 async function rasterizePdfThumbnail(url) {
   const pdf = await pdfjsLib.getDocument(url).promise;
   const page = await pdf.getPage(1);
@@ -7822,7 +7893,7 @@ async function queueDocumentThumbnail(item) {
     if (item.contentType?.startsWith("image/")) {
       const { url } = await api(`/api/documents/${item.id}/download-url`);
       if (/^https?:\/\//.test(url)) src = await rasterizeImageThumbnail(url);
-    } else if (item.contentType === "application/pdf" && window.pdfjsLib) {
+    } else if (item.contentType === "application/pdf" && await loadPdfJs()) {
       const { url } = await api(`/api/documents/${item.id}/download-url`);
       if (/^https?:\/\//.test(url)) src = await rasterizePdfThumbnail(url);
     }
@@ -11603,6 +11674,44 @@ function cleanupCardHtml() {
 </details>`;
 }
 
+// Profile > Notifications: every alert in one place, with where each one goes. The switch ids are the ones the handlers below already use.
+const NOTIFICATION_ALERTS = [
+  { flag: "overspendAlert", box: "overspendAlertBox", title: "Budget lines", detail: "When a line reaches 80% or goes over what you planned this month. Checked once a day, each line told once a month.", phone: true },
+  { flag: "billReminders", box: "billRemindersBox", title: "Bills", detail: "Two days before an unpaid monthly bill is due, and the day after if it is still unpaid.", phone: true },
+  { flag: "expiryReminders", box: "expiryRemindersBox", title: "Expiring documents", detail: "30 days ahead, a week ahead and on the day.", phone: true },
+  { flag: "oddChargeAlerts", box: "oddChargeAlertsBox", title: "Unusual charges", detail: "A payee charging far more than usual, or a new monthly subscription. Each charge told once.", phone: true },
+  { flag: "weeklyDigest", box: "weeklyDigestBox", title: "Sunday summary", detail: "Last week's spending, bills due this week and what is on the calendar.", phone: false }
+];
+
+function notificationChannelsFor(flag) {
+  const saved = privateData?.plans?.alertChannels?.[flag];
+  return { email: !saved || saved.email !== false, phone: !saved || saved.phone !== false };
+}
+
+function notificationsCardHtml() {
+  const on = NOTIFICATION_ALERTS.filter((alert) => privateData?.plans?.[alert.flag]);
+  const summary = on.length
+    ? `You will get: ${on.map((alert) => `${alert.title.toLowerCase()}${alert.phone ? ` (${[notificationChannelsFor(alert.flag).email ? "email" : "", notificationChannelsFor(alert.flag).phone ? "phone" : ""].filter(Boolean).join(" and ")})` : " (email)"}`).join(", ")}.`
+    : "Nothing is switched on yet. Tick the ones you want.";
+  return `<div class="card notifications-card" id="notificationsCard">
+      <div class="card-label">Notifications</div>
+      <h3>What to tell you, and where</h3>
+      <p class="muted" id="notificationsSummary" role="status">${escapeHtml(summary)}</p>
+      ${NOTIFICATION_ALERTS.map((alert) => {
+        const enabled = Boolean(privateData?.plans?.[alert.flag]);
+        const channels = notificationChannelsFor(alert.flag);
+        return `<div class="notification-row">
+          <label class="canvas-auto"><input type="checkbox" id="${alert.box}" ${enabled ? "checked" : ""}> <span><strong>${alert.title}</strong><small class="muted">${alert.detail}</small></span></label>
+          ${alert.phone ? `<div class="notification-channels" role="group" aria-label="Where to send ${alert.title}">
+            <label><input type="checkbox" data-alert-channel="${alert.flag}:email" ${channels.email ? "checked" : ""} ${enabled ? "" : "disabled"}> Email</label>
+            <label><input type="checkbox" data-alert-channel="${alert.flag}:phone" ${channels.phone ? "checked" : ""} ${enabled ? "" : "disabled"}> Phone</label>
+          </div>` : `<div class="notification-channels"><span class="muted">Email only</span></div>`}
+        </div>`;
+      }).join("")}
+      <small class="muted">Emails go to ${escapeHtml(sessionUser?.email || "your email")}. Phone notifications need the FamilyLoop app installed and signed in on that phone; with only Phone ticked and no app, nothing reaches you. The monthly summary above is email only.</small>
+    </div>`;
+}
+
 function renderProfile() {
   const isDemo = sessionUser?.email === "demo@familyloop.net";
   return `<section class="profile-layout">
@@ -11650,12 +11759,8 @@ function renderProfile() {
       <small class="muted">The journal part is only a count; what you write never leaves the app. Sent to ${escapeHtml(sessionUser?.email || "your email")}.</small>
       <div class="button-row"><button type="button" class="ghost" id="monthlyDigestSampleButton" ${monthlySampleBusy ? "disabled" : ""}>${monthlySampleBusy ? "Sending…" : "Send me a sample now"}</button></div>
       <p class="muted" id="monthlyDigestSampleNote" role="status">${escapeHtml(monthlySampleNote)}</p>
-      <label class="canvas-auto"><input type="checkbox" id="overspendAlertBox" ${privateData.plans?.overspendAlert ? "checked" : ""}> <span>Alert me when a budget line reaches 80% or goes over what I planned for it this month (email, and a notification on my phone if the app is installed; checked once a day, each line told once per month).</span></label>
-      <label class="canvas-auto"><input type="checkbox" id="billRemindersBox" ${privateData.plans?.billReminders ? "checked" : ""}> <span>Remind me about bills: two days before an unpaid monthly bill is due, and the day after if it is still unpaid (email and phone notification).</span></label>
-      <label class="canvas-auto"><input type="checkbox" id="expiryRemindersBox" ${privateData.plans?.expiryReminders ? "checked" : ""}> <span>Remind me about documents that are expiring: 30 days ahead, a week ahead and on the day (email and phone notification).</span></label>
-      <label class="canvas-auto"><input type="checkbox" id="oddChargeAlertsBox" ${privateData.plans?.oddChargeAlerts ? "checked" : ""}> <span>Tell me about an unusual charge: far more than that payee usually charges, or a new monthly subscription (email and phone notification, checked once a day, each charge told once).</span></label>
-      <label class="canvas-auto"><input type="checkbox" id="weeklyDigestBox" ${privateData.plans?.weeklyDigest ? "checked" : ""}> <span>Email me a short summary every Sunday morning: last week's spending, bills due this week, what is on the calendar.</span></label>
-    </div>`}
+    </div>
+    ${notificationsCardHtml()}`}
     ${learnedRulesCardHtml()}
     ${cleanupCardHtml()}
     </div>
@@ -15066,26 +15171,40 @@ function bindViewEvents() {
     privateData.plans.billReminders = event.target.checked;
     autosavePlans();
     showToast(event.target.checked ? "You'll be reminded about unpaid bills." : "Bill reminders are off.", { type: "info" });
+    render();
   });
   $("#expiryRemindersBox")?.addEventListener("change", (event) => {
     privateData.plans.expiryReminders = event.target.checked;
     autosavePlans();
     showToast(event.target.checked ? "You'll be told when a document is about to expire." : "Expiry reminders are off.", { type: "info" });
+    render();
   });
+  document.querySelectorAll("[data-alert-channel]").forEach((box) => box.addEventListener("change", () => {
+    const [flag, channel] = box.dataset.alertChannel.split(":");
+    const current = notificationChannelsFor(flag);
+    const next = { ...current, [channel]: box.checked };
+    if (!next.email && !next.phone) { box.checked = true; showToast("Keep at least one: untick the alert itself to turn it off.", { type: "info" }); return; }
+    privateData.plans.alertChannels = { ...(privateData.plans.alertChannels || {}), [flag]: next };
+    autosavePlans();
+    render();
+  }));
   $("#oddChargeAlertsBox")?.addEventListener("change", (event) => {
     privateData.plans.oddChargeAlerts = event.target.checked;
     autosavePlans();
     showToast(event.target.checked ? "You'll be told about unusual charges." : "Odd-charge alerts are off.", { type: "info" });
+    render();
   });
   $("#weeklyDigestBox")?.addEventListener("change", (event) => {
     privateData.plans.weeklyDigest = event.target.checked;
     autosavePlans();
     showToast(event.target.checked ? "You'll get a summary every Sunday morning." : "The weekly summary is off.", { type: "info" });
+    render();
   });
   $("#overspendAlertBox")?.addEventListener("change", (event) => {
     privateData.plans.overspendAlert = event.target.checked;
     autosavePlans();
     showToast(event.target.checked ? "You'll get an email when a budget line reaches 80% or goes over." : "Overspend alerts are off.", { type: "info" });
+    render();
   });
   $("#monthlyDigestSampleButton")?.addEventListener("click", async () => {
     monthlySampleBusy = true; monthlySampleNote = ""; render();
@@ -21033,7 +21152,7 @@ function renderBankSyncHealthCard() {
   if (!problems.length) return "";
   return `<section class="card history-gap-card" role="alert">
     <div class="card-label">Bank sync</div><h3>The overnight sync needs a look</h3>
-    ${problems.map((problem) => `<div class="compact-row"><div><strong>${escapeHtml(problem.title)}</strong><small>${escapeHtml(problem.detail)}</small></div>${problem.sync ? `<button class="pill-button" data-home-sync-link="${escapeHtml(problem.sync)}" type="button">${escapeHtml(problem.label || "Sync now")}</button>` : ""}</div>`).join("")}
+    ${problems.map((problem) => `<div class="compact-row"><div><strong>${escapeHtml(problem.title)}</strong><small>${escapeHtml(problem.detail)}</small></div>${problem.sync ? `<button class="pill-button" data-home-sync-link="${escapeHtml(problem.sync)}" type="button">${escapeHtml(problem.label || "Sync now")}</button>` : `<button class="pill-button" data-goto-view="wealth" type="button">Open Wealth</button>`}</div>`).join("")}
   </section>`;
 }
 

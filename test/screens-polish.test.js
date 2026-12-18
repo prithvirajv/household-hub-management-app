@@ -662,7 +662,7 @@ test("Journal export bundles photos in a zip (stored, with a reader for Import),
 });
 
 test("Profile: sample of the monthly email and overspend alerts; Home: receipts that arrived by email; Budget and Reports print", () => {
-  for (const part of ['id="monthlyDigestSampleButton"', 'id="overspendAlertBox"', 'privateData.plans.overspendAlert = event.target.checked;', '"/api/monthly-digest/sample"',
+  for (const part of ['id="monthlyDigestSampleButton"', 'box: "overspendAlertBox"', 'privateData.plans.overspendAlert = event.target.checked;', '"/api/monthly-digest/sample"',
     "function newEmailReceipts()", "function renderHomeEmailReceiptsCard()", "data-home-open-receipts", "data-home-seen-receipts", "receipt.source === \"email\" && receipt.status === \"read\"",
     "data-print-budget", "data-print-reports", "function printBudgetPage()", "function printReportsPage()"]) assert.ok(app.includes(part), part);
   assert.ok(app.includes('(currentView === "transactions" || currentView === "home") && !receiptInboxLoading'), "Home loads the receipt list");
@@ -677,7 +677,7 @@ test("Journal: photo viewer, per-entry copy/share/print, tag links, search marks
 });
 
 test("Profile: Download everything (a zip built on the device), bill reminders and the weekly summary; Shared expenses: Share and Venmo request; grocery amounts add up", () => {
-  for (const part of ["data-download-everything", "function backupZipFiles()", 'privateData.plans.billReminders = event.target.checked;', 'privateData.plans.weeklyDigest = event.target.checked;', 'id="billRemindersBox"', 'id="weeklyDigestBox"',
+  for (const part of ["data-download-everything", "function backupZipFiles()", 'privateData.plans.billReminders = event.target.checked;', 'privateData.plans.weeklyDigest = event.target.checked;', 'box: "billRemindersBox"', 'box: "weeklyDigestBox"',
     "data-iou-share=", "data-iou-venmo=", "function venmoRequestUrl(", "familyloop.venmoHandles", "grocerySummarize(lines)", "function groceryItemLabel("]) assert.ok(app.includes(part), part);
   assert.ok(!app.includes("counts.set(ingredient"), "the old per-recipe count is gone");
 });

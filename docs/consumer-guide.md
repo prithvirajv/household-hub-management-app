@@ -1610,3 +1610,11 @@ access — safe to explore the whole app without setting anything up first.
 
 **Remind me about a subscription** (Bills, Charges that repeat): each charge now shows when it is likely to come next. **Remind me** puts a reminder in your calendar three days before, so you can decide whether to keep it. Undo takes it back.
 
+**Safe to spend today** (Home): the most you could spend from checking right now and still keep the next 45 days above your cash floor, with the day it is tightest and what causes it. If checking is already heading under the floor it shows $0 and says by how much.
+
+**Month-end check-in** (Home, last four days of the month): a short look at the month before it closes: how much you spent against the plan, lines that went over, bills not fully paid, bank transactions that still need a category, and how much rolls over. Next month opens on its own from this month's plan. **Got it** hides the card until next month.
+
+**Notifications** (Profile): all your alerts in one place. For budget lines, bills, expiring documents and unusual charges you choose **Email**, **Phone** or both for each one. You cannot switch off both; untick the alert instead. A phone notification needs the FamilyLoop app installed and signed in on that phone.
+
+**Bank problems** on Home now have an **Open Wealth** button when the fix is to sign in again or look at the account there.
+

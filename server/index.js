@@ -30,6 +30,7 @@ const { plansForBrowser, plansWithStoredFeeds, registerCanvasRoutes, buildSchool
 const { buildMonthlyDigest, lastMonthKey, currentMonthKey } = require("./monthly-digest");
 const { overspendLines, newOverspend, buildOverspendEmail } = require("./overspend-alerts");
 const { newOddCharges, buildOddChargeEmail } = require("./odd-charge-alerts");
+const { alertChannels, cleanAlertChannels } = require("./alert-channels");
 const { billReminders, buildBillEmail, todayKeyIn } = require("./bill-reminders");
 const { expiringDocuments, expiryStage, expiryWhen } = require("../lib/expiry");
 const { publicFiles } = require("./public-files");
@@ -571,6 +572,18 @@ async function pushToUser(userId, message) {
   } catch (error) {
     console.error("Push to one person failed:", error.message);
   }
+}
+
+// Sends one alert the way the person chose in Profile > Notifications (an email, a phone notification, or both; both by default). Returns false when the email
+// was wanted and failed, so the caller tries again next run; a phone-only alert counts as delivered once the push is handed over.
+async function deliverAlert(person, flag, { subject, text, push }) {
+  const channels = alertChannels(person.plans, flag);
+  if (channels.email) {
+    const result = await sendTransactionalEmail({ to: person.email, subject, text, html: `<pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(text)}</pre>` });
+    if (result?.error) return false;
+  }
+  if (channels.phone) await pushToUser(person.userId, push || subject);
+  return true;
 }
 
 // Everyone who turned a Profile switch on (`plans.<flag> = true`), with their private plans and where they live.
@@ -4313,6 +4326,7 @@ app.put("/api/private-data/plans", requireSession, async (req, res, next) => {
   try {
     // A save from the browser never changes the connected Canvas links (it only ever held them without their secret links): the stored ones are kept.
     const plans = plansWithStoredFeeds(req.body, await loadStoredPlans(req.sessionUser.id));
+    if (plans.alertChannels !== undefined) plans.alertChannels = cleanAlertChannels(plans.alertChannels);
     await saveStoredPlans(req.sessionUser.id, plans);
     // A reminder that fails to schedule must not fail the save itself.
     await syncPlanReminderJobs({ userId: req.sessionUser.id, email: req.sessionUser.email, householdId: req.sessionUser.household_id, plans, replace: true })
@@ -4487,9 +4501,7 @@ app.post("/api/internal/overspend-alerts", requireNotificationSecret, async (req
         const fresh = newOverspend(overspendLines(loaded.state, monthKey), already);
         const email = buildOverspendEmail({ lines: fresh, monthKey, currency: loaded.state.household?.currency, name: String(person.name || "").split(" ")[0] });
         if (!email) { skipped += 1; continue; }
-        const result = await sendTransactionalEmail({ to: person.email, subject: email.subject, text: email.text, html: `<pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(email.text)}</pre>` });
-        if (result?.error) { skipped += 1; continue; }
-        await pushToUser(person.userId, email.subject); // the same heads-up on their phone, when the app is installed
+        if (!(await deliverAlert(person, "overspendAlert", { subject: email.subject, text: email.text }))) { skipped += 1; continue; }
         const latest = (await loadStoredPlans(person.userId)) || person.plans;
         await saveStoredPlans(person.userId, { ...latest, alertServer: { monthKey, sent: [...new Set([...already, ...fresh.map((line) => `${line.id}:${line.level}`)])] } });
         sent += 1;
@@ -4518,9 +4530,7 @@ async function sendExpiryReminders() {
       const lines = due.map((document) => `  - ${document.name}: ${expiryWhen(document.days)} (${document.expiryDate})`);
       const text = [`${person.name ? `Hi ${String(person.name).split(" ")[0]}, these` : "These"} documents need a look:`, "", ...lines, "", "Open Documents in FamilyLoop to see them or set a new date.", "You are getting this because you turned on expiry reminders in Profile. Turn them off there any time."].join("\n");
       const subject = due.length === 1 ? `${due[0].name} ${expiryWhen(due[0].days)}` : `${due.length} documents are expiring`;
-      const result = await sendTransactionalEmail({ to: person.email, subject, text, html: `<pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(text)}</pre>` });
-      if (result?.error) continue;
-      await pushToUser(person.userId, subject);
+      if (!(await deliverAlert(person, "expiryReminders", { subject, text }))) continue;
       const latest = (await loadStoredPlans(person.userId)) || person.plans;
       await saveStoredPlans(person.userId, { ...latest, expiryServer: { sent: [...already, ...due.map(keyFor)].slice(-120) } });
       sent += 1;
@@ -4544,9 +4554,7 @@ async function sendOddChargeAlerts() {
       const fresh = newOddCharges(loaded.state, todayKey, already);
       const email = buildOddChargeEmail({ charges: fresh, currency: loaded.state.household?.currency, name: String(person.name || "").split(" ")[0] });
       if (!email) continue;
-      const result = await sendTransactionalEmail({ to: person.email, subject: email.subject, text: email.text, html: `<pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(email.text)}</pre>` });
-      if (result?.error) continue;
-      await pushToUser(person.userId, email.subject);
+      if (!(await deliverAlert(person, "oddChargeAlerts", { subject: email.subject, text: email.text }))) continue;
       const latest = (await loadStoredPlans(person.userId)) || person.plans;
       await saveStoredPlans(person.userId, { ...latest, oddServer: { sent: [...already, ...fresh.map((charge) => charge.id)].slice(-120) } });
       sent += 1;
@@ -4576,9 +4584,7 @@ app.post("/api/internal/bill-reminders", requireNotificationSecret, async (req, 
         const late = found.late.filter((bill) => !already.has(`${bill.id}:late:${bill.dueDate}`));
         const email = buildBillEmail({ soon, late, currency: loaded.state.household?.currency, name: String(person.name || "").split(" ")[0] });
         if (!email) { skipped += 1; continue; }
-        const result = await sendTransactionalEmail({ to: person.email, subject: email.subject, text: email.text, html: `<pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(email.text)}</pre>` });
-        if (result?.error) { skipped += 1; continue; }
-        await pushToUser(person.userId, email.push);
+        if (!(await deliverAlert(person, "billReminders", { subject: email.subject, text: email.text, push: email.push }))) { skipped += 1; continue; }
         const latest = (await loadStoredPlans(person.userId)) || person.plans;
         const sentKeys = [...already, ...soon.map((bill) => `${bill.id}:soon:${bill.dueDate}`), ...late.map((bill) => `${bill.id}:late:${bill.dueDate}`)].slice(-80);
         await saveStoredPlans(person.userId, { ...latest, billServer: { sent: sentKeys } });

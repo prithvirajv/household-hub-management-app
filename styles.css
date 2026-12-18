@@ -11454,3 +11454,20 @@ button.report-subcategory-row:last-of-type { border-bottom: none; }
 
 .repeat-remind { padding: 0.25rem 0.6rem; font-size: 0.8rem; white-space: nowrap; }
 @media (max-width: 640px) { .repeat-row { grid-template-columns: minmax(0, 1fr) auto; } .repeat-row > div { grid-column: 1 / -1; } }
+
+/* Home: safe to spend today */
+.home-safe-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.8rem; margin: 0.2rem 0 0.3rem; }
+.home-safe-amount { font-size: 2rem; line-height: 1.1; color: var(--green); }
+.home-safe-low .home-safe-amount { color: var(--gold, #c98a1b); }
+.home-safe-short .home-safe-amount { color: var(--red, #b3402a); }
+
+/* Profile: notifications */
+.notification-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 0.4rem 1rem; padding: 0.55rem 0; border-top: 1px solid var(--line); }
+.notification-row .canvas-auto { flex: 1 1 16rem; margin: 0; }
+.notification-row .canvas-auto small { display: block; }
+.notification-channels { display: flex; gap: 0.9rem; align-items: center; padding-top: 0.1rem; }
+.notification-channels label { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.85rem; }
+.notification-channels input:disabled + * { opacity: 0.5; }
+
+/* Home: month-end check-in */
+.month-end-list { margin: 0.3rem 0 0.6rem; padding-left: 1.2rem; display: grid; gap: 0.25rem; }

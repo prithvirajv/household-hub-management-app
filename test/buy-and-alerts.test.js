@@ -75,7 +75,7 @@ test("odd-charge email: names each charge, tells it once, and respects what the 
 test("pages wire the new features: Profile switch, daily job, afford card, reminder button", () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
   const app = read("app.js"), server = read("server/index.js"), html = read("index.html");
-  assert.match(app, /id="oddChargeAlertsBox"/);
+  assert.match(app, /box: "oddChargeAlertsBox"/);
   assert.match(app, /privateData\.plans\.oddChargeAlerts = event\.target\.checked/);
   assert.match(server, /peopleWithPlanFlag\("oddChargeAlerts"\)/);
   assert.match(server, /const oddCharges = await sendOddChargeAlerts\(\)/);
