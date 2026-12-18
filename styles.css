@@ -11406,3 +11406,34 @@ button.report-subcategory-row:last-of-type { border-bottom: none; }
 .paycheck-assign h4 { margin: 0 0 0.15rem; font-size: 1rem; }
 .paycheck-assign > .muted { margin: 0 0 0.6rem; font-size: 0.85rem; }
 .paycheck-empty { margin: 0.8rem 0 0; }
+
+/* Bills: a quiet per-row way out of the list. */
+.bills-not-a-bill { font-size: 0.78rem; padding: 0.2rem 0.5rem; color: var(--muted); }
+.home-odd-charges .odd-row { align-items: center; }
+
+/* Reports: the year in review card. */
+.year-review .yr-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 0.7rem; margin: 0.4rem 0 0.8rem; }
+.year-review .yr-figures > div { display: grid; gap: 0.1rem; }
+.year-review .yr-figures span { font-size: 0.78rem; color: var(--muted); }
+.year-review .yr-figures strong { font-size: 1.35rem; }
+.year-review .yr-change.good { color: var(--green, #0b7a55); }
+.year-review .yr-change.danger { color: var(--red, #b3402a); }
+.year-review .yr-story { margin: 0 0 0.8rem; padding-left: 1.1rem; display: grid; gap: 0.35rem; }
+.year-review .yr-top { display: grid; gap: 0.45rem; }
+.year-review .yr-top-row { display: grid; grid-template-columns: minmax(6rem, 10rem) 1fr auto auto; gap: 0.6rem; align-items: center; }
+.year-review .yr-bar { background: var(--line); border-radius: 999px; height: 0.5rem; overflow: hidden; }
+.year-review .yr-bar i { display: block; height: 100%; background: var(--brand, #0b7a55); }
+@media (max-width: 600px) { .year-review .yr-top-row { grid-template-columns: 1fr auto; } .year-review .yr-top-row .yr-bar { grid-column: 1 / -1; order: 3; } .year-review .yr-top-row small { grid-column: 1 / -1; order: 4; } }
+
+/* Calendar: chore allowance. */
+.allowance-row { align-items: center; }
+.allowance-row b { white-space: nowrap; }
+
+/* Bills on a phone: the name gets its own line, then the amount and the buttons, so nothing overlaps. */
+@media (max-width: 640px) {
+  .bills-row { flex-wrap: wrap; row-gap: 0.45rem; }
+  .bills-row-main { flex: 1 1 calc(100% - 1.5rem); }
+  .bills-row-name { flex-wrap: wrap; }
+  .bills-row-amount { align-items: flex-start; text-align: left; margin-right: auto; }
+  .bills-row > .ghost { margin: 0; }
+}

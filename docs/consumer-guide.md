@@ -1591,3 +1591,15 @@ access — safe to explore the whole app without setting anything up first.
 **Card payment dates** (Bills, inside the cash outlook): give each card its due day of the month. Type the statement amount when the statement arrives; it applies to the next due date only. Without it, the next payment counts everything you owe on the card. Type 0 once it is paid. Payments the app can see in your transfers or on the card statement are counted against it. Home lists a card payment due within seven days.
 
 **Expiring documents**: give a document an expiration date and Home lists it from 30 days before until 30 days after. To also get an email and phone notification 30 days ahead, a week ahead and on the day, turn on "Remind me about documents that are expiring" in Profile.
+
+## Charges worth a look, year in review, allowance
+
+**Charges worth a look** (Home): when a payee charges you far more than usual, or a new monthly subscription has just charged for the third time, Home shows it for two weeks. Press **That's fine** to hide it (Undo is offered).
+
+**Forecast**: if your paychecks have 401(k) or ESPP contributions, the forecast's "Also saved from your paycheck" fills itself in from them. Type your own figure there to override it.
+
+**Year in review** (Reports, **Year in review**): your year in a few lines, income, spending, what you saved, how net worth moved, what grew or shrank since the year before, and where the money went. From December it shows this year; before that, the year just ended.
+
+**Not a bill** (Bills): the button on each row keeps the budget line but stops listing it as a bill. Undo brings it back.
+
+**Allowance** (Calendar): when you add or edit a chore, type an amount in "Allowance each time it is done". Each person who marks it done earns that amount, and the Allowance card adds it up. Press **Paid** when you hand it over; the count starts again from that day.

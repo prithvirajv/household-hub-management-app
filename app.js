@@ -3227,6 +3227,7 @@ function renderHome() {
           ${items.length || billsAndGoals.length || noteReminders.length ? "" : `<div class="empty-inline">Nothing past due or due today — you're all caught up.</div>`}
         </section>
         ${homeAiReviewHtml()}
+        ${homeOddChargesHtml()}
         ${renderHomeEmailReceiptsCard()}
         ${renderHomeSchoolCard()}
         ${renderBankSyncHealthCard()}
@@ -3311,6 +3312,7 @@ function billRow(bill) {
       ${bill.paid
         ? `<span class="bills-paid-check">✓ Paid</span>`
         : `<button class="ghost" type="button" data-bills-mark-paid="${bill.id}">Mark paid</button>`}
+      <button class="ghost bills-not-a-bill" type="button" data-bills-not-a-bill="${bill.id}" title="Keep the budget line but stop listing it as a bill" aria-label="${escapeHtml(bill.name)} is not a bill">Not a bill</button>
     </div>`;
 }
 
@@ -3565,6 +3567,34 @@ function homeAiReviewHtml() {
       ${transaction.aiPick && transaction.lineId ? `<button type="button" class="pill-button" data-air-ok="${index}" aria-label="The category for ${escapeHtml(transaction.payee)} looks right">Looks right</button>` : ""}
     </div>`).join("")}
     ${rows.length > shown.length ? `<button type="button" class="ghost" data-goto-view="transactions">${rows.length - shown.length} more in Activity</button>` : ""}
+  </section>`;
+}
+
+// Chore allowance (lib/allowance.js): what each person has earned from chores that carry an amount, since they were last paid.
+function allowanceCardHtml() {
+  if (!allowanceInUse(state.calendar.chores)) return "";
+  const today = dateKey(new Date());
+  const owed = allowanceOwed(state.calendar.chores, state.calendar.allowancePaid || {}, today);
+  return `<section class="card allowance-card" id="allowanceCard">
+    <div class="card-label">Chores</div><h3>Allowance</h3>
+    ${owed.length ? owed.map((person) => `<div class="compact-row allowance-row">
+      <div><strong>${escapeHtml(person.name)}</strong><small>${person.count} chore${person.count === 1 ? "" : "s"} done${person.since ? ` since ${formatShortDate(person.since)}` : ""} · ${person.items.map((item) => `${escapeHtml(item.title)} ×${item.count}`).join(", ")}</small></div>
+      <b>${exactMoney.format(person.earned)}</b>
+      <button type="button" class="pill-button" data-allowance-paid="${escapeHtml(person.key)}" aria-label="Mark ${escapeHtml(person.name)}'s ${exactMoney.format(person.earned)} as paid">Paid</button>
+    </div>`).join("") : `<div class="empty-inline">Nothing earned yet. When someone marks a chore with an allowance as done, it adds up here.</div>`}
+  </section>`;
+}
+
+// Charges worth a second look (lib/recurring-charges.js oddCharges): far above what the payee usually costs, or a new monthly subscription.
+function homeOddChargesHtml() {
+  const rows = oddCharges(state.transactions, dateKey(new Date()), state.goals.reviewedCharges || []).slice(0, 4);
+  if (!rows.length) return "";
+  return `<section class="card home-odd-charges" id="homeOddCharges">
+    <div class="card-label">Watch</div><h3>${rows.length === 1 ? "A charge worth a look" : `${rows.length} charges worth a look`}</h3>
+    ${rows.map((row) => `<div class="compact-row odd-row">
+      <div><strong>${escapeHtml(row.payee)}</strong><small>${formatShortDate(row.date)} · ${row.kind === "big" ? `${exactMoney.format(row.amount)}, usually about ${exactMoney.format(row.usual)}` : `${exactMoney.format(row.amount)}, now the third month running. A new subscription?`}</small></div>
+      <button type="button" class="pill-button" data-odd-ok="${escapeHtml(row.id)}">That's fine</button>
+    </div>`).join("")}
   </section>`;
 }
 
@@ -5540,6 +5570,7 @@ function renderCalendar() {
             <label data-location-field>Location (optional)<input name="location" placeholder="123 Main St or a place name"><span data-location-directions-preview></span></label>
             <label data-chore-recurrence-field>Repeat<select name="recurrence"><option value="once">Once</option><option value="weekly" selected>Weekly</option><option value="biweekly">Every 2 weeks</option><option value="triweekly">Every 3 weeks</option><option value="monthly">Monthly</option><option value="every3months">Every 3 months</option><option value="every4months">Every 4 months</option><option value="every6months">Every 6 months</option><option value="yearly">Yearly</option></select></label>
             <label data-chore-end-date-field hidden>End date (optional)<input name="choreEndDate" type="date"></label>
+            <label data-chore-reward-field hidden>Allowance each time it is done (optional)<input name="choreReward" type="number" min="0" step="0.25" inputmode="decimal" placeholder="0"></label>
             <label data-annual-reminder-field hidden>Remind before<select name="reminderDays"><option value="0">Same day</option><option value="1" selected>1 day</option><option value="3">3 days</option><option value="7">7 days</option><option value="14">14 days</option><option value="-1">Don't remind</option></select></label>
             <button data-calendar-submit type="submit">Add</button>
             <button data-calendar-delete class="danger-button" type="button" hidden>Delete</button>
@@ -5587,6 +5618,7 @@ function renderCalendar() {
             </div>`;
           }).join("") : `<div class="empty-inline">No recurring chores</div>`}
         </section>
+        ${allowanceCardHtml()}
         <section class="card">
           <div class="section-head"><div><span class="card-label">Remember</span><h3>Birthdays &amp; anniversaries</h3></div><div class="button-row"><button id="sideAddBirthdayButton" class="ghost" type="button">Add birthday</button><button id="sideAddAnniversaryButton" class="ghost" type="button">Add anniversary</button></div></div>
           ${annualRows.length ? annualRows.map(({ event, occurrence }) => {
@@ -9878,14 +9910,15 @@ function forecastData() {
   const start = forecastStart(state.goals.netWorth.assets, state.goals.netWorth.liabilities, state.goals.debts, assetValue);
   // In the second half of a year the first year forecast is the next one, so a few remaining weeks do not count as a whole year.
   const thisYear = Number(todayKey.slice(0, 4)) + (Number(todayKey.slice(5, 7)) > 6 ? 1 : 0);
-  const inputsFor = (plan) => ({ start, settings: meta, monthlySaving: plan.monthlySaving ?? history.amount ?? 0, paycheckSaving: plan.paycheckSaving, thisYear, events: plan.events });
+  const fromPayslips = payslipSavingPerMonth(state.paychecks, todayKey);
+  const inputsFor = (plan) => ({ start, settings: meta, monthlySaving: plan.monthlySaving ?? history.amount ?? 0, paycheckSaving: plan.paycheckSaving || fromPayslips, thisYear, events: plan.events });
   const runFor = (plan) => ({ plan, ...runForecast(inputsFor(plan)), chance: forecastChance(inputsFor(plan)) });
   const a = runFor(meta);
   const b = meta.planB ? runFor(meta.planB) : null;
   if (!b) forecastPlanShown = "a";
   const without = !b && meta.events.length ? runForecast({ ...inputsFor(meta), events: [] }) : null;
   const shown = forecastPlanShown === "b" ? b : a;
-  return { meta, history, start, thisYear, a, b, without, shown };
+  return { meta, history, start, thisYear, a, b, without, shown, fromPayslips };
 }
 
 function forecastChartHtml(data) {
@@ -9946,7 +9979,7 @@ function forecastEventHtml(event, data) {
 
 function renderForecast() {
   const data = forecastData();
-  const { meta, history, start, a, b, shown } = data;
+  const { meta, history, start, a, b, shown, fromPayslips } = data;
   const plan = shown.plan;
   const owed = start.debts.reduce((sum, debt) => sum + debt.balance, 0);
   const setting = (key, label, value, extra = "") => `<label>${label}<input type="number" step="any" value="${value}" data-fc-setting="${key}" data-fc-key="${key}" ${extra}></label>`;
@@ -9966,7 +9999,7 @@ function renderForecast() {
       ${b ? `<p class="muted">The two saving boxes and the life events below belong to <b>Plan ${forecastPlanShown.toUpperCase()}</b>. Growth, inflation and years apply to both.</p>` : ""}
       <div class="fc-fields">
         ${setting("monthlySaving", "Saved each month", plan.monthlySaving ?? "", `placeholder="${history.amount ?? 0}"`)}
-        ${setting("paycheckSaving", "Also saved from your paycheck", plan.paycheckSaving || "", `placeholder="0" min="0" title="401(k), HSA and other savings taken out before pay reaches your bank, each month"`)}
+        ${setting("paycheckSaving", "Also saved from your paycheck", plan.paycheckSaving || "", `placeholder="${fromPayslips || 0}" min="0" title="401(k), HSA and other savings taken out before pay reaches your bank, each month"`)}
         ${setting("returnRate", "Investment growth % a year", meta.returnRate)}
         ${setting("inflation", "Inflation % a year", meta.inflation)}
         ${setting("years", "Years to look ahead", meta.years, `min="5" max="60"`)}
@@ -9975,7 +10008,7 @@ function renderForecast() {
       <small class="muted">${history.amount === null
         ? "There are not yet three months with both income and spending, so type what you save each month."
         : plan.monthlySaving === null ? `"Saved each month" is the average of your last ${history.months} months with income and spending: ${money.format(history.amount)}.`
-          : `You typed "Saved each month". Your last ${history.months} months averaged ${money.format(history.amount)}.`} Put 401(k) and other savings taken from your pay in the second box.</small>
+          : `You typed "Saved each month". Your last ${history.months} months averaged ${money.format(history.amount)}.`} ${fromPayslips && !plan.paycheckSaving ? `The second box is filled from the 401(k) and ESPP contributions on your paychecks: ${money.format(fromPayslips)} a month. Type a figure there to use your own instead.` : "Put 401(k) and other savings taken from your pay in the second box."}</small>
       ${plan.monthlySaving !== null && history.amount !== null ? `<button type="button" class="ghost" data-fc-use-history>Use my average</button>` : ""}
     </section>
     <section class="card">
@@ -11204,6 +11237,43 @@ function reportsEditableListHtml(transactions, key, emptyText) {
       </div>`).join("")}</div>`;
 }
 
+// "Your year in review" (lib/year-review.js): the year's income, spending and savings in a few sentences, what changed since last year, and
+// where the money went. Shown at the top of Reports whenever the scope is a whole year.
+function yearReviewCardHtml(year) {
+  const keys = monthKeysInRange(`${year}-01-01`, `${year}-12-31`);
+  const priorKeys = priorYearMonthKeys(keys);
+  const todayKey = dateKey(new Date());
+  const yearEnd = `${year}-12-31` < todayKey ? `${year}-12-31` : todayKey;
+  const review = yearReview({
+    year, months: cashFlowByMonth(keys), priorMonths: cashFlowByMonth(priorKeys),
+    categories: reportCategoriesForScope(keys), priorCategories: reportCategoriesForScope(priorKeys),
+    netWorth: { start: netWorthAtDate(`${Number(year) - 1}-12-31`), end: netWorthAtDate(yearEnd) },
+    repeating: repeatingCharges(state.transactions, todayKey)
+  });
+  if (review.empty) return `<section class="card year-review"><div class="card-label">Year in review</div><h3>${year}</h3><div class="empty-inline">There is no income or spending recorded for ${year} yet.</div></section>`;
+  const change = (value, upGood) => value === null ? "" : `<small class="yr-change ${(value >= 0) === upGood ? "good" : "danger"}">${value >= 0 ? "▲" : "▼"} ${Math.abs(value)}% vs ${year - 1}</small>`;
+  const monthName = (key) => formatMonth(key).split(" ")[0];
+  const sentences = [
+    `You brought in <b>${money.format(review.income)}</b> and spent <b>${money.format(review.spending)}</b>, which left <b>${money.format(review.saved)}</b>${review.savingsRate !== null ? ` (${review.savingsRate}% of what came in)` : ""}.`,
+    review.biggestRise ? `${escapeHtml(review.biggestRise.name)} grew the most, up ${money.format(review.biggestRise.delta)} on ${year - 1}.` : "",
+    review.biggestDrop ? `${escapeHtml(review.biggestDrop.name)} came down the most, by ${money.format(Math.abs(review.biggestDrop.delta))}.` : "",
+    review.priciestMonth ? `${monthName(review.priciestMonth.month)} was your costliest month (${money.format(review.priciestMonth.value)})${review.lightestMonth ? ` and ${monthName(review.lightestMonth.month)} your lightest (${money.format(review.lightestMonth.value)})` : ""}.` : "",
+    review.repeating.yearly > 0 ? `Charges that repeat add up to about ${money.format(review.repeating.yearly)} a year${review.repeating.top.length ? `, the biggest being ${review.repeating.top.map((item) => escapeHtml(item.payee)).join(", ")}` : ""}.` : ""
+  ].filter(Boolean);
+  return `<section class="card year-review" id="yearReview">
+    <div class="section-head"><div><span class="card-label">Year in review</span><h3>${year}</h3></div></div>
+    <div class="yr-figures">
+      <div><span>Income</span><strong>${money.format(review.income)}</strong>${change(review.incomeChange, true)}</div>
+      <div><span>Spent</span><strong>${money.format(review.spending)}</strong>${change(review.spendingChange, false)}</div>
+      <div><span>Saved</span><strong class="${review.saved < 0 ? "danger" : ""}">${money.format(review.saved)}</strong>${review.savingsRate !== null ? `<small>${review.savingsRate}% of income</small>` : ""}</div>
+      ${review.netWorth ? `<div><span>Net worth</span><strong>${review.netWorth.change >= 0 ? "+" : "-"}${money.format(Math.abs(review.netWorth.change))}</strong><small>${money.format(review.netWorth.start)} to ${money.format(review.netWorth.end)}</small></div>` : ""}
+    </div>
+    <ul class="yr-story">${sentences.map((text) => `<li>${text}</li>`).join("")}</ul>
+    ${review.top.length ? `<div class="yr-top"><span class="card-label">Where it went</span>${review.top.map((item) => `<div class="yr-top-row"><span>${escapeHtml(item.name)}</span><div class="yr-bar"><i style="width:${Math.max(3, item.share)}%"></i></div><b>${money.format(item.value)}</b><small>${item.share}%${item.change === null ? "" : ` · ${item.change >= 0 ? "▲" : "▼"} ${Math.abs(item.change)}%`}</small></div>`).join("")}</div>` : ""}
+    ${review.monthsWithData < 12 ? `<small class="muted">Based on the ${review.monthsWithData} month${review.monthsWithData === 1 ? "" : "s"} of ${year} that have data.</small>` : ""}
+  </section>`;
+}
+
 function renderReports() {
   const scope = currentReportsScope();
   const monthKeys = monthKeysForScope(scope);
@@ -11255,6 +11325,7 @@ function renderReports() {
   }
   const showCard = (key) => reportsCardFilter === "all" || reportsCardFilter === key;
   const scopePills = [["month", "Month"], ["range", "Date range"], ["year", "Whole year"]];
+  const reviewYear = yearReviewDefaultYear(dateKey(new Date()));
   const themeSwatches = [["fresh", "Fresh"], ["sunset", "Sunset"], ["ocean", "Ocean"]];
   return `
     <section class="card reports-toolbar">
@@ -11262,6 +11333,7 @@ function renderReports() {
       <div class="reports-toolbar-fields">
         <div class="reports-scope-pills" role="group" aria-label="Time range">
           ${scopePills.map(([value, label]) => `<button type="button" class="${scope.type === value ? "active" : ""}" data-reports-scope-type="${value}">${label}</button>`).join("")}
+          <button type="button" class="${scope.type === "year" && String(scope.year) === String(reviewYear) ? "active" : ""}" data-reports-year-review="${reviewYear}">Year in review</button>
         </div>
         ${scope.type === "month" ? `<label>Month<input type="month" id="reportsScopeMonth" value="${scope.month}"></label>` : ""}
         ${scope.type === "range" ? `<label>Start<input type="date" id="reportsScopeStart" value="${scope.start || ""}"></label><label>End<input type="date" id="reportsScopeEnd" value="${scope.end || ""}"></label>` : ""}
@@ -11309,6 +11381,7 @@ function renderReports() {
     </section>
     <section class="work-grid reports-density-${reportsDensity}">
       <div class="main-stack">
+        ${scope.type === "year" ? yearReviewCardHtml(scope.year) : ""}
         ${showCard("networth") ? `<section class="card">
           <div class="section-head"><div><span class="card-label">Trend</span><h3>Net worth</h3></div><b class="${netWorthChange < 0 ? "danger" : ""}">${netWorthChange >= 0 ? "+" : ""}${money.format(netWorthChange)} over ${trend.length} months</b></div>
           ${reportsCompareLastYear ? yoyBadgeHtml(yoyDelta(currentNetWorth, priorNetWorth)) : ""}
@@ -13621,6 +13694,30 @@ function bindViewEvents() {
     render();
     showToast(`${done} confirmed. FamilyLoop will use the same category for those payees next time.`, { type: "info" });
   });
+  document.querySelectorAll("[data-allowance-paid]").forEach((button) => button.addEventListener("click", () => {
+    const key = button.dataset.allowancePaid;
+    const today = dateKey(new Date());
+    const person = allowanceOwed(state.calendar.chores, state.calendar.allowancePaid || {}, today).find((item) => item.key === key);
+    if (!person) return;
+    const before = (state.calendar.allowancePaid || {})[key];
+    state.calendar.allowancePaid = { ...(state.calendar.allowancePaid || {}), [key]: today };
+    state.household.activity.unshift(`Paid ${person.name} ${exactMoney.format(person.earned)} allowance`);
+    autosaveState();
+    render();
+    offerUndo(`Marked ${person.name}'s ${exactMoney.format(person.earned)} as paid.`, () => {
+      const paid = { ...(state.calendar.allowancePaid || {}) };
+      if (before) paid[key] = before; else delete paid[key];
+      state.calendar.allowancePaid = paid;
+      state.household.activity.shift();
+    }, autosaveState);
+  }));
+  document.querySelectorAll("[data-odd-ok]").forEach((button) => button.addEventListener("click", () => {
+    const id = button.dataset.oddOk;
+    state.goals.reviewedCharges = [...(state.goals.reviewedCharges || []), id].slice(-200);
+    autosaveState();
+    render();
+    offerUndo("Marked as fine.", () => { state.goals.reviewedCharges = (state.goals.reviewedCharges || []).filter((item) => item !== id); }, autosaveState);
+  }));
   $("#homeOpenNoteRemindersButton")?.addEventListener("click", () => {
     state.notes.activeView = "reminders";
     autosaveState();
@@ -16233,6 +16330,22 @@ function bindViewEvents() {
       render();
     });
   });
+  // "Not a bill": the budget line stays, it just stops being listed (and counted) as a bill. An automatic recurring-bill setting is switched off
+  // too, or it would put the due day straight back. Undo restores both.
+  document.querySelectorAll("[data-bills-not-a-bill]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const line = state.budget.categories.flatMap((category) => category.lines).find((item) => item.id === button.dataset.billsNotABill);
+      if (!line) return;
+      const before = { dueDay: line.dueDay, enabled: Boolean(line.recurringBill?.enabled) };
+      const restore = () => { line.dueDay = before.dueDay; if (line.recurringBill) line.recurringBill.enabled = before.enabled; };
+      line.dueDay = null;
+      if (line.recurringBill) line.recurringBill.enabled = false;
+      autosaveState();
+      render();
+      offerUndo(`${line.name} is no longer listed as a bill.`, restore, autosaveState);
+    });
+  });
+
   document.querySelectorAll("[data-bills-mark-paid]").forEach((button) => {
     button.addEventListener("click", () => {
       dismissBudgetReminder(`bill:${button.dataset.billsMarkPaid}`);
@@ -16247,6 +16360,11 @@ function bindViewEvents() {
       else reportsScope = { type: "year", year: state.budget.month.slice(0, 4) };
       render();
     });
+  });
+  document.querySelector("[data-reports-year-review]")?.addEventListener("click", (event) => {
+    reportsScope = { type: "year", year: event.currentTarget.dataset.reportsYearReview };
+    reportsCardFilter = "all";
+    render();
   });
   const compareLastYearButton = document.querySelector("[data-reports-compare-last-year]");
   if (compareLastYearButton) {
@@ -18859,6 +18977,7 @@ function bindViewEvents() {
         time: selectedTime,
         notifyAt: selectedDateTime ? new Date(selectedDateTime).toISOString() : "",
         location: String(data.location || "").trim(),
+        reward: Math.max(0, Math.round((Number(data.choreReward) || 0) * 100) / 100),
         completedBy: existing?.completedBy || {}
       };
       if (existing) {
@@ -20202,6 +20321,7 @@ function editCalendarItem(reference) {
   updateAssigneeSummary();
   form.recurrence.value = kind === "chore" ? item.recurrence || "once" : "once";
   form.choreEndDate.value = kind === "chore" ? item.endDate || "" : "";
+  form.choreReward.value = kind === "chore" && item.reward > 0 ? String(item.reward) : "";
   form.reminderDays.value = kind === "event" && ANNUAL_EVENT_TYPES.includes(item.type) ? String(item.reminderDays ?? 1) : "1";
   form.annualTime.value = isAnnualItem ? (item.dateTime?.slice(11, 16) || "09:00") : "09:00";
   const reminderAtValue = kind === "event" && item.type === "reminder"
@@ -20260,6 +20380,7 @@ function updateCalendarQuickAddFields() {
   const isAnnual = ANNUAL_EVENT_TYPES.includes(type);
   const recurrenceField = form.querySelector("[data-chore-recurrence-field]");
   const endDateField = form.querySelector("[data-chore-end-date-field]");
+  const rewardField = form.querySelector("[data-chore-reward-field]");
   const reminderField = form.querySelector("[data-annual-reminder-field]");
   const timeField = form.querySelector("[data-annual-time-field]");
   const plainReminderFields = form.querySelectorAll("[data-plain-reminder-field]");
@@ -20269,6 +20390,7 @@ function updateCalendarQuickAddFields() {
   // An end date only means something for a chore that actually repeats —
   // a one-time chore already stops after its single occurrence.
   if (endDateField) endDateField.hidden = type !== "chore" || form.recurrence.value === "once";
+  if (rewardField) rewardField.hidden = type !== "chore";
   if (reminderField) reminderField.hidden = !isAnnual;
   if (timeField) timeField.hidden = !isAnnual;
   plainReminderFields.forEach((field) => { field.hidden = type !== "reminder"; });
