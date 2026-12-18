@@ -585,9 +585,10 @@ test("Friends: an invite email goes out only on the Invite button or Enter (neve
   assert.ok(app.includes("stored.email = \"\"; stored.invitedAt = \"\";"));
 });
 
-test("Reports, Transactions and Sharing have their own page titles instead of 'December 2026 plan'", () => {
-  assert.ok(app.includes('currentView === "reports"\n                              ? `Reports · ${monthLabel()}`'));
-  assert.ok(app.includes('? `Transactions · ${monthLabel()}`') && app.includes('? "Sharing"'));
+test("Reports, Transactions, Calendar, Bills, Income and Sharing have their own page titles instead of 'December 2026 plan', with a short month so the title stays on one line", () => {
+  assert.ok(app.includes('? `Reports · ${shortMonthLabel()}`') && app.includes('? `Transactions · ${shortMonthLabel()}`'));
+  assert.ok(app.includes('? `Calendar · ${shortMonthLabel()}`') && app.includes('? `Bills · ${shortMonthLabel()}`') && app.includes('? `Income · ${shortMonthLabel()}`'));
+  assert.ok(app.includes('? "Sharing"') && app.includes("function shortMonthLabel()"));
 });
 
 test("Help is a ? button in the top bar (not a Profile tab); the rarely used Partners panels fold away", () => {

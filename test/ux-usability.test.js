@@ -37,3 +37,9 @@ test("deleting a ledger transaction, a single pay date or a payslip contribution
   assert.ok(app.includes("Skipped the ${formatShortDate(removedOccurrence.date)} pay date."));
   assert.ok(app.includes('offerUndo("Removed the payslip contribution."'));
 });
+
+test("an empty month points at the latest month that has transactions, and a goal's figures never squeeze to a letter wide", () => {
+  assert.ok(app.includes('data-jump-month="${latest}"') && app.includes('event.target.closest("[data-jump-month]")'));
+  const css = read("styles.css");
+  assert.ok(css.includes("grid-template-columns: repeat(auto-fit, minmax(5.6rem, 1fr));"), "goal figures wrap by the room they have");
+});

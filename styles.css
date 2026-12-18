@@ -1203,7 +1203,7 @@ main {
 
 .goal-ring-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(5.6rem, 1fr));
   gap: 0.6rem;
   flex: 1;
   min-width: 0;
@@ -11393,3 +11393,10 @@ button.report-subcategory-row:last-of-type { border-bottom: none; }
 .setup-list small { display: block; color: var(--muted); font-size: 0.8rem; }
 .wealth-suggest { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.5rem 0; }
 .payslip-suggestion p { margin: 0.2rem 0 0.6rem; }
+
+/* Goals: a figure is never squeezed to a letter wide; the percent and remaining line takes a row of its own when there is little room. */
+.goal-ring-stats .split-stat { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .goal-ring-row { align-items: flex-start; } .goal-ring-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .goal-ring-stats .split-stat:last-child { grid-column: 1 / -1; } }
+.goal-ring-stats .split-stat { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0.15rem; }
+.goal-ring-stats .split-stat span { font-size: 0.75rem; color: var(--muted); }
+.goal-ring-stats .split-stat b { font-size: 0.95rem; white-space: normal; }

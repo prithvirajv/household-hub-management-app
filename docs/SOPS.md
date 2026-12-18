@@ -802,3 +802,5 @@ Sent by the daily `familyloop-bill-reminders` Cloud Scheduler job (`/api/interna
 - **Quick add chips** on Wealth (`wealthSuggestionsHtml()`: Checking, Savings, 401(k), ESPP when none like it exists) and the Paychecks suggestion (`payslipSuggestionHtml()`: a 401(k) or ESPP account that no paycheck feeds yet, with a button that adds the contribution row to the first repeating paycheck).
 - **Undo**: `offerUndo()` toasts now also cover deleting a ledger transaction (this also forgets the "do not bring this bank row in again" signature), skipping one pay date and removing a payslip contribution.
 
+- **Page titles** say what the page is, with a short month ("Calendar · Dec 2026", "Bills · Dec 2026", "Income · Dec 2026", "Transactions · Dec 2026"; `shortMonthLabel()`), so a title no longer wraps and pushes Sign out onto a second row. An empty Transactions month shows a "Go to <latest month>" button (`data-jump-month`). A goal's Saved / Target / percent figures wrap by the room they have (`.goal-ring-stats`, `auto-fit`) and stack label over value, so on a phone they no longer break one letter per line.
+

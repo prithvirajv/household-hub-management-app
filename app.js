@@ -1756,6 +1756,13 @@ function monthLabel() {
   return formatMonth(state.budget.month);
 }
 
+// "Dec 2026": the page title uses it so a long title does not push the buttons onto a second line.
+function shortMonthLabel() {
+  const [year, month] = String(state.budget.month || "").split("-").map(Number);
+  if (!year || !month) return monthLabel();
+  return new Date(year, month - 1, 1).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+}
+
 function formatMonth(monthValue) {
   if (!monthValue) return "";
   const [year, month] = monthValue.split("-");
@@ -2245,9 +2252,15 @@ function renderShell() {
                           : isHomeView
                             ? "Home"
                             : currentView === "reports"
-                              ? `Reports · ${monthLabel()}`
+                              ? `Reports · ${shortMonthLabel()}`
                               : currentView === "transactions"
-                                ? `Transactions · ${monthLabel()}`
+                                ? `Transactions · ${shortMonthLabel()}`
+                                : currentView === "calendar"
+                                  ? `Calendar · ${shortMonthLabel()}`
+                                  : currentView === "bills"
+                                    ? `Bills · ${shortMonthLabel()}`
+                                    : currentView === "paychecks"
+                                      ? `Income · ${shortMonthLabel()}`
                                 : currentView === "sharing"
                                   ? "Sharing"
           : `${monthLabel()} plan`;
@@ -5068,7 +5081,13 @@ function renderTransactions() {
               if (ledgerNeedsCategoryOnly) return `<div class="empty-inline">Every ledger row has a category now.</div>`;
               if (ledgerAccountFilter) return `<div class="empty-inline">No transactions for this account${ledgerAllMonths ? "" : " in this month"}.${ledgerAllMonths ? "" : " Tick All months to look across every month."}</div>`;
               // Rows the bank has sent for this month can be waiting in Bank stream (held for a look), so say so instead of looking like nothing synced.
-              if (!importedTotal) return `<div class="empty-inline">No transactions yet</div>`;
+              if (!importedTotal) {
+                // Nothing in this month: point at the latest month that has something instead of leaving a dead end.
+                const latest = state.transactions.map((row) => String(row.date || "").slice(0, 7)).filter((key) => /^\d{4}-\d{2}$/.test(key) && key !== state.budget.month).sort().pop();
+                return latest
+                  ? `<div class="empty-inline">No transactions in ${escapeHtml(monthLabel())}. <button type="button" class="ghost" data-jump-month="${latest}">Go to ${escapeHtml(formatMonth(latest))}</button></div>`
+                  : `<div class="empty-inline">No transactions yet. Add one with + New transaction, import a statement, or link a bank below.</div>`;
+              }
               const held = {};
               importedBase.map(enrichBankRow).forEach((transaction) => { const reason = transaction.heldReason || "waiting for a look"; held[reason] = (held[reason] || 0) + 1; });
               const why = Object.entries(held).map(([reason, count]) => `${count} ${reason}`).join(", ");
@@ -20536,6 +20555,13 @@ view.addEventListener("click", (event) => {
     return;
   }
 
+  const jumpMonthButton = event.target.closest("[data-jump-month]");
+  if (jumpMonthButton) {
+    switchBudgetMonth(jumpMonthButton.dataset.jumpMonth);
+    autosaveState();
+    render();
+    return;
+  }
   const deleteTransactionButton = event.target.closest("[data-delete-transaction]");
   if (deleteTransactionButton) {
     allowLedgerRemoval();
