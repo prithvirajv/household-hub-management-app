@@ -71,3 +71,13 @@ test("the server sends the backup on the monthly job and on request, only to peo
   assert.match(read("server/canvas-feeds.js"), /delete next\.backupServer;/);
   assert.match(read("server/canvas-feeds.js"), /next\.backupServer = stored\.backupServer;/);
 });
+
+test("the tax pack says which receipt files it could not add", () => {
+  const { receiptsNotIncludedText } = require("../server/receipts");
+  const text = receiptsNotIncludedText(["receipts/2026-03-01 Dr Smith.jpg", "receipts/2026-04-02 Pharmacy.pdf"]);
+  assert.match(text, /These 2 receipt files were not added/);
+  assert.match(text, /- 2026-03-01 Dr Smith\.jpg/);
+  assert.doesNotMatch(text, /receipts\//);
+  assert.match(receiptsNotIncludedText(["receipts/a.jpg"]), /^This receipt file was not added/);
+  assert.match(read("server/index.js"), /receipts\/NOT-INCLUDED\.txt/);
+});

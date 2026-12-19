@@ -1631,6 +1631,16 @@ access — safe to explore the whole app without setting anything up first.
 
 **Only lines with activity (Budget):** the button beside **Collapse all categories** hides subcategories that have nothing planned and nothing spent this month, so a long budget shows only the lines in use (a category with no lines at all still shows, so you can add one). It is remembered and saved with your account. A **folded** category also shows a thin bar under its heading: how much of its plan is spent (it turns red when it is over).
 
+**Calories and protein on recipes and meals:** adding a recipe now asks for its calories and protein per serving (no pre-filled guess; type 0 only if it really has none), including when the AI reads a recipe from a video or photo and cannot find them. A recipe with no numbers shows "Add calories and protein" on its card, and the Meals page's Nutrition card lists planned meals that have none (tap a name to add them), because those count as zero and make the week's totals look low. The phone app does the same.
+
+**Fill empty lines from last month (Budget):** the button beside **Only lines with activity** gives every subcategory that is planned at $0 last month's actual spending (rounded up to a whole dollar) as its plan. Lines that already have a plan, bills set up as recurring, and lines nothing was spent on are left alone. A message says how many lines were filled and the total, with **Undo**.
+
+**A note's checklist after unfolding:** a note that was folded when the page opened now shows its checklist text properly when you unfold it (it had shown only a thin strip).
+
+**Tax pack and missing receipt photos:** if a receipt's photo is missing or was still being processed when you made the pack, the zip now holds a `receipts/NOT-INCLUDED.txt` listing those receipts, so you know the pack is incomplete.
+
+**On the phone app:** the Budget page has **Only lines with activity** and a bar on folded categories, Home has **Since you last looked**, and a change made with no signal is kept on the phone, marked "No connection...", and saved by itself when the connection returns (it retries every few seconds, and when you reopen the app).
+
 **Since you last looked (Home):** a card at the top of Home lists what arrived since you last said **Got it**: new bank transactions, shared expenses added, and charges FamilyLoop tagged for the Tax sheet, each a button that opens that page. **Got it** moves the starting day to today and the card disappears until something new arrives. The first time you open Home it just sets the starting day.
 
 **Email me a backup (Profile > Your data):** turn on **Email me a backup zip on the 1st of each month** and the same zip as Download everything (budget, transactions, shared expenses, assets and debts, notes and recipes; never your journal) arrives by email, to your own address only. **Email me a backup now** sends one at once. It is off by default; keep the zip somewhere private, since it holds your household's money details. **Add what is missing from a backup zip** reads it back.

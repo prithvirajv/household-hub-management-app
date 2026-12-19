@@ -18,7 +18,7 @@ const { defaultState } = require("./default-state");
 const { registerLinkedAccountRoutes } = require("./linked-accounts");
 const { registerPartnerGroupRoutes, forwardHouseholdPartnerRows } = require("./partner-groups");
 const { partnersParseAiSuggestions, partnersSanitizeConfig, PARTNER_KINDS } = require("../lib/partners-logic");
-const { registerReceiptRoutes, createReceiptStore } = require("./receipts");
+const { registerReceiptRoutes, createReceiptStore, receiptsNotIncludedText } = require("./receipts");
 const { registerReceiptMailRoutes, createMailboxStore, ingestReceiptEmail } = require("./receipt-mail");
 const { pollReceiptMailbox } = require("./receipt-mailbox");
 const { RECEIPT_READ_SYSTEM, RECEIPT_IMAGE_TYPES, buildReceiptReadParts, parseReceiptDraft, receiptCheck } = require("../lib/receipt-read");
@@ -2139,10 +2139,14 @@ async function sendReceiptPack({ req, res, files, entries, packName }) {
   archive.on("error", (error) => res.destroy(error));
   archive.pipe(res);
   files.forEach((file) => archive.append(Buffer.from(file.text, "utf8"), { name: file.name }));
+  const missing = [];
   entries.forEach((entry) => {
     const document = byId.get(entry.documentId);
     if (document && document.status === "ready" && document.storage_object) archive.append(getObjectStream(document.storage_object), { name: entry.zipPath });
+    else missing.push(entry.zipPath);
   });
+  // A receipt whose file is gone or still processing is left out of the zip: say which, so the preparer (and you) know the pack is not complete.
+  if (missing.length) archive.append(Buffer.from(receiptsNotIncludedText(missing), "utf8"), { name: "receipts/NOT-INCLUDED.txt" });
   await archive.finalize();
 }
 registerReceiptRoutes({

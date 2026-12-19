@@ -2546,6 +2546,8 @@ function setNotesFolded(ids) {
 }
 function applyNoteFold(card, folded) {
   card.classList.toggle("note-folded", folded);
+  // The checklist text boxes were not measurable while the note was folded: fit them to their text now that they show.
+  if (!folded) autoGrowNoteCheckTexts(card.querySelectorAll("[data-note-check-text]"));
   const button = card.querySelector("[data-note-fold]");
   if (button) { button.textContent = folded ? "▸" : "▾"; button.setAttribute("aria-expanded", String(!folded)); button.title = folded ? "Show this note" : "Fold this note to its title"; button.setAttribute("aria-label", folded ? "Show this note" : "Fold this note to its title"); }
 }
@@ -4430,7 +4432,7 @@ function renderBudget() {
             <button type="button" class="${budgetMemberFilter === "all" ? "active" : ""}" data-budget-member-filter="all">Everyone</button>
             ${budgetMembers.map((member) => `<button type="button" class="${budgetMemberFilter === assigneeKey(member) ? "active" : ""}" data-budget-member-filter="${escapeHtml(assigneeKey(member))}">${escapeHtml(member.name)}</button>`).join("")}
           </div>` : ""}
-          ${state.budget.categories.length > 1 ? `<div class="button-row budget-collapse-row"><button type="button" class="ghost" data-budget-collapse-all="1">Collapse all categories</button><button type="button" class="ghost" data-budget-collapse-all="0">Expand all</button><button type="button" class="ghost" data-budget-active-only aria-pressed="${budgetActiveOnly() ? "true" : "false"}" title="Hide subcategories with nothing planned and nothing spent this month">${budgetActiveOnly() ? "✓ " : ""}Only lines with activity</button></div>` : ""}
+          ${state.budget.categories.length > 1 ? `<div class="button-row budget-collapse-row"><button type="button" class="ghost" data-budget-collapse-all="1">Collapse all categories</button><button type="button" class="ghost" data-budget-collapse-all="0">Expand all</button><button type="button" class="ghost" data-budget-fill-from-last title="Lines planned at $0 get last month's actual spending as their plan (Undo is offered)">Fill empty lines from last month</button><button type="button" class="ghost" data-budget-active-only aria-pressed="${budgetActiveOnly() ? "true" : "false"}" title="Hide subcategories with nothing planned and nothing spent this month">${budgetActiveOnly() ? "✓ " : ""}Only lines with activity</button></div>` : ""}
           <div class="budget-table">
             ${state.budget.categories.map((category, categoryIndex) => {
               const categoryFolded = budgetFoldedCategories().includes(category.name);
@@ -6624,7 +6626,8 @@ function noteLinkedImages(noteId) {
 // only after the user next edits it.
 function autoGrowNoteCheckText(el) {
   el.style.height = "auto";
-  el.style.height = `${el.scrollHeight}px`;
+  // A hidden box (a folded note) measures 0: leave it at its natural height instead of pinning it to 0px, which is what hid the text after unfolding.
+  if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight}px`;
 }
 
 // Sizing many checklist lines one at a time (set, then read scrollHeight, 89 times over) made the browser re-lay-out the page for each: 294ms of a 207ms-to-redraw
@@ -6633,7 +6636,7 @@ function autoGrowNoteCheckTexts(elements) {
   const list = [...elements];
   list.forEach((el) => { el.style.height = "auto"; });
   const heights = list.map((el) => el.scrollHeight);
-  list.forEach((el, index) => { el.style.height = `${heights[index]}px`; });
+  list.forEach((el, index) => { if (heights[index] > 0) el.style.height = `${heights[index]}px`; });
 }
 
 function renderNoteCard(note) {
@@ -10126,7 +10129,10 @@ function renderMeals() {
         <div class="side-stack">
           <section class="card"><div class="card-label">Nutrition</div><h3>Calories and protein goals</h3>${weekPlans.length
             ? `${progressNumberBlock("Daily calories", nutrition.calories, state.meals.nutritionGoals.calories, "kcal")}${progressNumberBlock("Daily protein", nutrition.protein, state.meals.nutritionGoals.protein, "g")}`
-            : `<div class="empty-inline">Nothing planned to measure yet.</div>`}</section>
+            : `<div class="empty-inline">Nothing planned to measure yet.</div>`}${(() => {
+              const missing = mealsMissingNutrition();
+              return missing.length ? `<p class="meal-needs-numbers" role="status">⚠ ${missing.length === 1 ? "1 planned meal has" : `${missing.length} planned meals have`} no calories or protein, so these totals are low: ${missing.map((recipe) => `<button type="button" class="link-button" data-meal-fix-recipe="${escapeHtml(recipe.id)}">${escapeHtml(recipe.name)}</button>`).join(", ")}.</p>` : "";
+            })()}</section>
           <section class="card"><div class="card-label">Smart grocery list</div><h3>Auto-built from meals</h3>${groceryGroups.length ? `<div class="grocery-actions"><button type="button" class="ghost" data-grocery-copy>Copy list</button><button type="button" class="ghost" data-grocery-to-note title="Make a buying-list note from this list, to shop from your phone">🛒 Send to a buying list</button><button type="button" class="ghost" data-grocery-print>Print</button></div>` : ""}${groceryGroups.length
             ? groceryGroups.map((group) => `<div class="grocery-aisle-group"><h4>${group.aisle}</h4>${group.items.slice(0, 8).map((item) => compactRow(escapeHtml(item.ingredient), item.count > 1 ? `${item.count} meals` : "from meal plan", escapeHtml(item.quantity || (item.count > 1 ? `×${item.count}` : "")))).join("")}</div>`).join("")
             : `<div class="empty-inline">Plan a meal to build your grocery list.</div>`}</section>
@@ -10227,8 +10233,8 @@ function renderRecipeImportPanel() {
       <label class="recipe-field-wide">Ingredients (one per line)<textarea name="ingredients" rows="${Math.min(14, Math.max(4, draft.ingredients.length + 1))}">${escapeHtml(draft.ingredients.join("\n"))}</textarea></label>
       <label class="recipe-field-wide">Steps (one per line)<textarea name="steps" rows="${Math.min(12, Math.max(4, draft.steps.length + 1))}">${escapeHtml(draft.steps.join("\n"))}</textarea></label>
       ${recipeTipsEditorHtml(draft.tips)}
-      <label>Calories<input name="calories" type="number" min="0" value="${Number(draft.calories || 0)}"></label>
-      <label>Protein (g)<input name="protein" type="number" min="0" value="${Number(draft.protein || 0)}"></label>
+      <label>Calories (per serving)<input name="calories" type="number" min="0" required placeholder="not found: add it" value="${draft.calories ? Number(draft.calories) : ""}"></label>
+      <label>Protein (g, per serving)<input name="protein" type="number" min="0" required placeholder="not found: add it" value="${draft.protein ? Number(draft.protein) : ""}"></label>
       ${(draft.sources || []).length > 1 || (draft.differences || []).length ? renderRecipeVersionsHtml(draft) : (draft.sourceUrl ? `<small class="muted">Source: <a href="${escapeHtml(draft.sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(recipeSourceLabel(draft.sourceUrl))}</a></small>` : "")}
       <div class="recipe-form-actions">
         <button class="ghost" id="recipeImportDiscardButton" type="button">Discard</button>
@@ -10293,7 +10299,7 @@ function renderRecipeCard(recipe, plannedIds) {
     </div>
     <div class="recipe-card-body" data-open-recipe="${escapeHtml(recipe.id)}" role="button" tabindex="0" aria-label="Open the full recipe for ${escapeHtml(recipe.name)}">
       <strong>${escapeHtml(recipe.name)}</strong>
-      ${recipe.calories || recipe.protein ? `<small>${recipe.calories} cal · ${recipe.protein}g protein</small>` : ""}
+      ${recipe.calories || recipe.protein ? `<small>${recipe.calories} cal · ${recipe.protein}g protein</small>` : `<small class="recipe-needs-numbers">⚠ Add calories and protein (Edit)</small>`}
       ${(() => { const summary = recipeCardIngredients(recipe.ingredients); return summary.shown.length ? `<p class="recipe-card-ingredients" title="${escapeHtml(recipe.ingredients.join(", "))}">${escapeHtml(summary.shown.join(" · "))}${summary.more ? ` <em>+${summary.more} more</em>` : ""}</p>` : ""; })()}
       ${recipe.ingredients.length || steps.length || tips.length ? `<div class="recipe-meta-pills">${recipe.ingredients.length ? `<span class="recipe-meta-pill">${recipe.ingredients.length} ingredient${recipe.ingredients.length === 1 ? "" : "s"}</span>` : ""}${steps.length ? `<span class="recipe-meta-pill">${steps.length} step${steps.length === 1 ? "" : "s"}</span>` : ""}${importantCount ? `<span class="recipe-meta-pill important">★ ${importantCount} important tip${importantCount === 1 ? "" : "s"}</span>` : ""}${(recipe.sources || []).length > 1 ? `<span class="recipe-meta-pill" title="This recipe was made from several videos; the pop-up lists what differs between them">${recipe.sources.length} videos</span>` : ""}</div>` : ""}
     </div>
@@ -10369,8 +10375,8 @@ function renderRecipes() {
           <input name="recipeId" type="hidden" value="${editingRecipe?.id || ""}">
           <label class="recipe-field-wide">Name<input name="name" placeholder="Vegetable curry" value="${escapeHtml(editingRecipe?.name || "")}" required></label>
           <label class="recipe-field-wide">Ingredients (one per line)<textarea name="ingredients" rows="${Math.min(14, Math.max(4, (editingRecipe?.ingredients.length || 0) + 1))}" placeholder="onion&#10;tomato&#10;lentils" required>${escapeHtml((editingRecipe?.ingredients || []).join("\n"))}</textarea></label>
-          <label>Calories<input name="calories" type="number" min="0" value="${editingRecipe?.calories ?? 400}"></label>
-          <label>Protein (g)<input name="protein" type="number" min="0" value="${editingRecipe?.protein ?? 20}"></label>
+          <label>Calories (per serving)<input name="calories" type="number" min="0" required placeholder="e.g. 450" value="${editingRecipe && (Number(editingRecipe.calories || 0) || Number(editingRecipe.protein || 0)) ? Number(editingRecipe.calories || 0) : ""}"></label>
+          <label>Protein (g, per serving)<input name="protein" type="number" min="0" required placeholder="e.g. 25" value="${editingRecipe && (Number(editingRecipe.calories || 0) || Number(editingRecipe.protein || 0)) ? Number(editingRecipe.protein || 0) : ""}"></label>
           <label class="recipe-field-wide">Steps (one per line, optional)<textarea name="steps" rows="${Math.min(12, Math.max(4, (editingRecipe?.steps || []).length + 1))}">${escapeHtml((editingRecipe?.steps || []).join("\n"))}</textarea></label>
           ${recipeTipsEditorHtml(editingRecipe?.tips || [])}
           <div class="recipe-form-actions">
@@ -13680,6 +13686,16 @@ function ensureMealWeekData() {
 
 function selectedMealWeek() {
   return Number(state.meals.selectedWeekByMonth?.[state.budget.month] || currentMealWeekNumber(state.budget.month));
+}
+
+// Planned meals whose recipe has no calories or protein: they count as zero in the week's nutrition totals, so the totals are low until they are added.
+function mealsMissingNutrition() {
+  const seen = new Set();
+  return currentMealPlans().map((planned) => recipeById(planned.recipeId)).filter((recipe) => {
+    if (!recipe || seen.has(recipe.id) || Number(recipe.calories || 0) || Number(recipe.protein || 0)) return false;
+    seen.add(recipe.id);
+    return true;
+  });
 }
 
 function currentMealPlans() {
@@ -18573,6 +18589,16 @@ function bindViewEvents() {
     render();
   });
 
+  // From the Meals page's Nutrition note: open that recipe's edit form on the Recipes page so its calories and protein can be added.
+  document.querySelectorAll("[data-meal-fix-recipe]").forEach((button) => {
+    button.addEventListener("click", () => {
+      currentView = "recipes";
+      state.meals.editingRecipeId = button.dataset.mealFixRecipe;
+      render();
+      $("#recipeForm input[name='calories']")?.focus();
+    });
+  });
+
   document.querySelectorAll("[data-edit-recipe]").forEach((button) => {
     button.addEventListener("click", () => {
       state.meals.editingRecipeId = button.dataset.editRecipe;
@@ -22981,6 +23007,21 @@ $("#globalSearchResults").addEventListener("click", (event) => {
   if (button.dataset.globalSearchLedger) { ledgerSearch = button.dataset.globalSearchLedger; ledgerAllMonths = true; ledgerRowLimit = LEDGER_PAGE_SIZE; }
   if (button.dataset.globalSearchTag) selectedTransactionTag = button.dataset.globalSearchTag;
   render();
+});
+
+// "Fill empty lines from last month": lines planned at $0 take last month's actual spending as their plan; Undo puts the zeros back.
+document.addEventListener("click", (event) => {
+  if (!event.target.closest("[data-budget-fill-from-last]")) return;
+  const rows = planFromLastMonth(state);
+  if (!rows.length) { showToast("Nothing to fill: every line already has a plan, or nothing was spent on the empty ones last month.", { type: "info" }); return; }
+  const byId = new Map(rows.map((row) => [row.lineId, row]));
+  state.budget.categories.forEach((category) => category.lines.forEach((line) => { const row = byId.get(line.id); if (row) line.planned = row.planned; }));
+  const total = rows.reduce((sum, row) => sum + row.planned, 0);
+  autosaveState();
+  render();
+  offerUndo(`Filled ${rows.length} empty line${rows.length === 1 ? "" : "s"} from last month's spending (${money.format(total)} planned in all).`,
+    () => state.budget.categories.forEach((category) => category.lines.forEach((line) => { if (byId.has(line.id)) line.planned = byId.get(line.id).before; })),
+    () => autosaveState());
 });
 
 // "Since you last looked": Got it moves the starting day to today.

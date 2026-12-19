@@ -255,4 +255,8 @@ function registerReceiptRoutes({ app, store, requireSession, requireEditAccess, 
   });
 }
 
-module.exports = { registerReceiptRoutes, createReceiptStore, zipSafeName, receiptZipPath };
+function receiptsNotIncludedText(paths) {
+  return `${paths.length === 1 ? "This receipt file was" : `These ${paths.length} receipt files were`} not added to this pack, because the photo is missing or was still being processed when the pack was made:\r\n\r\n${paths.map((item) => `- ${item.replace(/^receipts\//, "")}`).join("\r\n")}\r\n\r\nOpen the receipt in FamilyLoop, check the photo, and make the pack again.\r\n`;
+}
+
+module.exports = { registerReceiptRoutes, createReceiptStore, zipSafeName, receiptZipPath, receiptsNotIncludedText };

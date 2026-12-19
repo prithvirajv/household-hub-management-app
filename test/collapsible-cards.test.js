@@ -163,3 +163,11 @@ test("touch screens: the layout check holds every control to 40px and runs the a
   assert.match(check, /if \(a11y && \(viewport\.width >= 1024 \|\| viewport\.touch\)\)/);
   assert.match(css, /@media \(hover: none\) \{\s*#view button, #view summary, #view \.pill-button \{ min-height: 40px !important; \}/);
 });
+
+test("a note folded at load still shows its checklist text after it is unfolded", () => {
+  const app = read("app.js"), css = read("styles.css");
+  assert.match(app, /if \(el\.scrollHeight > 0\) el\.style\.height = `\$\{el\.scrollHeight\}px`;/, "a hidden box is not pinned to 0px");
+  assert.match(app, /if \(heights\[index\] > 0\) el\.style\.height/);
+  assert.match(app, /if \(!folded\) autoGrowNoteCheckTexts\(card\.querySelectorAll\("\[data-note-check-text\]"\)\);/, "unfolding re-fits the text boxes");
+  assert.match(css, /\.note-check-text \{[^}]*min-height: 1\.9rem;/, "and they are never thinner than a line");
+});

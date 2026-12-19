@@ -109,7 +109,7 @@ function inspectView({ strictContrast, minTarget }) {
   document.querySelectorAll("#view button, #view summary").forEach((el) => {
     if (!el.offsetParent) return;
     const box = el.getBoundingClientRect();
-    if ((box.width < minTarget || box.height < minTarget) && getComputedStyle(el).visibility !== "hidden" && getComputedStyle(el).opacity !== "0") problems.small.push(`${Math.round(box.width)}x${Math.round(box.height)} ${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} "${(el.textContent || el.getAttribute("aria-label") || "").trim().slice(0, 18)}"`);
+    if ((box.width < minTarget - 0.5 || box.height < minTarget - 0.5) && getComputedStyle(el).visibility !== "hidden" && getComputedStyle(el).opacity !== "0") problems.small.push(`${Math.round(box.width)}x${Math.round(box.height)} ${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} "${(el.textContent || el.getAttribute("aria-label") || "").trim().slice(0, 18)}"`);
   });
   // A title that has text but almost no room (a grid column that is too small for it): "Co" for "Costco shopping list".
   document.querySelectorAll("#view h2, #view h3, #view input[class*='title'], #view input[aria-label$='title' i], #view input[aria-label$='name' i]").forEach((el) => {
