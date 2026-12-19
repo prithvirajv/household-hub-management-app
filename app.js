@@ -6639,6 +6639,12 @@ function autoGrowNoteCheckTexts(elements) {
   list.forEach((el, index) => { if (heights[index] > 0) el.style.height = `${heights[index]}px`; });
 }
 
+// Completed items sit in a closed <details>, so their text boxes cannot be measured until it opens: fit them then (toggle does not bubble, hence capture).
+document.addEventListener("toggle", (event) => {
+  const details = event.target;
+  if (details && details.matches && details.matches("details.note-completed") && details.open) autoGrowNoteCheckTexts(details.querySelectorAll("[data-note-check-text]"));
+}, true);
+
 function renderNoteCard(note) {
   const { open, completed } = bucketChecklistItems(note.checklist);
   const checklistRow = (item) => `<div class="note-check-row ${item.done ? "done" : ""} ${item.parentId ? "child-item" : ""}" draggable="true" data-drag-checklist-item="${note.id}:${item.id}">
@@ -14494,6 +14500,8 @@ function bindViewEvents() {
     const query = event.currentTarget.value.trim().toLowerCase();
     state.notes.search = event.currentTarget.value;
     document.querySelector(".notes-layout")?.classList.toggle("notes-is-searching", Boolean(query));
+    // Rows past "Show N more" were hidden (0px) when the page was drawn: fit them to their text now that the search shows them.
+    if (query) autoGrowNoteCheckTexts(document.querySelectorAll(".note-item-overflow [data-note-check-text]"));
     document.querySelectorAll(".note-card[data-note-id]").forEach((card) => {
       const note = state.notes.entries.find((item) => item.id === card.dataset.noteId);
       const searchable = note

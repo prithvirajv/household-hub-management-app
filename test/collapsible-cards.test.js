@@ -171,3 +171,9 @@ test("a note folded at load still shows its checklist text after it is unfolded"
   assert.match(app, /if \(!folded\) autoGrowNoteCheckTexts\(card\.querySelectorAll\("\[data-note-check-text\]"\)\);/, "unfolding re-fits the text boxes");
   assert.match(css, /\.note-check-text \{[^}]*min-height: 1\.9rem;/, "and they are never thinner than a line");
 });
+
+test("checklist text boxes hidden at draw time are fitted when completed items open or a search reveals the rows past 'Show N more'", () => {
+  const app = read("app.js");
+  assert.match(app, /details\.matches\("details\.note-completed"\) && details\.open\) autoGrowNoteCheckTexts\(details\.querySelectorAll\("\[data-note-check-text\]"\)\)/);
+  assert.match(app, /if \(query\) autoGrowNoteCheckTexts\(document\.querySelectorAll\("\.note-item-overflow \[data-note-check-text\]"\)\);/);
+});
