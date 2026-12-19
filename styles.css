@@ -11521,3 +11521,10 @@ html[data-theme="dark"] .home-safe-short .home-safe-amount { color: #ff9b94; }
 .budget-collapse-row { margin: 0.2rem 0 0.4rem; gap: 0.4rem; }
 .budget-collapse-row .ghost { min-height: 32px; padding: 0.2rem 0.7rem; font-size: 0.82rem; }
 @media (max-width: 760px) { .category-title .category-fold { grid-area: fold; min-width: 36px; min-height: 36px; } }
+
+/* Notes on a touch screen: the drag handle (and the empty spacer a trashed note has in its place) is hidden, so the header is just title + pin. An earlier
+   rule further up still reserved a 24px column for the handle, which pushed the title into it and left "Co" of "Costco shopping list". */
+@media (hover: none) {
+  .note-card-head { grid-template-columns: minmax(0, 1fr) 34px; }
+  .note-card-head > .note-drag-handle, .note-card-head > span:first-child:empty { display: none; }
+}
