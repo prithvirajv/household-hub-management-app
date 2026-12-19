@@ -86,3 +86,29 @@ test("every page's headed cards are in the foldable list, open by default", () =
     assert.match(app, new RegExp(`key: "${key.replace(".", "\\.")}", collapsed: false`), key);
   }
 });
+
+test("folds, Simple view and Export choices are saved with the person's account and read back at sign-in", () => {
+  const app = read("app.js");
+  assert.match(app, /const UI_PREF_KEYS = \(\) => \(\{ cardCollapse: CARD_COLLAPSE_STORAGE_KEY, budgetFolded: BUDGET_FOLD_KEY, exportPrefs: EXPORT_PREFS_KEY, pageMode: PAGE_MODE_KEY \}\);/);
+  assert.match(app, /privateData\.plans\.uiPrefs = prefs;\s*autosavePlans\(\);/);
+  assert.equal((app.match(/\]\);\n  resetNotesBaseline\(\);\n  pullUiPrefs\(\);/g) || []).length, 2, "both sign-in paths read the saved settings");
+  assert.equal((app.match(/pushUiPrefs\(\);/g) || []).length >= 6, true, "every place that saves a choice pushes it");
+});
+
+test("Simple view opens only each page's main card, Full view is the usual layout", () => {
+  const app = read("app.js");
+  assert.match(app, /const PAGE_MODE_KEY = "familyloop\.pageMode";/);
+  assert.match(app, /simpleView \? !SIMPLE_MAIN_CARDS\.has\(entry\.key\) : Boolean\(entry\.collapsed\)/);
+  assert.match(app, /mode\.textContent = simpleNow \? "Full view" : "Simple view";/);
+  const keys = [...app.matchAll(/key: "([a-z]+\.[a-z]+)"/g)].map((match) => match[1]);
+  const mainList = /const SIMPLE_MAIN_CARDS = new Set\(\[([^\]]+)\]/.exec(app)[1].match(/"[^"]+"/g).map((key) => key.slice(1, -1));
+  mainList.forEach((key) => assert.ok(keys.includes(key), `${key} is a real foldable card`));
+});
+
+test("search covers transactions (payee, note, category, tags, amount), budget lines, recipes, shared expenses, the calendar, assets, goals and the journal", () => {
+  const app = read("app.js");
+  for (const type of ["Transaction", "Tag", "Budget line", "Recipe", "Shared expense", "Calendar", "Goal", "Journal"]) assert.ok(app.includes(`type: "${type}"`), type);
+  assert.match(app, /const matches = \(\.\.\.parts\) =>.*words\.every/);
+  assert.match(app, /data-global-search-ledger=/);
+  assert.match(app, /ledgerSearch = button\.dataset\.globalSearchLedger; ledgerAllMonths = true;/);
+});

@@ -2496,6 +2496,42 @@ const COLLAPSIBLE_CARDS = [
   { view: "reports", title: /^snapshot/i, key: "reports.snapshot", collapsed: false }
 ];
 const CARD_COLLAPSE_STORAGE_KEY = "familyloop.cardCollapse";
+// Simple view: only the main card of each page starts open; the rest start folded. Full view (the default) is the usual layout. A choice made on one
+// card still wins over either, until Simple view / Full view is pressed again (which starts every card from the view's own layout).
+const PAGE_MODE_KEY = "familyloop.pageMode";
+const SIMPLE_MAIN_CARDS = new Set(["home.pastdue", "home.plan", "budget.allocation", "budget.income", "budget.categories", "bills.upcoming", "bills.monthly", "transactions.ledger", "paychecks.plan",
+  "calendar.main", "calendar.upcoming", "meals.plan", "recipes.saved", "goals.main", "wealth.history", "wealth.assets", "forecast.main", "sharing.main", "reports.networth", "reports.cashflow", "reports.category"]);
+function readPageMode() {
+  try { return localStorage.getItem(PAGE_MODE_KEY) === "simple" ? "simple" : "full"; } catch (_error) { return "full"; }
+}
+
+// Settings that are about how the app looks for this person (folded cards, folded budget categories, remembered Export choices, Simple/Full) are kept in this
+// browser and also saved with the person's private data, so a second device or a new browser opens the same way. Last change wins.
+const UI_PREF_KEYS = () => ({ cardCollapse: CARD_COLLAPSE_STORAGE_KEY, budgetFolded: BUDGET_FOLD_KEY, exportPrefs: EXPORT_PREFS_KEY, pageMode: PAGE_MODE_KEY });
+let uiPrefsTimer = null;
+function pushUiPrefs() {
+  if (!privateData) return;
+  clearTimeout(uiPrefsTimer);
+  uiPrefsTimer = setTimeout(() => {
+    const prefs = {};
+    Object.entries(UI_PREF_KEYS()).forEach(([name, key]) => { try { const raw = localStorage.getItem(key); if (raw !== null) prefs[name] = raw; } catch (_error) { /* storage blocked */ } });
+    privateData.plans ||= { tasks: [] };
+    if (JSON.stringify(privateData.plans.uiPrefs || {}) === JSON.stringify(prefs)) return;
+    privateData.plans.uiPrefs = prefs;
+    autosavePlans();
+  }, 1200);
+}
+// At sign-in: the saved settings replace this browser's; if none were saved yet, this browser's are saved. Returns true when anything here changed.
+function pullUiPrefs() {
+  const saved = privateData && privateData.plans && privateData.plans.uiPrefs;
+  if (!saved) { pushUiPrefs(); return false; }
+  let changed = false;
+  Object.entries(UI_PREF_KEYS()).forEach(([name, key]) => {
+    if (typeof saved[name] !== "string") return;
+    try { if (localStorage.getItem(key) !== saved[name]) { localStorage.setItem(key, saved[name]); changed = true; } } catch (_error) { /* storage blocked */ }
+  });
+  return changed;
+}
 function readCardCollapse() {
   try { return JSON.parse(localStorage.getItem(CARD_COLLAPSE_STORAGE_KEY) || "{}") || {}; } catch (_error) { return {}; }
 }
@@ -2506,6 +2542,7 @@ function budgetFoldedCategories() {
 }
 function setBudgetFolded(names) {
   try { localStorage.setItem(BUDGET_FOLD_KEY, JSON.stringify([...new Set(names)])); } catch (_error) { /* storage blocked: lasts until the page redraws */ }
+  pushUiPrefs();
 }
 function applyBudgetFold(row, folded) {
   row.classList.toggle("is-folded", folded);
@@ -2537,6 +2574,7 @@ function enhanceCollapsibleCards(view) {
   // A report filtered down to one card shows that card open: it is the one asked for.
   const singleReport = currentView === "reports" && reportsCardFilter !== "all";
   const stored = readCardCollapse();
+  const simpleView = readPageMode() === "simple";
   const controls = []; // { key, apply } for every card on this page, so "Collapse all" / "Expand all" can drive them
   COLLAPSIBLE_CARDS.filter((entry) => entry.view === currentView).forEach((entry) => {
     const card = [...view.querySelectorAll("section.card, details.card, article.card")].find((item) => {
@@ -2548,7 +2586,7 @@ function enhanceCollapsibleCards(view) {
     let head = heading;
     while (head.parentElement !== card) head = head.parentElement;
     if (head === card) return;
-    const collapsedNow = singleReport ? false : (entry.key in stored ? Boolean(stored[entry.key]) : Boolean(entry.collapsed));
+    const collapsedNow = singleReport ? false : (entry.key in stored ? Boolean(stored[entry.key]) : (simpleView ? !SIMPLE_MAIN_CARDS.has(entry.key) : Boolean(entry.collapsed)));
     card.classList.add("collapsible-card");
     head.classList.add("collapse-keep");
     if (head.previousElementSibling && head.previousElementSibling.classList.contains("card-label")) head.previousElementSibling.classList.add("collapse-keep");
@@ -2574,6 +2612,7 @@ function enhanceCollapsibleCards(view) {
       const saved = readCardCollapse();
       saved[entry.key] = next;
       try { localStorage.setItem(CARD_COLLAPSE_STORAGE_KEY, JSON.stringify(saved)); } catch (_error) { /* storage blocked: the choice lasts until the next page draw */ }
+      pushUiPrefs();
     });
     card.appendChild(button);
   });
@@ -2590,9 +2629,22 @@ function enhanceCollapsibleCards(view) {
         const saved = readCardCollapse();
         controls.forEach((control) => { control.apply(collapsed); saved[control.key] = collapsed; });
         try { localStorage.setItem(CARD_COLLAPSE_STORAGE_KEY, JSON.stringify(saved)); } catch (_error) { /* storage blocked */ }
+        pushUiPrefs();
       });
       row.appendChild(bulk);
     });
+    const simpleNow = readPageMode() === "simple";
+    const mode = document.createElement("button");
+    mode.type = "button";
+    mode.className = "ghost collapse-all-button collapse-mode-button";
+    mode.textContent = simpleNow ? "Full view" : "Simple view";
+    mode.title = simpleNow ? "Back to the usual layout on every page" : "Only the main card of each page open, on every page";
+    mode.addEventListener("click", () => {
+      try { localStorage.setItem(PAGE_MODE_KEY, simpleNow ? "full" : "simple"); localStorage.removeItem(CARD_COLLAPSE_STORAGE_KEY); } catch (_error) { /* storage blocked */ }
+      pushUiPrefs();
+      render();
+    });
+    row.appendChild(mode);
     const tabs = view.querySelector(":scope > .view-tabs");
     if (tabs) tabs.after(row); else view.prepend(row);
   }
@@ -2798,32 +2850,40 @@ function searchJumpResults(query) {
   return [...pages, ...commands, ...accounts].slice(0, 8);
 }
 
+// Search everything: pages and commands first, then what is in the household (transactions, budget lines, notes, recipes, shared expenses, calendar items,
+// assets, goals, documents, tags) and the person's own journal. Every word typed has to match, in any order, so "pharmacy march" or "rent 1850" work.
+// A source with many matches shows its newest few; each result carries what the click should do (open a page, or open Activity already searched).
 function globalSearchResults(query) {
   const normalized = String(query || "").trim().toLowerCase();
   if (normalized.length < 2) return searchJumpResults("");
+  const words = normalized.split(/\s+/).filter(Boolean);
+  const matches = (...parts) => { const text = parts.map((part) => String(part == null ? "" : part)).join(" ").toLowerCase(); return words.every((word) => text.includes(word)); };
   const results = searchJumpResults(normalized);
+  const add = (limit, rows) => rows.slice(0, limit).forEach((row) => results.push(row));
 
-  state.transactions.forEach((transaction) => {
-    if (String(transaction.payee || "").toLowerCase().includes(normalized)) {
-      results.push({ type: "Transaction", icon: "💳", title: transaction.payee, detail: `${money.format(transaction.amount)} · ${formatShortDate(transaction.date)}`, view: "transactions" });
-    }
-  });
-
-  (state.notes?.entries || []).forEach((note) => {
-    if (note.trashed) return;
-    const haystack = `${note.title || ""} ${note.body || ""}`.toLowerCase();
-    if (haystack.includes(normalized)) {
-      results.push({ type: "Note", icon: "📝", title: note.title || "Untitled note", detail: (note.body || "").slice(0, 60), view: "notes" });
-    }
-  });
-
-  (documentsData?.documents || []).forEach((document) => {
-    if (String(document.name || "").toLowerCase().includes(normalized)) {
-      results.push({ type: "Document", icon: "📁", title: document.name, detail: "Document", view: "documents" });
-    }
-  });
-
-  return results.slice(0, 48);
+  add(12, [...state.transactions].sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .filter((transaction) => matches(transaction.payee, transaction.memo, transaction.note, transaction.categoryName, transaction.subcategoryName, (transaction.tags || []).join(" "), transaction.date, Math.abs(Number(transaction.amount) || 0)))
+    .map((transaction) => ({ type: "Transaction", icon: "💳", title: transaction.payee, detail: `${money.format(transaction.amount)} · ${formatShortDate(transaction.date)}${transaction.subcategoryName && transaction.lineId ? ` · ${transaction.subcategoryName}` : ""}`, view: "transactions", ledgerSearch: transaction.payee })));
+  const tags = new Map();
+  state.transactions.forEach((transaction) => (transaction.tags || []).forEach((tag) => { if (matches(tag)) tags.set(normalizeTag(tag), (tags.get(normalizeTag(tag)) || 0) + 1); }));
+  add(4, [...tags.entries()].map(([tag, count]) => ({ type: "Tag", icon: "🏷️", title: `#${tag}`, detail: `${count} transaction${count === 1 ? "" : "s"}`, view: "transactions", tag })));
+  add(8, allLines().filter((line) => matches(line.name, line.category)).map((line) => ({ type: "Budget line", icon: "📊", title: line.name, detail: `${line.category} · ${money.format(Number(line.planned) || 0)} planned`, view: "budget" })));
+  add(8, (state.notes?.entries || []).filter((note) => !note.trashed && matches(note.title, note.body, (note.checklist || []).map((item) => item.text).join(" "), (note.labels || []).join(" ")))
+    .map((note) => ({ type: "Note", icon: "📝", title: note.title || "Untitled note", detail: (note.body || (note.checklist || [])[0]?.text || "").slice(0, 60), view: "notes" })));
+  add(6, (state.meals?.recipes || []).filter((recipe) => matches(recipe.name, (recipe.ingredients || []).join(" "))).map((recipe) => ({ type: "Recipe", icon: "🍲", title: recipe.name, detail: `${(recipe.ingredients || []).length} ingredients`, view: "recipes" })));
+  add(6, (state.ious || []).filter((iou) => matches(iou.person, iou.reason)).map((iou) => ({ type: "Shared expense", icon: "💸", title: `${iou.person} · ${money.format(Number(iou.amount) || 0)}`, detail: `${iou.reason || "No reason"}${iou.settled ? " · settled" : ""}`, view: "ious" })));
+  add(6, (state.calendar?.events || []).filter((event) => matches(event.title, event.location)).map((event) => ({ type: "Calendar", icon: "📅", title: event.title, detail: `${event.date ? formatShortDate(event.date) : "Recurring"} · ${event.type || "event"}`, view: "calendar" })));
+  const worth = state.goals?.netWorth || {};
+  add(5, [...(worth.assets || []).map((item) => ({ ...item, kind: "Asset" })), ...(worth.liabilities || []).map((item) => ({ ...item, kind: "Debt" }))].filter((item) => matches(item.name))
+    .map((item) => ({ type: item.kind, icon: item.kind === "Debt" ? "💳" : "🏦", title: item.name, detail: money.format(Number(item.value) || 0), view: "wealth" })));
+  add(4, (state.goals?.sinkingFunds || []).filter((fund) => matches(fund.name)).map((fund) => ({ type: "Goal", icon: "🎯", title: fund.name, detail: "Sinking fund", view: "goals" })));
+  add(6, (documentsData?.documents || []).filter((document) => matches(document.name)).map((document) => ({ type: "Document", icon: "📁", title: document.name, detail: "Document", view: "documents" })));
+  if (privateData?.journal?.entries) {
+    add(6, [...privateData.journal.entries].sort((a, b) => String(b.entryDate).localeCompare(String(a.entryDate)))
+      .filter((entry) => matches(entry.title, entry.body, entry.gratitude, (entry.tags || []).join(" ")))
+      .map((entry) => ({ type: "Journal", icon: "📔", title: entry.title || formatShortDate(entry.entryDate), detail: `${formatShortDate(entry.entryDate)} · ${String(entry.body || "").slice(0, 50)}`, view: "journal" })));
+  }
+  return results.slice(0, 70);
 }
 
 // Only a genuinely fresh household (no accounts, no income, no paychecks, no
@@ -12103,7 +12163,7 @@ function renderProfile() {
       <h3>Download everything</h3>
       <p class="muted">One zip with your budget, transactions, shared expenses, assets, notes, recipes and journal (with photos). The spreadsheets open in Excel or Numbers. It is made on this device and goes nowhere else.</p>
       <div class="button-row"><button type="button" class="ghost" data-download-everything>⬇ Download everything (zip)</button></div>
-      <p class="muted restore-note">Lost something? <button type="button" class="text-button" data-restore-backup>Add what is missing from a backup zip</button>. It only adds budget lines, transactions and shared expenses that are not here yet (it never replaces or deletes anything), and asks first.</p>
+      <p class="muted restore-note">Lost something? <button type="button" class="text-button" data-restore-backup>Add what is missing from a backup zip</button>. It only adds budget lines, transactions, shared expenses, notes, recipes, assets and debts, and your journal entries (with photos) that are not here yet. It never replaces or deletes anything, and asks first.</p>
       <input type="file" id="restoreBackupInput" accept=".zip,application/zip" hidden>
     </div>
     <div class="card">
@@ -22744,9 +22804,10 @@ function renderGlobalSearchResults() {
   const results = globalSearchResults($("#globalSearchInput").value);
   const query = $("#globalSearchInput").value.trim();
   const heading = query.length < 2 ? `<div class="global-search-heading">Jump to, or type to search everything</div>` : "";
+  let lastType = "";
   $("#globalSearchResults").innerHTML = heading + (results.length
-      ? results.map((result) => `
-        <button type="button" class="global-search-result" data-global-search-goto="${result.view}" ${result.command ? `data-global-search-command="${result.command}"` : ""}>
+      ? results.map((result) => `${query.length >= 2 && result.type !== lastType ? `<div class="global-search-heading">${escapeHtml(lastType = result.type)}</div>` : ""}
+        <button type="button" class="global-search-result" data-global-search-goto="${result.view}" ${result.command ? `data-global-search-command="${result.command}"` : ""} ${result.ledgerSearch ? `data-global-search-ledger="${escapeHtml(result.ledgerSearch)}"` : ""} ${result.tag ? `data-global-search-tag="${escapeHtml(result.tag)}"` : ""}>
           <span class="global-search-result-icon">${result.icon}</span>
           <span class="global-search-result-text"><strong>${escapeHtml(result.title)}</strong><small>${result.type} · ${escapeHtml(result.detail)}</small></span>
         </button>
@@ -22802,6 +22863,9 @@ $("#globalSearchResults").addEventListener("click", (event) => {
   if (command === "theme") { $("#themeToggleButton").click(); return; }
   if (command === "export") { $("#downloadCsvButton").click(); return; }
   if (button.dataset.globalSearchGoto) currentView = button.dataset.globalSearchGoto;
+  // A transaction result opens Activity already searched for that payee (every month); a tag result filters by the tag.
+  if (button.dataset.globalSearchLedger) { ledgerSearch = button.dataset.globalSearchLedger; ledgerAllMonths = true; ledgerRowLimit = LEDGER_PAGE_SIZE; }
+  if (button.dataset.globalSearchTag) selectedTransactionTag = button.dataset.globalSearchTag;
   render();
 });
 
@@ -23058,6 +23122,7 @@ function saveExportPrefs(view, prefs) {
   const all = readExportPrefs();
   all[view] = prefs;
   try { localStorage.setItem(EXPORT_PREFS_KEY, JSON.stringify(all)); } catch (_error) { /* storage blocked: the choice lasts until the window closes */ }
+  pushUiPrefs();
 }
 
 function openExportReportDialog(defaultSection) {
@@ -24436,6 +24501,7 @@ async function loadApp() {
     api("/api/private-data")
   ]);
   resetNotesBaseline();
+  pullUiPrefs();
   // A fresh login should always land on today's month - restoring whatever
   // month was last viewed (Budget history browsing, etc.) is only useful
   // within an already-open session, not as the starting point for a new
@@ -24527,6 +24593,7 @@ async function reloadSelectedHousehold() {
     api("/api/private-data")
   ]);
   resetNotesBaseline();
+  pullUiPrefs();
   if (migrateInitialMonth()) autosaveState();
   adminData = null;
   sharingAccess = null;
@@ -25506,19 +25573,44 @@ document.addEventListener("change", async (event) => {
   try {
     const zip = zipReadStored(await file.arrayBuffer());
     const decoder = new TextDecoder();
-    files = Object.fromEntries(["budget.csv", "transactions.csv", "shared-expenses.csv"].map((name) => [name, zip.has(name) ? decoder.decode(zip.get(name)) : ""]));
-    if (!files["budget.csv"] && !files["transactions.csv"] && !files["shared-expenses.csv"]) throw new Error("That zip does not look like a FamilyLoop backup (no budget.csv or transactions.csv).");
+    const textsIn = (folder) => [...zip.keys()].filter((name) => name.startsWith(folder) && /\.txt$/i.test(name)).sort().map((name) => decoder.decode(zip.get(name)));
+    files = Object.fromEntries(["budget.csv", "transactions.csv", "shared-expenses.csv", "assets-and-debts.csv"].map((name) => [name, zip.has(name) ? decoder.decode(zip.get(name)) : ""]));
+    files.notes = textsIn("notes/");
+    files.recipes = textsIn("recipes/");
+    files.journalZip = zip;
+    if (!files["budget.csv"] && !files["transactions.csv"] && !files["shared-expenses.csv"] && !files.notes.length && !files.recipes.length && !zip.has("journal/journal.txt")) throw new Error("That zip does not look like a FamilyLoop backup (no budget.csv or transactions.csv).");
   } catch (error) { showToast(error.message || "Could not read that zip.", { type: "error" }); return; }
   const plan = backupRestorePlan(state, files);
-  if (!plan.total) { showToast("Nothing to add: everything in that backup is already here.", { type: "info" }); return; }
-  const parts = [plan.transactions.length && `${plan.transactions.length} transaction${plan.transactions.length === 1 ? "" : "s"}`, plan.budgetLines.length && `${plan.budgetLines.length} budget line${plan.budgetLines.length === 1 ? "" : "s"}`, plan.ious.length && `${plan.ious.length} shared expense${plan.ious.length === 1 ? "" : "s"}`].filter(Boolean);
-  const ok = await showConfirm(`This backup has ${parts.join(", ")} that are not in this household. Add them? Nothing already here is changed or removed.${plan.unplaced ? ` ${plan.unplaced} transaction${plan.unplaced === 1 ? "" : "s"} will need a category.` : ""}`, { title: "Add from backup", confirmLabel: "Add them", danger: false });
+  // The journal is yours alone (not the household's): its entries come back to your own journal, with their photos.
+  const zip = files.journalZip;
+  let journalFresh = [];
+  if (privateData && zip.has("journal/journal.txt")) {
+    const have = new Set(privateData.journal.entries.map((entry) => `${entry.entryDate}|${String(entry.title || "").trim().toLowerCase()}|${String(entry.body || "").trim().slice(0, 40)}`));
+    journalFresh = parseJournalExport(new TextDecoder().decode(zip.get("journal/journal.txt"))).filter((entry) => !have.has(`${entry.entryDate}|${entry.title.toLowerCase()}|${entry.body.slice(0, 40)}`));
+  }
+  if (!plan.total && !journalFresh.length) { showToast("Nothing to add: everything in that backup is already here.", { type: "info" }); return; }
+  const count = (n, one, many) => n && `${n} ${n === 1 ? one : many}`;
+  const parts = [count(plan.transactions.length, "transaction", "transactions"), count(plan.budgetLines.length, "budget line", "budget lines"), count(plan.ious.length, "shared expense", "shared expenses"), count(plan.notes.length, "note", "notes"), count(plan.recipes.length, "recipe", "recipes"), count(plan.assets.length, "asset or debt", "assets and debts"), count(journalFresh.length, "journal entry", "journal entries")].filter(Boolean);
+  const ok = await showConfirm(`This backup has ${parts.join(", ")} that are not here yet. Add them? Nothing already here is changed or removed.${plan.unplaced ? ` ${plan.unplaced} transaction${plan.unplaced === 1 ? "" : "s"} will need a category.` : ""}`, { title: "Add from backup", confirmLabel: "Add them", danger: false });
   if (!ok) return;
-  const before = JSON.parse(JSON.stringify({ categories: state.budget.categories, transactions: state.transactions, ious: state.ious || [] }));
+  const before = JSON.parse(JSON.stringify({ categories: state.budget.categories, transactions: state.transactions, ious: state.ious || [], notes: state.notes, meals: state.meals, netWorth: state.goals && state.goals.netWorth }));
   const added = applyBackupRestore(state, plan, (seed) => uniqueId(seed));
+  const journalBefore = privateData ? privateData.journal.entries.length : 0;
+  if (journalFresh.length) {
+    const now = new Date().toISOString();
+    const mimeOf = (name) => ({ jpg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", heic: "image/heic" }[name.split(".").pop().toLowerCase()] || "image/jpeg");
+    journalFresh.forEach((entry) => {
+      const { photoFiles = [], ...rest } = entry;
+      const photos = photoFiles.map((name) => `journal/${name}`).filter((name) => zip.has(name)).slice(0, 8).map((name) => ({ id: uniqueId("photo"), dataUrl: bytesToDataUrl(zip.get(name), mimeOf(name)), createdAt: now }));
+      privateData.journal.entries.push({ id: uniqueId("journal"), ...rest, photos, createdAt: now, updatedAt: now });
+    });
+    autosaveJournal();
+  }
   autosaveState();
-  offerUndo(`Added ${added.transactions} transaction${added.transactions === 1 ? "" : "s"}, ${added.budgetLines} budget line${added.budgetLines === 1 ? "" : "s"} and ${added.ious} shared expense${added.ious === 1 ? "" : "s"} from the backup.`, () => {
-    state.budget.categories = before.categories; state.transactions = before.transactions; state.ious = before.ious;
+  const words = [count(added.transactions, "transaction", "transactions"), count(added.budgetLines, "budget line", "budget lines"), count(added.ious, "shared expense", "shared expenses"), count(added.notes, "note", "notes"), count(added.recipes, "recipe", "recipes"), count(added.assets, "asset or debt", "assets and debts"), count(journalFresh.length, "journal entry", "journal entries")].filter(Boolean);
+  offerUndo(`Added ${words.join(", ")} from the backup.`, () => {
+    state.budget.categories = before.categories; state.transactions = before.transactions; state.ious = before.ious; state.notes = before.notes; state.meals = before.meals; if (state.goals) state.goals.netWorth = before.netWorth;
+    if (journalFresh.length && privateData) { privateData.journal.entries.length = journalBefore; autosaveJournal(); }
   }, autosaveState);
   render();
 });

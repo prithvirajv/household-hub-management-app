@@ -1615,13 +1615,19 @@ access — safe to explore the whole app without setting anything up first.
 
 **Phone app:** Budget shows the Flow card (where the month's income is allocated), and Calendar (Chore rotation, Export and import) and Paychecks (Add paycheck) fold their long cards; the Calendar has one Export button that asks for .ics or .csv.
 
+**Simple view / Full view:** the row under the page tabs has a **Simple view** button: on every page only the main card is open and the rest are folded. **Full view** goes back to the usual layout. Folding a card yourself still wins until you press it again.
+
+**Your layout follows you:** which cards and budget categories are folded, Simple/Full view and the Export choices are saved with your account, so your phone, a second computer or a new browser opens the same way.
+
+**Search everything:** the search box (also the / key) now finds transactions (by payee, note, category, tag or amount), tags, budget lines, notes, recipes, shared expenses, calendar items, assets, debts, goals, documents and your journal. Type several words in any order. A transaction result opens Activity already searched.
+
 **Every card folds:** on nearly every page each card has a Hide / Show button, and a **Collapse all / Expand all** row sits under the page tabs, so a long page can be shrunk to its headings. Your choices are remembered on this device. Only the small filter bars and headline numbers stay open.
 
 **Budget categories fold:** each category on the Budget page has a ▾ button that hides its subcategory rows (the header keeps the planned and spent totals); **Collapse all categories** / **Expand all** sit above the list. Which are folded is remembered on this device.
 
 **Tagged for you (Home):** when FamilyLoop tags a charge for the Tax sheet on its own (from a receipt, or as it arrives from the bank), a **Tagged for you** card lists it with **Looks right** and **Undo** (also **All look right** and **Undo all**). Undo takes the tag off and FamilyLoop will not tag that payee again. The card clears after 30 days or once you have answered.
 
-**Restore from a backup (Profile > Your data):** **Add what is missing from a backup zip** reads a "Download everything" zip and adds the budget lines, transactions and shared expenses that are not in this household yet. It shows the counts first, never replaces or deletes anything, and has Undo. (Notes, recipes, the journal and assets stay in the zip: open the files to copy from them.)
+**Restore from a backup (Profile > Your data):** **Add what is missing from a backup zip** reads a "Download everything" zip and adds the budget lines, transactions and shared expenses that are not in this household yet. It shows the counts first, never replaces or deletes anything, and has Undo. 
 
 **Tax sheet, merge and compare:** each tag shows last year's total beside it with the change (for example "2025: $80.00 (+88%)"). **Merge tags** moves every charge from one tag into another ("health" into "medical") and has Undo.
 

@@ -28,7 +28,7 @@ test("applying adds lines, categories, transactions and shared expenses, and a s
   const state = fresh();
   const beforeLines = state.budget.categories.reduce((sum, category) => sum + category.lines.length, 0);
   const added = applyBackupRestore(state, backupRestorePlan(state, FILES), (seed) => `${seed}-id`);
-  assert.deepEqual(added, { budgetLines: 2, transactions: 4, ious: 1 });
+  assert.deepEqual(added, { budgetLines: 2, transactions: 4, ious: 1, notes: 0, recipes: 0, assets: 0 });
   assert.equal(state.budget.categories.reduce((sum, category) => sum + category.lines.length, 0), beforeLines + 2);
   assert.ok(state.budget.categories.some((category) => category.name === "Brand New"));
   const shopA = state.transactions.filter((row) => row.payee === "Shop A");
@@ -46,17 +46,40 @@ test("nothing is replaced or removed, and a backup made by the app's own export 
   assert.ok(!plan.transactions.some((row) => row.payee === "Shop B"), "already here, kept as it is");
   applyBackupRestore(state, plan, (seed) => seed);
   assert.equal(state.transactions.find((row) => row.payee === "Shop B").memo, "mine");
-  assert.deepEqual(backupRestorePlan(fresh(), {}), { budgetLines: [], transactions: [], ious: [], unplaced: 0, total: 0 });
+  assert.deepEqual(backupRestorePlan(fresh(), {}), { budgetLines: [], transactions: [], ious: [], notes: [], recipes: [], assets: [], unplaced: 0, total: 0 });
 });
 
 test("the Profile card offers the restore, and the page wires the file, the counts, the confirmation and Undo", () => {
   const app = read("app.js");
   assert.match(app, /data-restore-backup/);
   assert.match(app, /id="restoreBackupInput" accept="\.zip,application\/zip" hidden/);
-  assert.match(app, /\["budget\.csv", "transactions\.csv", "shared-expenses\.csv"\]/);
+  assert.match(app, /\["budget\.csv", "transactions\.csv", "shared-expenses\.csv", "assets-and-debts\.csv"\]/);
+  assert.match(app, /zip\.has\("journal\/journal\.txt"\)/);
   assert.match(app, /showConfirm\(`This backup has \$\{parts\.join\(", "\)\}/);
   assert.match(app, /confirmLabel: "Add them", danger: false/);
-  assert.match(app, /offerUndo\(`Added \$\{added\.transactions\}/);
+  assert.match(app, /offerUndo\(`Added \$\{words\.join\(", "\)\} from the backup\./);
   assert.match(read("index.html"), /lib\/backup-restore\.js/);
   assert.ok(read("docs/SOPS.md").includes("backup-restore"), "documented");
+});
+
+test("notes, recipes, assets and debts come back from the backup's own text files, and a second restore adds nothing", () => {
+  const files = {
+    notes: ["Weekend\nGet it done\n[ ] Garage\n    [x] Boxes\n[x] Card", "Plain list\n- eggs\n- milk"],
+    recipes: ["Turkey chili\n\n520 cal · 38g protein\n\nIngredients\n- beans\n- onion\n\nSteps\n1. Cook\n2. Eat\n\nTips\n- Add spice", "Brand new dish\n\nIngredients\n- rice"],
+    "assets-and-debts.csv": "Kind,Name,Value\r\nAsset,Checking,2380\r\nAsset,Old safe,500\r\nDebt,Credit card,4280\r\nDebt,Old loan,900\r\n"
+  };
+  const state = fresh();
+  state.notes = { entries: [{ id: "n1", title: "Weekend", body: "Get it done", checklist: [] }] };
+  const plan = backupRestorePlan(state, files);
+  assert.deepEqual(plan.notes.map((note) => note.title), ["Plain list"], "the Weekend note is already here");
+  assert.equal(plan.notes[0].showChecklist, false, "a plain bullet list stays a plain list");
+  assert.deepEqual(plan.recipes.map((recipe) => recipe.name), ["Brand new dish"], "Turkey chili is already in the default meals");
+  assert.deepEqual(plan.assets.map((item) => `${item.kind}:${item.name}`), ["asset:Old safe", "debt:Old loan"]);
+  const added = applyBackupRestore(state, plan, (seed) => `${seed}-id`);
+  assert.deepEqual([added.notes, added.recipes, added.assets], [1, 1, 2]);
+  assert.equal(state.meals.recipes.at(-1).ingredients[0], "rice");
+  assert.ok(state.goals.netWorth.liabilities.some((item) => item.name === "Old loan" && item.value === 900));
+  assert.equal(backupRestorePlan(state, files).total, 0);
+  const checklist = backupRestorePlan(fresh(), { notes: files.notes.slice(0, 1) }).notes[0].checklist;
+  assert.deepEqual(checklist.map((item) => [item.text, item.done, item.sub]), [["Garage", false, false], ["Boxes", true, true], ["Card", true, false]]);
 });
