@@ -89,7 +89,7 @@ test("every page's headed cards are in the foldable list, open by default", () =
 
 test("folds, Simple view and Export choices are saved with the person's account and read back at sign-in", () => {
   const app = read("app.js");
-  assert.match(app, /const UI_PREF_KEYS = \(\) => \(\{ cardCollapse: CARD_COLLAPSE_STORAGE_KEY, budgetFolded: BUDGET_FOLD_KEY, exportPrefs: EXPORT_PREFS_KEY, pageMode: PAGE_MODE_KEY, notesFolded: NOTES_FOLD_KEY \}\);/);
+  assert.match(app, /const UI_PREF_KEYS = \(\) => \(\{ cardCollapse: CARD_COLLAPSE_STORAGE_KEY, budgetFolded: BUDGET_FOLD_KEY, exportPrefs: EXPORT_PREFS_KEY, pageMode: PAGE_MODE_KEY, notesFolded: NOTES_FOLD_KEY, budgetActiveOnly: BUDGET_ACTIVE_ONLY_KEY \}\);/);
   assert.match(app, /privateData\.plans\.uiPrefs = prefs;\s*autosavePlans\(\);/);
   assert.equal((app.match(/\]\);\n  resetNotesBaseline\(\);\n  pullUiPrefs\(\);/g) || []).length, 2, "both sign-in paths read the saved settings");
   assert.equal((app.match(/pushUiPrefs\(\);/g) || []).length >= 6, true, "every place that saves a choice pushes it");
@@ -116,7 +116,7 @@ test("search covers transactions (payee, note, category, tags, amount), budget l
 test("each note folds to its title and a one-line summary, remembered and saved with the account, with Fold all / Unfold all", () => {
   const app = read("app.js"), css = read("styles.css");
   assert.match(app, /const NOTES_FOLD_KEY = "familyloop\.notesFolded";/);
-  assert.match(app, /notesFolded: NOTES_FOLD_KEY \}\);/, "saved with the account like the other layout choices");
+  assert.match(app, /notesFolded: NOTES_FOLD_KEY, budgetActiveOnly: BUDGET_ACTIVE_ONLY_KEY \}\);/, "saved with the account like the other layout choices");
   assert.match(app, /data-note-fold type="button"/);
   assert.match(app, /data-notes-fold-all="1">Fold all notes/);
   assert.match(css, /\.note-card\.note-folded > :not\(\.note-card-head\):not\(\.note-fold-summary\):not\(\.note-labels\) \{ display: none !important; \}/);
@@ -137,4 +137,29 @@ test("the Tax sheet card shows a 'Before you hand it over' check, each item open
   assert.match(app, /data-tax-ready-go="\$\{escapeHtml\(row\.payee\)\}"/);
   assert.match(app, /ledgerSearch = go\.dataset\.taxReadyGo;/);
   assert.match(app, /Before filing, FamilyLoop noticed:/);
+});
+
+test("Budget: 'Only lines with activity' hides empty subcategories, and a folded category shows a spent-against-planned bar", () => {
+  const app = read("app.js"), css = read("styles.css");
+  assert.match(app, /const BUDGET_ACTIVE_ONLY_KEY = "familyloop\.budgetActiveOnly";/);
+  assert.match(app, /\.filter\(\(\{ line \}\) => !budgetActiveOnly\(\) \|\| Number\(line\.planned\) > 0 \|\| spentByLine\(line\.id\) > 0\)/, "a line with nothing planned and nothing spent is hidden");
+  assert.match(app, /data-budget-active-only aria-pressed=/);
+  assert.match(app, /class="category-fold-bar" role="img"/);
+  assert.match(css, /\.category-row\.is-folded \.category-fold-bar \{ display: block; \}/);
+});
+
+test("Home: 'Since you last looked' lists new bank rows, shared expenses and automatic tax tags, and Got it moves the day forward", () => {
+  const app = read("app.js");
+  assert.match(app, /const HOME_SEEN_KEY = "familyloop\.homeSeenThrough";/);
+  assert.match(app, /\$\{homeSinceLastHtml\(\)\}\s*\$\{homeAiReviewHtml\(\)\}/, "above the other Home review cards");
+  assert.match(app, /if \(!seen\) \{ localStorage\.setItem\(HOME_SEEN_KEY, today\); return ""; \}/, "the first visit only sets the starting day");
+  assert.match(app, /data-home-since-seen/);
+});
+
+test("touch screens: the layout check holds every control to 40px and runs the accessibility scan on touch runs too", () => {
+  const check = read("scripts/check-layout.js"), css = read("styles.css");
+  assert.match(check, /const TOUCH_TARGET = 40;/);
+  assert.match(check, /minTarget: viewport\.touch \? TOUCH_TARGET : 24/);
+  assert.match(check, /if \(a11y && \(viewport\.width >= 1024 \|\| viewport\.touch\)\)/);
+  assert.match(css, /@media \(hover: none\) \{\s*#view button, #view summary, #view \.pill-button \{ min-height: 40px !important; \}/);
 });

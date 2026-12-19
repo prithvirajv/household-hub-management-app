@@ -11543,3 +11543,20 @@ html[data-theme="dark"] .home-safe-short .home-safe-amount { color: #ff9b94; }
 .tax-ready-item { display: grid; gap: 0.25rem; font-size: 0.9rem; }
 .tax-ready-rows { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
 .tax-ready-rows .ghost { min-height: 32px; padding: 0.2rem 0.6rem; font-size: 0.82rem; }
+
+/* Touch screens: a finger needs about 40px (the layout check's touch runs flag anything smaller). Mouse and trackpad layouts are untouched. */
+@media (hover: none) {
+  #view button, #view summary, #view .pill-button { min-height: 40px !important; }
+  #view .icon-button, #view .note-icon-button, #view .note-check-delete, #view .note-check-level, #view .note-check-plan,
+  #view .mini-tag-remove, #view .note-add-sub-toggle, #view .note-card-toolbar :is(button, summary), #view .journal-cal-day, #view .note-toolbar-popover > summary, #view .plan-week-day, #view .journal-tag-chip { min-width: 40px !important; }
+}
+
+/* Budget: a thin spent-against-planned bar under each category header, shown when the category is folded (the numbers are in the header already). */
+.category-fold-bar { display: none; height: 5px; margin-top: 0.4rem; border-radius: 999px; background: rgba(0, 0, 0, 0.1); overflow: hidden; }
+.category-fold-bar > span { display: block; height: 100%; background: var(--green); }
+.category-fold-bar > span.over { background: var(--coral); }
+.category-row.is-folded .category-fold-bar { display: block; }
+
+/* Home: "Since you last looked" */
+.home-since-row { display: grid; grid-template-columns: 1.6rem 1fr auto; align-items: center; gap: 0.5rem; width: 100%; text-align: left; background: transparent; border: 0; border-top: 1px solid var(--line); padding: 0.55rem 0.2rem; color: var(--text); font: inherit; cursor: pointer; }
+.home-since-row:hover { background: var(--soft-blue); }

@@ -2507,7 +2507,7 @@ function readPageMode() {
 
 // Settings that are about how the app looks for this person (folded cards, folded budget categories, remembered Export choices, Simple/Full) are kept in this
 // browser and also saved with the person's private data, so a second device or a new browser opens the same way. Last change wins.
-const UI_PREF_KEYS = () => ({ cardCollapse: CARD_COLLAPSE_STORAGE_KEY, budgetFolded: BUDGET_FOLD_KEY, exportPrefs: EXPORT_PREFS_KEY, pageMode: PAGE_MODE_KEY, notesFolded: NOTES_FOLD_KEY });
+const UI_PREF_KEYS = () => ({ cardCollapse: CARD_COLLAPSE_STORAGE_KEY, budgetFolded: BUDGET_FOLD_KEY, exportPrefs: EXPORT_PREFS_KEY, pageMode: PAGE_MODE_KEY, notesFolded: NOTES_FOLD_KEY, budgetActiveOnly: BUDGET_ACTIVE_ONLY_KEY });
 let uiPrefsTimer = null;
 function pushUiPrefs() {
   if (!privateData) return;
@@ -2568,6 +2568,11 @@ document.addEventListener("click", (event) => {
 
 // Budget categories can be folded to just their header (name, planned, spent); which ones is remembered in this browser.
 const BUDGET_FOLD_KEY = "familyloop.budgetFolded";
+// "Only lines with activity": hides budget subcategories with nothing planned and nothing spent this month (kept in this browser and saved with the account).
+const BUDGET_ACTIVE_ONLY_KEY = "familyloop.budgetActiveOnly";
+function budgetActiveOnly() {
+  try { return localStorage.getItem(BUDGET_ACTIVE_ONLY_KEY) === "1"; } catch (_error) { return false; }
+}
 function budgetFoldedCategories() {
   try { const list = JSON.parse(localStorage.getItem(BUDGET_FOLD_KEY) || "[]"); return Array.isArray(list) ? list : []; } catch (_error) { return []; }
 }
@@ -2582,6 +2587,13 @@ function applyBudgetFold(row, folded) {
   const button = row.querySelector("[data-category-fold]");
   if (button) { button.textContent = folded ? "▸" : "▾"; button.setAttribute("aria-expanded", String(!folded)); button.title = `${folded ? "Show" : "Hide"} subcategories`; }
 }
+document.addEventListener("click", (event) => {
+  if (!event.target.closest("[data-budget-active-only]")) return;
+  try { localStorage.setItem(BUDGET_ACTIVE_ONLY_KEY, budgetActiveOnly() ? "0" : "1"); } catch (_error) { /* storage blocked */ }
+  pushUiPrefs();
+  render();
+});
+
 document.addEventListener("click", (event) => {
   const one = event.target.closest("[data-category-fold]");
   const all = event.target.closest("[data-budget-collapse-all]");
@@ -3494,6 +3506,7 @@ function renderHome() {
           ${noteReminders.map((note) => `<div class="compact-row ${note.overdue ? "overdue" : ""}"><span class="compact-row-icon ${note.overdue ? "overdue" : "due-today"}">📝</span><div><strong>${escapeHtml(note.title)}</strong><small>Note · ${note.overdue ? "Past due" : "Due today"} · ${escapeHtml(note.detail)}</small></div><button class="pill-button" data-goto-view="notes" type="button">Open</button></div>`).join("")}
           ${items.length || billsAndGoals.length || noteReminders.length ? "" : `<div class="empty-inline">Nothing past due or due today — you're all caught up.</div>`}
         </section>
+        ${homeSinceLastHtml()}
         ${homeAiReviewHtml()}
         ${homeTaxAutoReviewHtml()}
         ${homeOddChargesHtml()}
@@ -3924,6 +3937,33 @@ function homeTaxAutoReviewHtml() {
       <button type="button" class="ghost" data-tax-auto-undo="${index}" aria-label="Undo the tax tag on ${escapeHtml(transaction.payee)}">Undo</button>
     </div>`).join("")}
     ${rows.length > shown.length ? `<button type="button" class="ghost" data-goto-view="reports">${rows.length - shown.length} more</button>` : ""}
+  </section>`;
+}
+
+// "Since you last looked": what arrived or changed since the last "Got it" on this device (the first visit just sets the starting day). Bank rows are the
+// ones with an externalId (they came from a linked account); shared expenses and automatic tax tags are counted by their own dates.
+const HOME_SEEN_KEY = "familyloop.homeSeenThrough";
+function homeSinceLastItems(seen, today) {
+  const bank = state.transactions.filter((row) => row.externalId && String(row.date || "") > seen && String(row.date || "") <= today);
+  const spent = bank.reduce((sum, row) => sum + (Number(row.amount) > 0 ? Number(row.amount) : 0), 0);
+  const ious = (state.ious || []).filter((iou) => !iou.settled && String(iou.date || "") > seen && String(iou.date || "") <= today);
+  const tagged = state.transactions.filter((row) => row.autoTax && String(row.autoTax.at || "") > seen);
+  const items = [];
+  if (bank.length) items.push({ icon: "🏦", text: `${bank.length} new bank transaction${bank.length === 1 ? "" : "s"}${spent ? ` · ${exactMoney.format(spent)} spent` : ""}`, view: "transactions" });
+  if (ious.length) items.push({ icon: "💸", text: `${ious.length} shared expense${ious.length === 1 ? "" : "s"} added`, view: "ious" });
+  if (tagged.length) items.push({ icon: "🏷️", text: `${tagged.length} charge${tagged.length === 1 ? "" : "s"} tagged for the Tax sheet`, view: "reports" });
+  return items;
+}
+function homeSinceLastHtml() {
+  const today = dateKey(new Date());
+  let seen = "";
+  try { seen = localStorage.getItem(HOME_SEEN_KEY) || ""; if (!seen) { localStorage.setItem(HOME_SEEN_KEY, today); return ""; } } catch (_error) { return ""; }
+  const items = homeSinceLastItems(seen, today);
+  if (!items.length) return "";
+  return `<section class="card home-since" id="homeSince">
+    <div class="section-head"><div><span class="card-label">Since ${escapeHtml(formatShortDate(seen))}</span><h3>Since you last looked</h3></div>
+      <button type="button" class="ghost" data-home-since-seen>Got it</button></div>
+    ${items.map((item) => `<button type="button" class="compact-row home-since-row" data-goto-view="${item.view}"><span aria-hidden="true">${item.icon}</span><span>${escapeHtml(item.text)}</span><span aria-hidden="true">›</span></button>`).join("")}
   </section>`;
 }
 
@@ -4390,14 +4430,17 @@ function renderBudget() {
             <button type="button" class="${budgetMemberFilter === "all" ? "active" : ""}" data-budget-member-filter="all">Everyone</button>
             ${budgetMembers.map((member) => `<button type="button" class="${budgetMemberFilter === assigneeKey(member) ? "active" : ""}" data-budget-member-filter="${escapeHtml(assigneeKey(member))}">${escapeHtml(member.name)}</button>`).join("")}
           </div>` : ""}
-          ${state.budget.categories.length > 1 ? `<div class="button-row budget-collapse-row"><button type="button" class="ghost" data-budget-collapse-all="1">Collapse all categories</button><button type="button" class="ghost" data-budget-collapse-all="0">Expand all</button></div>` : ""}
+          ${state.budget.categories.length > 1 ? `<div class="button-row budget-collapse-row"><button type="button" class="ghost" data-budget-collapse-all="1">Collapse all categories</button><button type="button" class="ghost" data-budget-collapse-all="0">Expand all</button><button type="button" class="ghost" data-budget-active-only aria-pressed="${budgetActiveOnly() ? "true" : "false"}" title="Hide subcategories with nothing planned and nothing spent this month">${budgetActiveOnly() ? "✓ " : ""}Only lines with activity</button></div>` : ""}
           <div class="budget-table">
             ${state.budget.categories.map((category, categoryIndex) => {
               const categoryFolded = budgetFoldedCategories().includes(category.name);
               const visibleEntries = category.lines
                 .map((line, lineIndex) => ({ line, lineIndex }))
-                .filter(({ line }) => budgetMemberFilter === "all" || (line.ownerId || "") === budgetMemberFilter);
-              if (budgetMemberFilter !== "all" && !visibleEntries.length) return "";
+                .filter(({ line }) => budgetMemberFilter === "all" || (line.ownerId || "") === budgetMemberFilter)
+                .filter(({ line }) => !budgetActiveOnly() || Number(line.planned) > 0 || spentByLine(line.id) > 0);
+              if ((budgetMemberFilter !== "all" || budgetActiveOnly()) && !visibleEntries.length && category.lines.length) return "";
+              const barPlanned = visibleEntries.reduce((sum, { line }) => sum + Number(line.planned), 0);
+              const barSpent = visibleEntries.reduce((sum, { line }) => sum + spentByLine(line.id), 0);
               return `
               <div class="category-row ${categoryFolded ? "is-folded" : ""}" data-category-row="${escapeHtml(category.name)}">
                 <div class="category-title">
@@ -4409,6 +4452,7 @@ function renderBudget() {
                   <button class="icon-button danger-button" data-delete-category="${categoryIndex}" type="button" aria-label="Remove ${category.name}">×</button>
                   <button class="icon-button category-fold" data-category-fold="${escapeHtml(category.name)}" type="button" aria-expanded="${categoryFolded ? "false" : "true"}" aria-label="${categoryFolded ? "Show" : "Hide"} the subcategories of ${escapeHtml(category.name)}" title="${categoryFolded ? "Show" : "Hide"} subcategories">${categoryFolded ? "▸" : "▾"}</button>
                 </div>
+                <div class="category-fold-bar" role="img" aria-label="${money.format(barSpent)} of ${money.format(barPlanned)} planned spent"><span class="${barSpent > barPlanned + 0.005 && barPlanned > 0 ? "over" : ""}" style="width:${barPlanned > 0 ? Math.min(100, Math.round((barSpent / barPlanned) * 100)) : (barSpent > 0 ? 100 : 0)}%"></span></div>
               </div>
               <div class="category-lines" ${categoryFolded ? "hidden" : ""}>
               ${visibleEntries.length ? `<div class="budget-line-head">
@@ -6736,6 +6780,7 @@ const journalMoodValence = { Excited: 5, Happy: 5, Grateful: 4, Calm: 4, Neutral
 // used elsewhere (Meals' activeMealSlot, Plan's editingTask).
 let journalEditingEntryId = null;
 let lastPartnersStatement = null;
+let backupEmailBusy = false; let backupEmailNote = ""; // the Profile "Email me a backup now" button
 let monthlySampleBusy = false;
 let monthlySampleNote = "";
 let journalMoodFilter = "";
@@ -10687,7 +10732,7 @@ function renderInvestments() {
             <label>Owner<select data-inv-owner="${escapeHtml(group.groupId)}">${ownerChoices.map((owner) => `<option ${owner === group.owner ? "selected" : ""}>${escapeHtml(owner)}</option>`).join("")}</select></label>
             <label>Tax bucket<select data-inv-tax="${escapeHtml(group.groupId)}">${INVESTMENT_TAX_TYPES.map((tax) => `<option ${tax === group.tax ? "selected" : ""}>${tax}</option>`).join("")}</select></label>
           </div>
-          <div class="inv-scroll"><table class="inv-table"><thead><tr><th>Holding</th><th class="r">Shares</th><th class="r">Price</th><th class="r">Value</th><th class="r">Share</th><th class="r">Gain</th></tr></thead><tbody>
+          <div class="inv-scroll" tabindex="0" role="region" aria-label="Holdings table, scrolls sideways"><table class="inv-table"><thead><tr><th>Holding</th><th class="r">Shares</th><th class="r">Price</th><th class="r">Value</th><th class="r">Share</th><th class="r">Gain</th></tr></thead><tbody>
             ${group.rows.map((row) => { const gain = row.hasCostBasis ? holdingGainLoss(row.item) : null; return `<tr><td><b>${escapeHtml(row.label)}</b>${row.symbol && row.name && row.name !== row.symbol ? `<div class="muted inv-name">${escapeHtml(row.name)}</div>` : ""}</td><td class="r">${row.shares ? row.shares.toLocaleString(undefined, { maximumFractionDigits: 4 }) : "—"}</td><td class="r">${row.price ? `$${row.price.toFixed(2)}` : "—"}</td><td class="r">${money.format(row.value)}</td><td class="r">${investmentsPct(row.value / T)}</td><td class="r ${gain ? (gain.amount >= 0 ? "inv-pos" : "inv-neg") : ""}">${gain ? `${gain.amount >= 0 ? "+" : "−"}${money.format(Math.abs(gain.amount))}` : "—"}</td></tr>`; }).join("")}
           </tbody></table></div>
           <div class="button-row"><button type="button" class="ghost" data-inv-edit="${escapeHtml(group.groupId)}">Edit holdings</button></div>
@@ -10695,7 +10740,7 @@ function renderInvestments() {
     </section>
     <section class="inv-section">
       <h3>Fund types</h3><p class="muted">Each ticker's type decides which mix bucket it counts toward and whether it is warned about. These are starting guesses; change any that are wrong.</p>
-      <div class="inv-panel inv-scroll"><table class="inv-table"><thead><tr><th>Ticker</th><th>Name</th><th>Type</th><th class="r">Household total</th></tr></thead><tbody>
+      <div class="inv-panel inv-scroll" tabindex="0" role="region" aria-label="Tickers table, scrolls sideways"><table class="inv-table"><thead><tr><th>Ticker</th><th>Name</th><th>Type</th><th class="r">Household total</th></tr></thead><tbody>
         ${[...fundTypes.entries()].sort((a, b) => b[1].value - a[1].value).map(([symbol, info]) => `<tr><td><b>${escapeHtml(symbol)}</b></td><td class="muted">${escapeHtml(info.name && info.name !== symbol ? info.name : "")}</td><td><select data-inv-class="${escapeHtml(symbol)}" aria-label="Fund type for ${escapeHtml(symbol)}">${Object.keys(INVESTMENT_CLASSES).map((cls) => `<option ${cls === info.cls ? "selected" : ""}>${escapeHtml(cls)}</option>`).join("")}</select></td><td class="r">${money.format(info.value)}</td></tr>`).join("")}
       </tbody></table></div>
     </section>
@@ -12214,6 +12259,10 @@ function renderProfile() {
       <div class="button-row"><button type="button" class="ghost" data-download-everything>⬇ Download everything (zip)</button></div>
       <p class="muted restore-note">Lost something? <button type="button" class="text-button" data-restore-backup>Add what is missing from a backup zip</button>. It only adds budget lines, transactions, shared expenses, notes, recipes, assets and debts, and your journal entries (with photos) that are not here yet. It never replaces or deletes anything, and asks first.</p>
       <input type="file" id="restoreBackupInput" accept=".zip,application/zip" hidden>
+      <label class="canvas-auto"><input type="checkbox" id="monthlyBackupBox" ${privateData.plans?.monthlyBackup ? "checked" : ""}> <span>Email me a backup zip on the 1st of each month.</span></label>
+      <small class="muted">The zip holds your household's budget, transactions, shared expenses, assets, notes and recipes (never your journal), so it is only sent to ${escapeHtml(sessionUser?.email || "your email")}: keep it somewhere private. Off by default.</small>
+      <div class="button-row"><button type="button" class="ghost" id="backupEmailNowButton" ${backupEmailBusy ? "disabled" : ""}>${backupEmailBusy ? "Sending…" : "Email me a backup now"}</button></div>
+      <p class="muted" id="backupEmailNote" role="status">${escapeHtml(backupEmailNote)}</p>
     </div>
     <div class="card">
       <div class="card-label">Email</div>
@@ -15712,6 +15761,22 @@ function bindViewEvents() {
       monthlySampleNote = "Could not reach the server. Try again.";
     }
     monthlySampleBusy = false; render();
+  });
+  $("#monthlyBackupBox")?.addEventListener("change", (event) => {
+    privateData.plans.monthlyBackup = event.target.checked;
+    autosavePlans();
+    showToast(event.target.checked ? "You'll get a backup zip by email on the 1st of each month." : "The monthly backup email is off.", { type: "info" });
+  });
+  $("#backupEmailNowButton")?.addEventListener("click", async () => {
+    backupEmailBusy = true; backupEmailNote = ""; render();
+    try {
+      const response = await fetch("/api/backup-email/send", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const body = await response.json().catch(() => ({}));
+      backupEmailNote = response.ok ? body.message || "Sent." : body.error || "Could not send the backup.";
+    } catch (_error) {
+      backupEmailNote = "Could not reach the server. Try again.";
+    }
+    backupEmailBusy = false; render();
   });
   $("#monthlyDigestBox")?.addEventListener("change", (event) => {
     privateData.plans.monthlyDigest = event.target.checked;
@@ -22915,6 +22980,13 @@ $("#globalSearchResults").addEventListener("click", (event) => {
   // A transaction result opens Activity already searched for that payee (every month); a tag result filters by the tag.
   if (button.dataset.globalSearchLedger) { ledgerSearch = button.dataset.globalSearchLedger; ledgerAllMonths = true; ledgerRowLimit = LEDGER_PAGE_SIZE; }
   if (button.dataset.globalSearchTag) selectedTransactionTag = button.dataset.globalSearchTag;
+  render();
+});
+
+// "Since you last looked": Got it moves the starting day to today.
+document.addEventListener("click", (event) => {
+  if (!event.target.closest("[data-home-since-seen]")) return;
+  try { localStorage.setItem(HOME_SEEN_KEY, dateKey(new Date())); } catch (_error) { /* storage blocked */ }
   render();
 });
 

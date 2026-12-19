@@ -50,16 +50,39 @@ test("the monthly email endpoint: needs the secret, sends only to people who tur
     const call = (path, options = {}) => app.request(path, { ...options, headers: { cookie, ...(options.headers || {}) } });
     const run = () => app.request("/api/internal/monthly-digest", { method: "POST", headers: { authorization: `Bearer ${secret}` }, body: "{}" });
     assert.equal((await app.request("/api/internal/monthly-digest", { method: "POST", body: "{}" })).status, 401);
-    assert.deepEqual((await run()).body, { ok: true, sent: 0, skipped: 0 }, "off by default");
+    assert.deepEqual((await run()).body, { ok: true, sent: 0, skipped: 0, backups: 0 }, "off by default");
     const household = (await call("/api/state")).body;
     household.goals.netWorth.assets = [{ id: "a1", name: "Savings", value: 5000, assetClass: "cash" }];
     assert.equal((await call("/api/state", { method: "PUT", body: JSON.stringify(household) })).status, 200);
     const plans = (await call("/api/private-data")).body.plans;
     assert.equal((await call("/api/private-data/plans", { method: "PUT", body: JSON.stringify({ ...plans, monthlyDigest: true }) })).status, 200);
-    assert.deepEqual((await run()).body, { ok: true, sent: 1, skipped: 0 });
-    assert.deepEqual((await run()).body, { ok: true, sent: 0, skipped: 1 }, "once per month");
+    assert.deepEqual((await run()).body, { ok: true, sent: 1, skipped: 0, backups: 0 });
+    assert.deepEqual((await run()).body, { ok: true, sent: 0, skipped: 1, backups: 0 }, "once per month");
     const after = (await call("/api/private-data")).body.plans;
     assert.equal(after.monthlyServer, undefined, "the bookkeeping stays on the server");
     assert.equal(after.monthlyDigest, true);
+  } finally { await app.stop(); }
+});
+
+test("the monthly backup email: off by default, sent once a month to the person's own address, and Send now needs sign-in", async () => {
+  const secret = "test-notification-secret-value";
+  const app = await startTestServer({ NOTIFICATION_SECRET: secret });
+  try {
+    assert.equal((await app.request("/api/backup-email/send", { method: "POST", body: "{}" })).status, 401);
+    const signup = await app.request("/api/auth/signup", { method: "POST", body: JSON.stringify({ email: "backup-parent@example.test", password: "Backup-Parent-Password-123!", name: "Backup Parent" }) });
+    assert.equal(signup.status, 201);
+    const call = (path, options = {}) => app.request(path, { ...options, headers: { cookie: signup.cookie, ...(options.headers || {}) } });
+    const run = () => app.request("/api/internal/monthly-digest", { method: "POST", headers: { authorization: `Bearer ${secret}` }, body: "{}" });
+    assert.equal((await run()).body.backups, 0, "off by default");
+    const now = await call("/api/backup-email/send", { method: "POST", body: "{}" });
+    assert.equal(now.status, 200);
+    assert.match(now.body.message, /backup-parent@example\.test/);
+    const plans = (await call("/api/private-data")).body.plans;
+    assert.equal((await call("/api/private-data/plans", { method: "PUT", body: JSON.stringify({ ...plans, monthlyBackup: true }) })).status, 200);
+    assert.equal((await run()).body.backups, 1);
+    assert.equal((await run()).body.backups, 0, "once per month");
+    const after = (await call("/api/private-data")).body.plans;
+    assert.equal(after.backupServer, undefined, "the bookkeeping stays on the server");
+    assert.equal(after.monthlyBackup, true);
   } finally { await app.stop(); }
 });

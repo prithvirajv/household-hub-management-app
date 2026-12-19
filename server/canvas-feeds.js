@@ -303,6 +303,7 @@ function plansForBrowser(plans) {
   const next = { ...plans };
   delete next.canvasServer; // server-owned bookkeeping (when the school email last went out)
   delete next.monthlyServer; // likewise for the monthly summary
+  delete next.backupServer; // and the monthly backup email
   delete next.alertServer; // and the overspend alerts
   delete next.billServer; // bill reminders
   delete next.weeklyServer; // and the weekly summary
@@ -318,6 +319,7 @@ function plansWithStoredFeeds(incoming, stored) {
   delete next.canvasFeeds;
   delete next.canvasServer;
   delete next.monthlyServer;
+  delete next.backupServer;
   delete next.alertServer;
   delete next.billServer;
   delete next.weeklyServer;
@@ -330,6 +332,7 @@ function plansWithStoredFeeds(incoming, stored) {
   if (stored && stored.weeklyServer) next.weeklyServer = stored.weeklyServer;
   if (stored && stored.expiryServer) next.expiryServer = stored.expiryServer;
   if (stored && stored.oddServer) next.oddServer = stored.oddServer;
+  if (stored && stored.backupServer) next.backupServer = stored.backupServer; // when the monthly backup email was last sent
   if (stored && stored.monthlyServer) next.monthlyServer = stored.monthlyServer; // when the monthly summary was last sent (the browser never writes it)
   return next;
 }

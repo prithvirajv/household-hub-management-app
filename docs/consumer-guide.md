@@ -1629,6 +1629,16 @@ access — safe to explore the whole app without setting anything up first.
 
 **Budget categories fold:** each category on the Budget page has a ▾ button that hides its subcategory rows (the header keeps the planned and spent totals); **Collapse all categories** / **Expand all** sit above the list. Which are folded is remembered on this device.
 
+**Only lines with activity (Budget):** the button beside **Collapse all categories** hides subcategories that have nothing planned and nothing spent this month, so a long budget shows only the lines in use (a category with no lines at all still shows, so you can add one). It is remembered and saved with your account. A **folded** category also shows a thin bar under its heading: how much of its plan is spent (it turns red when it is over).
+
+**Since you last looked (Home):** a card at the top of Home lists what arrived since you last said **Got it**: new bank transactions, shared expenses added, and charges FamilyLoop tagged for the Tax sheet, each a button that opens that page. **Got it** moves the starting day to today and the card disappears until something new arrives. The first time you open Home it just sets the starting day.
+
+**Email me a backup (Profile > Your data):** turn on **Email me a backup zip on the 1st of each month** and the same zip as Download everything (budget, transactions, shared expenses, assets and debts, notes and recipes; never your journal) arrives by email, to your own address only. **Email me a backup now** sends one at once. It is off by default; keep the zip somewhere private, since it holds your household's money details. **Add what is missing from a backup zip** reads it back.
+
+**Bigger tap targets on phones and tablets:** on a touchscreen every button is at least 40 pixels tall, so it is easy to hit with a thumb. Computers are unchanged.
+
+**On the phone app:** Notes fold to their title (**Fold all notes** / **Unfold all**, saved with your account), and the Tax sheet card has the same **Before you hand it over** check as the website. Restoring from a backup zip stays on the website.
+
 **Tagged for you (Home):** when FamilyLoop tags a charge for the Tax sheet on its own (from a receipt, or as it arrives from the bank), a **Tagged for you** card lists it with **Looks right** and **Undo** (also **All look right** and **Undo all**). Undo takes the tag off and FamilyLoop will not tag that payee again. The card clears after 30 days or once you have answered.
 
 **Restore from a backup (Profile > Your data):** **Add what is missing from a backup zip** reads a "Download everything" zip and adds the budget lines, transactions and shared expenses that are not in this household yet. It shows the counts first, never replaces or deletes anything, and has Undo. 

@@ -5,7 +5,7 @@
 //   - a script error or a failed request while drawing the page        -> failure
 //   - tall cards with almost nothing in them                           -> warning
 //   - text below WCAG AA contrast (4.5:1, 3:1 for large/bold text)     -> warning (failure with --strict)
-//   - buttons smaller than 24px in either direction                    -> warning
+//   - buttons smaller than 24px in either direction (40px on the touch screens) -> warning
 //   - more than one visible Export button on a page                    -> failure
 //   - a title (heading, note title, name field) squeezed under ~90px   -> failure (touch phone/tablet runs included)
 //   - a very long page with no Hide/Show cards                         -> warning
@@ -31,6 +31,7 @@ const VIEWPORTS = [
   { name: "phone-touch", width: 375, height: 812, touch: true, themes: ["light"] },
   { name: "tablet-touch", width: 768, height: 1024, touch: true, themes: ["light"] }
 ].filter((viewport) => !flag("widths") || flag("widths").split(",").map(Number).includes(viewport.width));
+const TOUCH_TARGET = 40; // a finger is bigger than a mouse pointer: on the touch screens a button or fold-away summary under 40px either way is flagged
 const a11y = args.includes("--a11y"); // also run axe-core (WCAG 2 A/AA + best practice) on every page: any violation is a failure
 const THEMES = (flag("themes") ? flag("themes").split(",") : ["light", "dark"]);
 
@@ -52,7 +53,7 @@ async function waitForServer(baseUrl, server) {
 }
 
 // Runs inside the page: everything wrong with the view that is currently drawn.
-function inspectView({ strictContrast }) {
+function inspectView({ strictContrast, minTarget }) {
   const problems = { overflow: [], tallEmpty: [], contrast: [], small: [], exports: [], longPage: [], narrow: [] };
   const clientWidth = document.documentElement.clientWidth;
   if (document.documentElement.scrollWidth > clientWidth + 1) {
@@ -108,7 +109,7 @@ function inspectView({ strictContrast }) {
   document.querySelectorAll("#view button, #view summary").forEach((el) => {
     if (!el.offsetParent) return;
     const box = el.getBoundingClientRect();
-    if ((box.width < 24 || box.height < 24) && getComputedStyle(el).visibility !== "hidden" && getComputedStyle(el).opacity !== "0") problems.small.push(`${Math.round(box.width)}x${Math.round(box.height)} ${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} "${(el.textContent || el.getAttribute("aria-label") || "").trim().slice(0, 18)}"`);
+    if ((box.width < minTarget || box.height < minTarget) && getComputedStyle(el).visibility !== "hidden" && getComputedStyle(el).opacity !== "0") problems.small.push(`${Math.round(box.width)}x${Math.round(box.height)} ${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} "${(el.textContent || el.getAttribute("aria-label") || "").trim().slice(0, 18)}"`);
   });
   // A title that has text but almost no room (a grid column that is too small for it): "Co" for "Costco shopping list".
   document.querySelectorAll("#view h2, #view h3, #view input[class*='title'], #view input[aria-label$='title' i], #view input[aria-label$='name' i]").forEach((el) => {
@@ -158,7 +159,7 @@ async function main() {
           errors.length = 0;
           await page.evaluate((name) => { currentView = name; render(); }, view);
           await page.waitForTimeout(350);
-          const problems = await page.evaluate(inspectView, { strictContrast: strict });
+          const problems = await page.evaluate(inspectView, { strictContrast: strict, minTarget: viewport.touch ? TOUCH_TARGET : 24 });
           const where = `${view} @ ${viewport.name} ${viewport.width}px, ${theme}`;
           problems.overflow.forEach((item) => failures.push(`${where}: ${item}`));
           errors.forEach((item) => failures.push(`${where}: ${item}`));
@@ -168,7 +169,7 @@ async function main() {
           problems.exports.forEach((item) => failures.push(`${where}: ${item}`));
           problems.narrow.forEach((item) => failures.push(`${where}: squeezed title ${item}`));
           problems.longPage.forEach((item) => warnings.push(`${where}: ${item}`));
-          if (a11y && viewport.width >= 1024) {
+          if (a11y && (viewport.width >= 1024 || viewport.touch)) {
             await page.evaluate(axeSource);
             const violations = await page.evaluate(async () => (await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"] }, resultTypes: ["violations"] })).violations.map((v) => `${v.id} (${v.nodes.length}): ${v.help} :: ${v.nodes.slice(0, 2).map((n) => n.target.join(" ").slice(0, 60)).join(" | ")}`));
             violations.forEach((item) => failures.push(`${where}: accessibility ${item}`));

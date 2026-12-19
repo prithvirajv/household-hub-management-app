@@ -46,6 +46,7 @@ const ExcelJS = require("exceljs");
 // "archiver is not a function" every time, so this constructs the class
 // directly instead.
 const { ZipArchive } = require("archiver");
+const { backupFilesFromState, currentMonthKey: backupMonthKey } = require("./backup-files");
 
 const ANNUAL_EVENT_TYPES = ["birthday", "anniversary"];
 const { createSignedUploadUrl, createSignedDownloadUrl, deleteObject, copyObject, getObjectStream, uploadBuffer, listObjects } = require("./gcs");
@@ -197,9 +198,9 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
-async function sendTransactionalEmail({ to, subject, text, html }) {
+async function sendTransactionalEmail({ to, subject, text, html, attachments }) {
   try {
-    const info = await mailTransport.sendMail({ from: EMAIL_FROM, to, subject, text, html });
+    const info = await mailTransport.sendMail({ from: EMAIL_FROM, to, subject, text, html, ...(attachments ? { attachments } : {}) });
     const accepted = Array.isArray(info.accepted) ? info.accepted.map(String) : [];
     const rejected = Array.isArray(info.rejected) ? info.rejected.map(String) : [];
     const queued = Boolean(SMTP_HOST) && accepted.some((address) => address.toLowerCase() === to.toLowerCase());
@@ -4456,7 +4457,84 @@ app.post("/api/internal/monthly-digest", requireNotificationSecret, async (req, 
         console.error("Monthly digest failed for one person:", error.message);
       }
     }
-    res.json({ ok: true, sent, skipped });
+    let backups = 0;
+    try { backups = await runMonthlyBackups(); } catch (error) { console.error("Monthly backups failed:", error.message); }
+    res.json({ ok: true, sent, skipped, backups });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// The backup zip (budget, transactions, shared expenses, assets and debts, notes, recipes; never the journal) as one Buffer, in the same layout the page's
+// "Download everything" makes, so "Add what is missing from a backup zip" reads it back.
+async function backupZipBuffer(files) {
+  const archive = new ZipArchive({ zlib: { level: 9 } });
+  const chunks = [];
+  archive.on("data", (chunk) => chunks.push(chunk));
+  const finished = new Promise((resolve, reject) => { archive.on("end", resolve); archive.on("error", reject); });
+  files.forEach((file) => archive.append(Buffer.from(file.text, "utf8"), { name: file.name }));
+  await archive.finalize();
+  await finished;
+  return Buffer.concat(chunks);
+}
+
+async function sendBackupEmail({ email, householdId, name }) {
+  const loaded = householdId ? await loadHouseholdStateVersioned(householdId) : null;
+  if (!loaded) return { error: "No household found" };
+  const timeZone = await householdTimeZone(householdId);
+  const { today } = backupMonthKey(new Date(), timeZone);
+  const zip = await backupZipBuffer(backupFilesFromState(loaded.state, today));
+  const first = String(name || "").split(" ")[0];
+  const text = `${first ? `Hi ${first},\n\n` : ""}Your FamilyLoop backup for ${today} is attached: a zip with your budget, transactions, shared expenses, assets and debts, notes and recipes. The spreadsheets open in Excel or Numbers.\n\nTo put it back: FamilyLoop > Profile > Your data > "Add what is missing from a backup zip". It only adds what is missing and never deletes anything. Your journal is not included.\n\nThis zip holds your household's money details: keep it somewhere private. You can turn this email off in Profile.`;
+  return sendTransactionalEmail({ to: email, subject: `Your FamilyLoop backup, ${today}`, text, html: `<pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(text)}</pre>`, attachments: [{ filename: `familyloop-backup-${today}.zip`, content: zip, contentType: "application/zip" }] });
+}
+
+// The monthly backup email, for people who turned it on in Profile: sent once per calendar month, by the same scheduler job as the monthly summary
+// (which runs on the 1st to 3rd), then recorded in plans.backupServer (the browser never writes that).
+async function runMonthlyBackups() {
+  const people = [];
+  if (MEMORY_DB) {
+    for (const record of memoryDb.privateData) {
+      if (record.plans?.monthlyBackup !== true) continue;
+      const user = memoryDb.users.find((item) => item.id === record.user_id);
+      const membership = memoryDb.memberships.find((item) => item.user_id === record.user_id);
+      if (user) people.push({ userId: user.id, email: user.email, name: user.name || "", householdId: membership?.household_id, plans: record.plans });
+    }
+  } else {
+    const rows = await pool.query(
+      `SELECT p.user_id, p.plans, u.email, u.name,
+              (SELECT household_id FROM household_memberships m WHERE m.user_id = p.user_id ORDER BY m.created_at ASC LIMIT 1) AS household_id
+       FROM user_private_data p JOIN users u ON u.id = p.user_id
+       WHERE p.plans->>'monthlyBackup' = 'true'`
+    );
+    rows.rows.forEach((row) => people.push({ userId: row.user_id, email: row.email, name: row.name || "", householdId: row.household_id, plans: row.plans }));
+  }
+  let sent = 0;
+  for (const person of people) {
+    try {
+      if (!person.householdId) continue;
+      const { monthKey } = backupMonthKey(new Date(), await householdTimeZone(person.householdId));
+      if (person.plans?.backupServer?.monthKey === monthKey) continue;
+      const result = await sendBackupEmail({ email: person.email, householdId: person.householdId, name: person.name });
+      if (!result || result.error) continue;
+      sent += 1;
+      const latest = (await loadStoredPlans(person.userId)) || person.plans;
+      await saveStoredPlans(person.userId, { ...latest, backupServer: { monthKey, sentAt: new Date().toISOString() } });
+    } catch (error) {
+      console.error("Monthly backup failed for one person:", error.message);
+    }
+  }
+  return sent;
+}
+
+// "Send me a backup now" from Profile: to the signed-in person's own address only (nothing is recorded, so the monthly one still goes).
+const backupEmailLimiter = createImportLimiter({ max: 3, windowMs: 60 * 60 * 1000 });
+app.post("/api/backup-email/send", requireSession, async (req, res, next) => {
+  try {
+    if (!backupEmailLimiter.take(req.sessionUser.id)) return res.status(429).json({ error: "You have asked for several backups in the last hour - try again a little later" });
+    const result = await sendBackupEmail({ email: req.sessionUser.email, householdId: req.sessionUser.household_id, name: req.sessionUser.name });
+    if (!result || result.error) return res.status(result && result.error === "No household found" ? 404 : 502).json({ error: result && result.error === "No household found" ? "No household found" : "The email could not be sent. Try again in a moment." });
+    res.json({ ok: true, message: `A backup is on its way to ${req.sessionUser.email}.` });
   } catch (error) {
     next(error);
   }
