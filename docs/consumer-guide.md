@@ -1627,6 +1627,8 @@ access — safe to explore the whole app without setting anything up first.
 
 **Every card folds:** on nearly every page each card has a Hide / Show button, and a **Collapse all / Expand all** row sits under the page tabs, so a long page can be shrunk to its headings. Your choices are remembered on this device. Only the small filter bars and headline numbers stay open.
 
+**Fold by clicking the panel:** you do not have to aim for the small Hide/Show button or arrow. Click (or tap) the title row of a card, the grey bar of a Budget category, or a folded note, and it opens or folds. Buttons, links, fields and tabs inside the row still do their own thing (so the category name still edits when you click it), and a double-click or selecting text does not fold. An open note folds from its arrow (its title is a text field for editing); a folded note opens from anywhere on it, including its title. The Hide/Show button lights up when your mouse is over the row, and it stays the keyboard way to fold. The phone app does the same.
+
 **Budget categories fold:** each category on the Budget page has a ▾ button that hides its subcategory rows (the header keeps the planned and spent totals); **Collapse all categories** / **Expand all** sit above the list. Which are folded is remembered on this device.
 
 **Only lines with activity (Budget):** the button beside **Collapse all categories** hides subcategories that have nothing planned and nothing spent this month, so a long budget shows only the lines in use (a category with no lines at all still shows, so you can add one). It is remembered and saved with your account. A **folded** category also shows a thin bar under its heading: how much of its plan is spent (it turns red when it is over).

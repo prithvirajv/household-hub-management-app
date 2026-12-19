@@ -2544,6 +2544,18 @@ function setNotesFolded(ids) {
   try { localStorage.setItem(NOTES_FOLD_KEY, JSON.stringify([...new Set(ids)].slice(-400))); } catch (_error) { /* storage blocked: lasts until the page redraws */ }
   pushUiPrefs();
 }
+document.addEventListener("click", (event) => {
+  if (!event.target.closest) return;
+  const card = event.target.closest("#view .note-card[data-note-id]");
+  if (!card || card.classList.contains("note-trashed") || event.target.closest("[data-note-fold]")) return;
+  const folded = card.classList.contains("note-folded");
+  const onTitle = Boolean(event.target.closest(".note-title-input"));
+  // The title is a text field: on an open note it edits, on a folded one it also opens the note (focus stays so it can be renamed).
+  if (onTitle ? !folded : foldClickIgnored(event)) return;
+  if (!folded && !event.target.matches(".note-card-head")) return; // an open note folds only from empty header space; its body is for editing
+  card.querySelector("[data-note-fold]")?.click();
+});
+
 function applyNoteFold(card, folded) {
   card.classList.toggle("note-folded", folded);
   // The checklist text boxes were not measurable while the note was folded: fit them to their text now that they show.
@@ -2613,6 +2625,26 @@ document.addEventListener("click", (event) => {
     rows.forEach((row) => { now ? folded.add(row.dataset.categoryRow) : folded.delete(row.dataset.categoryRow); applyBudgetFold(row, now); });
   }
   setBudgetFolded([...folded]);
+});
+
+// Folding by clicking the panel instead of only the small button: the title row of a card, the grey bar of a Budget category, and (when it is folded) a
+// note. The real button stays the keyboard control. A click on anything that does something of its own (a button, link, field, tab), a double-click, or
+// the end of a text selection never folds.
+function foldClickIgnored(event) {
+  if (event.detail > 1 || event.defaultPrevented) return true;
+  if (event.target.closest("button, a, input, select, textarea, label, summary, [role='button'], [role='tab'], [role='switch'], [role='checkbox'], [tabindex], [contenteditable='true'], [data-keep-fold-click]")) return true;
+  return String((window.getSelection && window.getSelection()) || "").length > 0;
+}
+document.addEventListener("click", (event) => {
+  if (!event.target.closest) return;
+  const keep = event.target.closest(".collapsible-card > .collapse-keep");
+  const card = keep ? keep.parentElement : (event.target.classList && event.target.classList.contains("is-collapsed") && event.target.classList.contains("collapsible-card") ? event.target : null);
+  if (card) {
+    if (card.closest("#view") && !foldClickIgnored(event)) card.querySelector(":scope > .collapse-toggle")?.click();
+    return;
+  }
+  const bar = event.target.closest("#view .category-row");
+  if (bar && !foldClickIgnored(event)) bar.querySelector("[data-category-fold]")?.click();
 });
 
 function enhanceCollapsibleCards(view) {

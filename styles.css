@@ -11566,3 +11566,18 @@ html[data-theme="dark"] .home-safe-short .home-safe-amount { color: #ff9b94; }
 .recipe-needs-numbers, .meal-needs-numbers { color: var(--coral-dark, #a8412d); font-weight: 700; }
 .meal-needs-numbers { margin: 0.6rem 0 0; font-size: 0.9rem; }
 .meal-needs-numbers .link-button { font: inherit; text-decoration: underline; padding: 0 0.1rem; }
+
+/* Folding by clicking the panel: the title row of a card, a Budget category's bar, a folded note. The Hide/Show button lights up with the row so the link is clear. */
+.collapsible-card > .collapse-keep { cursor: pointer; }
+.collapsible-card.is-collapsed { cursor: pointer; }
+.collapsible-card:has(> .collapse-keep:hover) > .collapse-toggle,
+.collapsible-card.is-collapsed:hover > .collapse-toggle { border-color: var(--green); box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 35%, transparent); }
+.category-row { cursor: pointer; transition: box-shadow 120ms ease; }
+.category-row:hover { box-shadow: inset 0 0 0 100px rgba(0, 0, 0, 0.04); }
+.category-row .category-name-input { cursor: text; }
+.category-row button { cursor: pointer; }
+.note-card.note-folded { cursor: pointer; }
+.note-card.note-folded:hover { box-shadow: 0 0 0 2px var(--green); }
+.note-card-head .note-fold { font-size: 1.05rem; color: var(--text); }
+.note-card-head .note-title-input { cursor: text; }
+@media (hover: none) { .note-card-head .note-fold { font-size: 1.15rem; } }

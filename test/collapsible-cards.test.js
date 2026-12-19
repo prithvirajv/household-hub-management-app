@@ -177,3 +177,17 @@ test("checklist text boxes hidden at draw time are fitted when completed items o
   assert.match(app, /details\.matches\("details\.note-completed"\) && details\.open\) autoGrowNoteCheckTexts\(details\.querySelectorAll\("\[data-note-check-text\]"\)\)/);
   assert.match(app, /if \(query\) autoGrowNoteCheckTexts\(document\.querySelectorAll\("\.note-item-overflow \[data-note-check-text\]"\)\);/);
 });
+
+test("folding works by clicking the panel: a card's title row, a Budget category's bar, a folded note; the controls inside never fold it", () => {
+  const app = read("app.js"), css = read("styles.css");
+  assert.match(app, /function foldClickIgnored\(event\)/);
+  assert.match(app, /event\.detail > 1 \|\| event\.defaultPrevented/, "the second click of a double-click is ignored");
+  assert.match(app, /closest\("button, a, input, select, textarea, label, summary, \[role='button'\], \[role='tab'\]/, "anything with its own action is left alone");
+  assert.match(app, /getSelection\(\)\)\ \|\| ""\)\.length > 0/, "so is the end of a text selection");
+  assert.match(app, /closest\("\.collapsible-card > \.collapse-keep"\)/);
+  assert.match(app, /card\.querySelector\(":scope > \.collapse-toggle"\)\?\.click\(\)/, "it presses the real button, so saving and syncing stay in one place");
+  assert.match(app, /closest\("#view \.category-row"\)/);
+  assert.match(app, /onTitle \? !folded : foldClickIgnored\(event\)/, "a note's title edits when open and opens the note when folded");
+  assert.match(css, /\.collapsible-card:has\(> \.collapse-keep:hover\) > \.collapse-toggle/, "the button lights up with the row");
+  assert.match(css, /\.note-card\.note-folded \{ cursor: pointer; \}/);
+});
