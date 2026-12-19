@@ -89,7 +89,7 @@ test("every page's headed cards are in the foldable list, open by default", () =
 
 test("folds, Simple view and Export choices are saved with the person's account and read back at sign-in", () => {
   const app = read("app.js");
-  assert.match(app, /const UI_PREF_KEYS = \(\) => \(\{ cardCollapse: CARD_COLLAPSE_STORAGE_KEY, budgetFolded: BUDGET_FOLD_KEY, exportPrefs: EXPORT_PREFS_KEY, pageMode: PAGE_MODE_KEY \}\);/);
+  assert.match(app, /const UI_PREF_KEYS = \(\) => \(\{ cardCollapse: CARD_COLLAPSE_STORAGE_KEY, budgetFolded: BUDGET_FOLD_KEY, exportPrefs: EXPORT_PREFS_KEY, pageMode: PAGE_MODE_KEY, notesFolded: NOTES_FOLD_KEY \}\);/);
   assert.match(app, /privateData\.plans\.uiPrefs = prefs;\s*autosavePlans\(\);/);
   assert.equal((app.match(/\]\);\n  resetNotesBaseline\(\);\n  pullUiPrefs\(\);/g) || []).length, 2, "both sign-in paths read the saved settings");
   assert.equal((app.match(/pushUiPrefs\(\);/g) || []).length >= 6, true, "every place that saves a choice pushes it");
@@ -111,4 +111,30 @@ test("search covers transactions (payee, note, category, tags, amount), budget l
   assert.match(app, /const matches = \(\.\.\.parts\) =>.*words\.every/);
   assert.match(app, /data-global-search-ledger=/);
   assert.match(app, /ledgerSearch = button\.dataset\.globalSearchLedger; ledgerAllMonths = true;/);
+});
+
+test("each note folds to its title and a one-line summary, remembered and saved with the account, with Fold all / Unfold all", () => {
+  const app = read("app.js"), css = read("styles.css");
+  assert.match(app, /const NOTES_FOLD_KEY = "familyloop\.notesFolded";/);
+  assert.match(app, /notesFolded: NOTES_FOLD_KEY \}\);/, "saved with the account like the other layout choices");
+  assert.match(app, /data-note-fold type="button"/);
+  assert.match(app, /data-notes-fold-all="1">Fold all notes/);
+  assert.match(css, /\.note-card\.note-folded > :not\(\.note-card-head\):not\(\.note-fold-summary\):not\(\.note-labels\) \{ display: none !important; \}/);
+  assert.match(css, /@media \(hover: none\) \{\n  \.note-card-head \{ grid-template-columns: minmax\(0, 1fr\) 34px 34px; \}/, "title, pin and fold on a touch screen");
+});
+
+test("the layout check also runs touch phone and tablet screens and fails a squeezed title", () => {
+  const script = read("scripts/check-layout.js");
+  assert.match(script, /name: "phone-touch", width: 375, height: 812, touch: true, themes: \["light"\]/);
+  assert.match(script, /hasTouch: true, isMobile: true/);
+  assert.match(script, /squeezed title/);
+});
+
+test("the Tax sheet card shows a 'Before you hand it over' check, each item opens Activity at that payee, and the tax pack README repeats it", () => {
+  const app = read("app.js");
+  assert.match(app, /function taxReadinessHtml\(year\)/);
+  assert.match(app, /\$\{taxReadinessHtml\(year\)\}/);
+  assert.match(app, /data-tax-ready-go="\$\{escapeHtml\(row\.payee\)\}"/);
+  assert.match(app, /ledgerSearch = go\.dataset\.taxReadyGo;/);
+  assert.match(app, /Before filing, FamilyLoop noticed:/);
 });

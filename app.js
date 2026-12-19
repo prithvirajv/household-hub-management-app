@@ -2507,7 +2507,7 @@ function readPageMode() {
 
 // Settings that are about how the app looks for this person (folded cards, folded budget categories, remembered Export choices, Simple/Full) are kept in this
 // browser and also saved with the person's private data, so a second device or a new browser opens the same way. Last change wins.
-const UI_PREF_KEYS = () => ({ cardCollapse: CARD_COLLAPSE_STORAGE_KEY, budgetFolded: BUDGET_FOLD_KEY, exportPrefs: EXPORT_PREFS_KEY, pageMode: PAGE_MODE_KEY });
+const UI_PREF_KEYS = () => ({ cardCollapse: CARD_COLLAPSE_STORAGE_KEY, budgetFolded: BUDGET_FOLD_KEY, exportPrefs: EXPORT_PREFS_KEY, pageMode: PAGE_MODE_KEY, notesFolded: NOTES_FOLD_KEY });
 let uiPrefsTimer = null;
 function pushUiPrefs() {
   if (!privateData) return;
@@ -2535,6 +2535,37 @@ function pullUiPrefs() {
 function readCardCollapse() {
   try { return JSON.parse(localStorage.getItem(CARD_COLLAPSE_STORAGE_KEY) || "{}") || {}; } catch (_error) { return {}; }
 }
+// Notes can be folded to just the title and a one-line summary (open/done counts, or the start of the text); which are folded is remembered like the cards'.
+const NOTES_FOLD_KEY = "familyloop.notesFolded";
+function notesFoldedIds() {
+  try { const list = JSON.parse(localStorage.getItem(NOTES_FOLD_KEY) || "[]"); return Array.isArray(list) ? list : []; } catch (_error) { return []; }
+}
+function setNotesFolded(ids) {
+  try { localStorage.setItem(NOTES_FOLD_KEY, JSON.stringify([...new Set(ids)].slice(-400))); } catch (_error) { /* storage blocked: lasts until the page redraws */ }
+  pushUiPrefs();
+}
+function applyNoteFold(card, folded) {
+  card.classList.toggle("note-folded", folded);
+  const button = card.querySelector("[data-note-fold]");
+  if (button) { button.textContent = folded ? "▸" : "▾"; button.setAttribute("aria-expanded", String(!folded)); button.title = folded ? "Show this note" : "Fold this note to its title"; button.setAttribute("aria-label", folded ? "Show this note" : "Fold this note to its title"); }
+}
+document.addEventListener("click", (event) => {
+  const one = event.target.closest("[data-note-fold]");
+  const all = event.target.closest("[data-notes-fold-all]");
+  if (!one && !all) return;
+  const folded = new Set(notesFoldedIds());
+  if (one) {
+    const card = one.closest("[data-note-id]");
+    const now = !folded.has(card.dataset.noteId);
+    now ? folded.add(card.dataset.noteId) : folded.delete(card.dataset.noteId);
+    applyNoteFold(card, now);
+  } else {
+    const now = all.dataset.notesFoldAll === "1";
+    document.querySelectorAll("#view .note-card[data-note-id]").forEach((card) => { now ? folded.add(card.dataset.noteId) : folded.delete(card.dataset.noteId); applyNoteFold(card, now); });
+  }
+  setNotesFolded([...folded]);
+});
+
 // Budget categories can be folded to just their header (name, planned, spent); which ones is remembered in this browser.
 const BUDGET_FOLD_KEY = "familyloop.budgetFolded";
 function budgetFoldedCategories() {
@@ -6398,6 +6429,7 @@ function renderNotes() {
           <input id="notesSearch" placeholder="Search household notes" aria-label="Search household notes" value="${state.notes.search || ""}">
           <small class="notes-search-count muted" id="notesSearchCount" role="status" aria-live="polite">${String(state.notes.search || "").trim() ? `${notes.length} match${notes.length === 1 ? "" : "es"}` : ""}</small>
         </div>
+        ${notes.length > 1 ? `<div class="button-row notes-fold-row"><button type="button" class="ghost" data-notes-fold-all="1">Fold all notes</button><button type="button" class="ghost" data-notes-fold-all="0">Unfold all</button></div>` : ""}
         ${state.notes.activeView === "notes" && sharedWithMeNotes?.length ? `
           <section class="notes-result-section">
             <div class="notes-section-label">Shared with me</div>
@@ -6573,12 +6605,16 @@ function renderNoteCard(note) {
     <button class="note-check-plan" data-add-checklist-to-plan="${note.id}:${item.id}" type="button" aria-label="Add to today's Plan" data-tooltip="Add to today's Plan">◫</button>
     <button class="note-check-delete" data-delete-note-item="${note.id}:${item.id}" type="button" aria-label="Delete checklist item">×</button>
   </div>`;
-  return `<article class="note-card ${noteColorClass(note.color)}" data-note-id="${note.id}">
+  const folded = !note.trashed && notesFoldedIds().includes(note.id);
+  const foldSummary = note.showChecklist && (open.length || completed.length) ? `${open.length} open · ${completed.length} done` : String(note.body || (note.checklist || [])[0]?.text || "Empty note").replace(/\s+/g, " ").slice(0, 80);
+  return `<article class="note-card ${noteColorClass(note.color)} ${folded ? "note-folded" : ""}" data-note-id="${note.id}">
     <div class="note-card-head">
       ${note.trashed ? "<span></span>" : `<button class="note-drag-handle" data-note-drag-handle="${note.id}" type="button" draggable="true" aria-label="Drag to reorder ${escapeHtml(note.title || "note")}" title="Drag to reorder (or use Move earlier / later in the ⋮ menu)">⠿</button>`}
       <input class="note-title-input" data-note-title="${note.id}" value="${escapeHtml(note.title || "")}" placeholder="Untitled note" aria-label="Note title">
       <button class="note-icon-button ${note.pinned ? "active" : ""}" data-pin-note="${note.id}" type="button" aria-label="${note.pinned ? "Unpin note" : "Pin note"}" title="${note.pinned ? "Unpin note" : "Pin note"}" aria-pressed="${note.pinned ? "true" : "false"}">📌</button>
+      ${note.trashed ? "" : `<button class="note-icon-button note-fold" data-note-fold type="button" aria-expanded="${folded ? "false" : "true"}" aria-label="${folded ? "Show this note" : "Fold this note to its title"}" title="${folded ? "Show this note" : "Fold this note to its title"}">${folded ? "▸" : "▾"}</button>`}
     </div>
+    <div class="note-fold-summary">${escapeHtml(foldSummary)}</div>
     <div class="note-match-hint" data-note-match-hint="${note.id}" role="status" ${noteMatchLocations(note, state.notes.search).length ? "" : "hidden"}>${escapeHtml(noteMatchLocations(note, state.notes.search).length ? `Matches: ${noteMatchLocations(note, state.notes.search).join(", ")}` : "")}</div>
     <textarea class="note-body-input ${!note.body && note.showChecklist && (note.checklist || []).length && !noteBodyOpen.has(note.id) ? "note-body-collapsed" : ""}" data-note-body="${note.id}" rows="${note.body ? "2" : "1"}" placeholder="Take a note..." aria-label="Note body">${escapeHtml(note.body || "")}</textarea>
     ${note.reminder ? `<div class="note-reminder">Reminder · ${formatDateTime(note.reminder)}</div>` : ""}
@@ -11807,6 +11843,18 @@ function taxSuggestionsHtml(year) {
       <button type="button" class="ghost" data-tax-suggest-no="${escapeHtml(row.key)}">No</button></div>`).join("")}</div>`;
 }
 
+// "Ready for your preparer?": the things worth fixing before the tax sheet is handed over (lib/tax-sheet.js taxReadiness), each with a button that opens
+// Activity searched for that payee.
+function taxReadinessHtml(year) {
+  const check = taxReadiness(state.transactions, year, { dismissed: state.goals?.dismissedTaxTags || [] });
+  if (!check.tagged) return "";
+  if (check.ready) return `<div class="tax-ready tax-ready-ok" role="status"><strong>✓ Looks ready for your preparer</strong><small>Every tagged charge of $75 or more has a receipt, and nothing looks missing.</small></div>`;
+  return `<div class="tax-ready" role="status"><strong>Before you hand it over</strong>
+    ${check.items.map((item) => `<div class="tax-ready-item"><span>${escapeHtml(item.label)}</span>
+      <div class="tax-ready-rows">${item.rows.slice(0, 3).map((row) => `<button type="button" class="ghost" data-tax-ready-go="${escapeHtml(row.payee)}" title="Open ${escapeHtml(row.payee)} in Activity">${escapeHtml(row.payee || "(no payee)")} · ${exactMoney.format(row.amount)}</button>`).join("")}${item.count > 3 ? `<small class="muted">+${item.count - 3} more</small>` : ""}</div></div>`).join("")}
+  </div>`;
+}
+
 function taxSheetCardHtml(year) {
   const tags = taxTagSummary(state.transactions, year);
   if (!tags.length) return `<section class="card tax-sheet" id="taxSheet">
@@ -11818,6 +11866,7 @@ function taxSheetCardHtml(year) {
     <div class="card-label">Tax time</div><h3>Tax sheet for ${year}</h3>
     <p class="muted">Your tagged transactions from ${year}, by tag. A transaction with two tags shows under both, so do not add the tags together. It is included in the top-bar <b>Export</b> (a "Tax sheet" tab; pick <b>Tax pack</b> there for one zip to hand over) and in <b>Print</b>.</p>
     ${taxTagComparison(state.transactions, year).map((entry) => `<div class="compact-row tax-row"><div><strong>${escapeHtml(entry.tag)}</strong><small>${entry.count} transaction${entry.count === 1 ? "" : "s"}${entry.prevCount ? ` · ${year - 1}: ${exactMoney.format(entry.prevTotal)}${entry.change === null ? "" : ` (${entry.change > 0 ? "+" : ""}${entry.change}%)`}` : ` · nothing tagged in ${year - 1}`}</small></div><b>${exactMoney.format(entry.total)}</b></div>`).join("")}
+    ${taxReadinessHtml(year)}
     ${tags.length > 1 ? `<details class="tax-merge" data-keep-open><summary>Merge tags</summary>
       <p class="muted">Two tags that mean the same thing ("health" and "medical")? Move every charge from one into the other. Undo is offered.</p>
       <div class="button-row"><label>Merge <select id="taxMergeFrom">${tags.map((entry) => `<option value="${escapeHtml(entry.tag)}">${escapeHtml(entry.tag)}</option>`).join("")}</select></label>
@@ -22869,6 +22918,18 @@ $("#globalSearchResults").addEventListener("click", (event) => {
   render();
 });
 
+// "Before you hand it over" on the Tax sheet: a payee button opens Activity already searched for it (every month).
+document.addEventListener("click", (event) => {
+  const go = event.target.closest("[data-tax-ready-go]");
+  if (!go) return;
+  ledgerSearch = go.dataset.taxReadyGo;
+  ledgerAllMonths = true;
+  ledgerRowLimit = LEDGER_PAGE_SIZE;
+  currentView = "transactions";
+  render();
+  window.scrollTo({ top: 0 });
+});
+
 // Enter opens the first result, so a typed "forecast" or "cards" then Enter is the whole trip.
 $("#globalSearchInput").addEventListener("keydown", (event) => {
   if (event.key === "Enter") { event.preventDefault(); $("#globalSearchResults .global-search-result")?.click(); }
@@ -23103,7 +23164,7 @@ tax-summary-${year}.html  The same, laid out to print or save as a PDF.
 receipts-${year}.csv  The receipts attached to tagged charges (shop, date, total). The photos are in the receipts folder when the pack was made with them.
 
 A transaction with two tags is listed under both, so the tag totals should not be added together.
-`;
+${(() => { const check = taxReadiness(state.transactions, year, { dismissed: state.goals?.dismissedTaxTags || [] }); return !check.tagged ? "" : check.ready ? "\nReady check: every tagged charge of $75 or more has a receipt, and nothing looks missing.\n" : "\nBefore filing, FamilyLoop noticed:\n" + check.items.map((item) => "- " + item.label).join("\n") + "\n"; })()}`;
   return [
     text("README.txt", readme),
     text(`tax-sheet-${year}.csv`, csvFromRows(taxRows)),

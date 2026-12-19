@@ -7,6 +7,7 @@
 //   - text below WCAG AA contrast (4.5:1, 3:1 for large/bold text)     -> warning (failure with --strict)
 //   - buttons smaller than 24px in either direction                    -> warning
 //   - more than one visible Export button on a page                    -> failure
+//   - a title (heading, note title, name field) squeezed under ~90px   -> failure (touch phone/tablet runs included)
 //   - a very long page with no Hide/Show cards                         -> warning
 //   - with --a11y: accessibility violations found by axe-core (unlabeled controls, invalid ARIA, nested buttons, colour contrast...) -> failure
 // Usage: npm run check:layout [-- --strict] [-- --all] [-- --a11y] [-- --views=notes,plan] [-- --widths=375,1440] [-- --themes=dark]
@@ -25,7 +26,10 @@ const VIEWPORTS = [
   { name: "phone", width: 375, height: 812 },
   { name: "tablet", width: 768, height: 1024 },
   { name: "small-laptop", width: 1024, height: 768 },
-  { name: "laptop", width: 1440, height: 900 }
+  { name: "laptop", width: 1440, height: 900 },
+  // The same phone and tablet again as a touch device (no hover, so rules inside @media (hover: none) apply, the way they do on a real phone): light theme only.
+  { name: "phone-touch", width: 375, height: 812, touch: true, themes: ["light"] },
+  { name: "tablet-touch", width: 768, height: 1024, touch: true, themes: ["light"] }
 ].filter((viewport) => !flag("widths") || flag("widths").split(",").map(Number).includes(viewport.width));
 const a11y = args.includes("--a11y"); // also run axe-core (WCAG 2 A/AA + best practice) on every page: any violation is a failure
 const THEMES = (flag("themes") ? flag("themes").split(",") : ["light", "dark"]);
@@ -49,7 +53,7 @@ async function waitForServer(baseUrl, server) {
 
 // Runs inside the page: everything wrong with the view that is currently drawn.
 function inspectView({ strictContrast }) {
-  const problems = { overflow: [], tallEmpty: [], contrast: [], small: [], exports: [], longPage: [] };
+  const problems = { overflow: [], tallEmpty: [], contrast: [], small: [], exports: [], longPage: [], narrow: [] };
   const clientWidth = document.documentElement.clientWidth;
   if (document.documentElement.scrollWidth > clientWidth + 1) {
     // Something inside a box that scrolls on its own (a week of meals, a wide table) is fine; only what pushes the page itself counts.
@@ -106,6 +110,14 @@ function inspectView({ strictContrast }) {
     const box = el.getBoundingClientRect();
     if ((box.width < 24 || box.height < 24) && getComputedStyle(el).visibility !== "hidden" && getComputedStyle(el).opacity !== "0") problems.small.push(`${Math.round(box.width)}x${Math.round(box.height)} ${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} "${(el.textContent || el.getAttribute("aria-label") || "").trim().slice(0, 18)}"`);
   });
+  // A title that has text but almost no room (a grid column that is too small for it): "Co" for "Costco shopping list".
+  document.querySelectorAll("#view h2, #view h3, #view input[class*='title'], #view input[aria-label$='title' i], #view input[aria-label$='name' i]").forEach((el) => {
+    if (!el.offsetParent) return;
+    const width = el.getBoundingClientRect().width;
+    const text = el.tagName === "INPUT" ? String(el.value || "") : String(el.textContent || "").trim();
+    if (text.length > 6 && width > 0 && width < (el.tagName === "INPUT" ? 90 : 60)) problems.narrow.push(`${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} "${text.slice(0, 24)}" is only ${Math.round(width)}px wide`);
+  });
+  problems.narrow = [...new Set(problems.narrow)].slice(0, 4);
   if (!strictContrast) problems.contrast = problems.contrast.slice(0, 6);
   problems.tallEmpty = problems.tallEmpty.slice(0, 3);
   problems.small = [...new Set(problems.small)].slice(0, 4);
@@ -131,8 +143,8 @@ async function main() {
     await waitForServer(baseUrl, server);
     browser = await chromium.launch();
     for (const viewport of VIEWPORTS) {
-      for (const theme of THEMES) {
-        const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, colorScheme: theme });
+      for (const theme of THEMES.filter((name) => !viewport.themes || viewport.themes.includes(name))) {
+        const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, colorScheme: theme, ...(viewport.touch ? { hasTouch: true, isMobile: true } : {}) });
         const page = await context.newPage();
         const errors = [];
         page.on("pageerror", (error) => errors.push(`script error: ${error.message}`));
@@ -154,6 +166,7 @@ async function main() {
           problems.tallEmpty.forEach((item) => warnings.push(`${where}: ${item}`));
           problems.small.forEach((item) => warnings.push(`${where}: small target ${item}`));
           problems.exports.forEach((item) => failures.push(`${where}: ${item}`));
+          problems.narrow.forEach((item) => failures.push(`${where}: squeezed title ${item}`));
           problems.longPage.forEach((item) => warnings.push(`${where}: ${item}`));
           if (a11y && viewport.width >= 1024) {
             await page.evaluate(axeSource);
@@ -184,7 +197,7 @@ async function main() {
   warnings.slice(0, shown).forEach((line) => console.log(`warn  ${line}`));
   if (warnings.length > shown) console.log(`warn  ... and ${warnings.length - shown} more (--all lists every one)`);
   failures.forEach((line) => console.log(`FAIL  ${line}`));
-  console.log(`\nLayout check: ${failures.length} failure${failures.length === 1 ? "" : "s"}, ${warnings.length} warning${warnings.length === 1 ? "" : "s"} (${VIEWPORTS.length} widths x ${THEMES.length} themes).`);
+  console.log(`\nLayout check: ${failures.length} failure${failures.length === 1 ? "" : "s"}, ${warnings.length} warning${warnings.length === 1 ? "" : "s"} (${VIEWPORTS.length} screens, light and dark; touch screens in light).`);
   process.exit(failures.length ? 1 : 0);
 }
 

@@ -743,7 +743,7 @@ test("a household switch, Sync and Add household flush every pending save first"
 
 test("on a touch screen the note header is title + pin (no 24px column left for the hidden drag handle), also for a trashed note's spacer", () => {
   const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "styles.css"), "utf8");
-  const last = css.lastIndexOf("@media (hover: none) {\n  .note-card-head { grid-template-columns: minmax(0, 1fr) 34px; }");
+  const last = css.lastIndexOf("@media (hover: none) {\n  .note-card-head { grid-template-columns: minmax(0, 1fr) 34px 34px; }");
   const lastHandleColumns = css.lastIndexOf(".note-card-head { grid-template-columns: 24px minmax(0, 1fr) 34px; }");
   assert.ok(last > lastHandleColumns && lastHandleColumns > 0, "the touch rule comes after the rule that reserves the handle column");
   assert.match(css.slice(last), /\.note-card-head > span:first-child:empty \{ display: none; \}/);

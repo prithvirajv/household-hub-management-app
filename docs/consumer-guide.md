@@ -1615,6 +1615,10 @@ access — safe to explore the whole app without setting anything up first.
 
 **Phone app:** Budget shows the Flow card (where the month's income is allocated), and Calendar (Chore rotation, Export and import) and Paychecks (Add paycheck) fold their long cards; the Calendar has one Export button that asks for .ics or .csv.
 
+**Notes fold too:** every note has a ▾ button that folds it to its title and a one-line summary ("17 open · 11 done"), and **Fold all notes** / **Unfold all** sit under the search box. Remembered, and saved with your account.
+
+**Before you hand it over (Tax sheet):** a check under the tags that lists what usually goes wrong: tagged charges of $75 or more with no receipt, charity payees over $250 (ask for a written acknowledgement), a tag used on just one charge (often a typo), payees that look tax-related but are not tagged, and tags FamilyLoop added that you have not checked. Each item opens Activity at that payee. When nothing is left it says **Looks ready for your preparer**, and the tax pack's README carries the same notes.
+
 **Simple view / Full view:** the row under the page tabs has a **Simple view** button: on every page only the main card is open and the rest are folded. **Full view** goes back to the usual layout. Folding a card yourself still wins until you press it again.
 
 **Your layout follows you:** which cards and budget categories are folded, Simple/Full view and the Export choices are saved with your account, so your phone, a second computer or a new browser opens the same way.

@@ -11522,9 +11522,24 @@ html[data-theme="dark"] .home-safe-short .home-safe-amount { color: #ff9b94; }
 .budget-collapse-row .ghost { min-height: 32px; padding: 0.2rem 0.7rem; font-size: 0.82rem; }
 @media (max-width: 760px) { .category-title .category-fold { grid-area: fold; min-width: 36px; min-height: 36px; } }
 
-/* Notes on a touch screen: the drag handle (and the empty spacer a trashed note has in its place) is hidden, so the header is just title + pin. An earlier
-   rule further up still reserved a 24px column for the handle, which pushed the title into it and left "Co" of "Costco shopping list". */
+/* Notes header: [drag handle] title, pin, fold. On a touch screen the drag handle (and the empty spacer a trashed note has in its place) is hidden, so the header is
+   just title + pin + fold. An earlier rule still reserved a 24px column for the handle there, which pushed the title into it and left "Co" of "Costco shopping list". */
+.note-card-head { grid-template-columns: 24px minmax(0, 1fr) 34px 34px; }
 @media (hover: none) {
-  .note-card-head { grid-template-columns: minmax(0, 1fr) 34px; }
+  .note-card-head { grid-template-columns: minmax(0, 1fr) 34px 34px; }
   .note-card-head > .note-drag-handle, .note-card-head > span:first-child:empty { display: none; }
 }
+.note-fold-summary { display: none; }
+.note-card.note-folded > :not(.note-card-head):not(.note-fold-summary):not(.note-labels) { display: none !important; }
+.note-card.note-folded > .note-fold-summary { display: block; color: var(--muted); font-size: 0.85rem; margin: 0 0 0.2rem; overflow-wrap: anywhere; }
+.notes-fold-row { margin: 0.2rem 0 0.4rem; gap: 0.4rem; }
+.notes-fold-row .ghost { min-height: 32px; padding: 0.2rem 0.7rem; font-size: 0.82rem; }
+.note-icon-button.note-fold { font-size: 1.15rem; }
+
+/* Tax sheet: "Before you hand it over" / "Looks ready" */
+.tax-ready { display: grid; gap: 0.4rem; margin: 0.6rem 0; padding: 0.6rem 0.7rem; border-radius: 8px; background: var(--soft-blue); }
+.tax-ready-ok { background: rgba(19, 147, 109, 0.12); }
+.tax-ready small { color: var(--muted); }
+.tax-ready-item { display: grid; gap: 0.25rem; font-size: 0.9rem; }
+.tax-ready-rows { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.tax-ready-rows .ghost { min-height: 32px; padding: 0.2rem 0.6rem; font-size: 0.82rem; }

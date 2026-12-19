@@ -168,3 +168,26 @@ test("the Tax sheet card shows last year beside each tag and a Merge tags box", 
   assert.match(app, /<details class="tax-merge" data-keep-open><summary>Merge tags<\/summary>/);
   assert.match(app, /taxMergeTags\(state\.transactions, from, to\)/);
 });
+
+test("taxReadiness lists what usually goes wrong, and says ready when nothing is left", () => {
+  const { taxReadiness } = require("../lib/tax-sheet");
+  const rows = [
+    { date: "2026-03-01", payee: "Dr Smith", amount: 300, tags: ["medical"] },
+    { date: "2026-03-02", payee: "Red Cross", amount: 200, tags: ["charity"], receiptIds: ["r1"] },
+    { date: "2026-05-02", payee: "Red Cross", amount: 100, tags: ["charity"], receiptIds: ["r2"] },
+    { date: "2026-06-01", payee: "Odd Shop", amount: 10, tags: ["medicl"] },
+    { date: "2026-06-05", payee: "CVS Pharmacy", amount: 14, tags: [] },
+    { date: "2026-07-01", payee: "Walgreens Pharmacy", amount: 20, tags: ["medical"], receiptIds: ["r3"], autoTax: { tags: ["medical"], at: "2026-07-01" } },
+    { date: "2025-07-01", payee: "Last year", amount: 999, tags: ["medical"] }
+  ];
+  const result = taxReadiness(rows, 2026);
+  assert.equal(result.ready, false);
+  assert.deepEqual(result.items.map((item) => item.key), ["noReceipt", "charityProof", "oneOff", "untagged", "unconfirmed"]);
+  assert.deepEqual(result.items[0].rows.map((row) => row.payee), ["Dr Smith"], "only the 75+ charge with no receipt; last year's is not counted");
+  assert.equal(result.items[1].rows[0].amount, 300, "Red Cross: two gifts that add up past 250");
+  assert.equal(result.items[2].rows[0].tag, "medicl");
+  assert.equal(result.items[3].rows[0].payee, "CVS Pharmacy");
+  const clean = [{ date: "2026-03-01", payee: "Dr Smith", amount: 300, tags: ["medical"], receiptIds: ["r1"] }, { date: "2026-03-05", payee: "Dr Jones", amount: 80, tags: ["medical"], receiptIds: ["r2"] }];
+  assert.deepEqual(taxReadiness(clean, 2026), { ready: true, tagged: 2, items: [] });
+  assert.deepEqual(taxReadiness([], 2026), { ready: false, tagged: 0, items: [] }, "nothing tagged is not 'ready'");
+});
