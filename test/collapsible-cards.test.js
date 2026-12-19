@@ -70,3 +70,19 @@ test("the Export window remembers the last section, range type and formats per p
   assert.match(app, /const remembered = readExportPrefs\(\)\[currentView\];/);
   assert.match(app, /if \(defaultSection !== "reports" && \["month", "range", "year"\]\.includes\(remembered\.scopeType\)\)/, "Reports keeps following the range on screen");
 });
+
+test("each budget category folds to its header, remembered per browser, with Collapse all / Expand all", () => {
+  const app = read("app.js"), css = read("styles.css");
+  assert.match(app, /const BUDGET_FOLD_KEY = "familyloop\.budgetFolded";/);
+  assert.match(app, /data-category-fold="\$\{escapeHtml\(category\.name\)\}"/);
+  assert.match(app, /<div class="category-lines" \$\{categoryFolded \? "hidden" : ""\}>/);
+  assert.match(app, /data-budget-collapse-all="1"/);
+  assert.match(css, /\.category-lines\[hidden\] \{ display: none; \}/);
+});
+
+test("every page's headed cards are in the foldable list, open by default", () => {
+  const app = read("app.js");
+  for (const key of ["home.pastdue", "budget.categories", "transactions.ledger", "paychecks.plan", "meals.plan", "wealth.assets", "forecast.main", "sharing.main", "reports.cashflow", "goals.main"]) {
+    assert.match(app, new RegExp(`key: "${key.replace(".", "\\.")}", collapsed: false`), key);
+  }
+});

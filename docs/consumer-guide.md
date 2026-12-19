@@ -1615,6 +1615,10 @@ access — safe to explore the whole app without setting anything up first.
 
 **Phone app:** Budget shows the Flow card (where the month's income is allocated), and Calendar (Chore rotation, Export and import) and Paychecks (Add paycheck) fold their long cards; the Calendar has one Export button that asks for .ics or .csv.
 
+**Every card folds:** on nearly every page each card has a Hide / Show button, and a **Collapse all / Expand all** row sits under the page tabs, so a long page can be shrunk to its headings. Your choices are remembered on this device. Only the small filter bars and headline numbers stay open.
+
+**Budget categories fold:** each category on the Budget page has a ▾ button that hides its subcategory rows (the header keeps the planned and spent totals); **Collapse all categories** / **Expand all** sit above the list. Which are folded is remembered on this device.
+
 **Tagged for you (Home):** when FamilyLoop tags a charge for the Tax sheet on its own (from a receipt, or as it arrives from the bank), a **Tagged for you** card lists it with **Looks right** and **Undo** (also **All look right** and **Undo all**). Undo takes the tag off and FamilyLoop will not tag that payee again. The card clears after 30 days or once you have answered.
 
 **Restore from a backup (Profile > Your data):** **Add what is missing from a backup zip** reads a "Download everything" zip and adds the budget lines, transactions and shared expenses that are not in this household yet. It shows the counts first, never replaces or deletes anything, and has Undo. (Notes, recipes, the journal and assets stay in the zip: open the files to copy from them.)

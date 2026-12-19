@@ -2461,12 +2461,78 @@ const COLLAPSIBLE_CARDS = [
   { view: "calendar", title: /^birthdays/i, key: "calendar.birthdays", collapsed: false },
   { view: "wealth", title: /^debt payoff tracker/i, key: "wealth.debts", collapsed: false },
   { view: "home", title: /^new in familyloop/i, key: "home.whatsnew", collapsed: false },
-  { view: "home", title: /^recent activity/i, key: "home.recent", collapsed: true }
+  { view: "home", title: /^recent activity/i, key: "home.recent", collapsed: true },
+  { view: "home", title: /^past due and due today/i, key: "home.pastdue", collapsed: false },
+  { view: "home", title: /^chores, bills, birthdays and reminders/i, key: "home.reminders", collapsed: false },
+  { view: "home", title: /^today's plan/i, key: "home.plan", collapsed: false },
+  { view: "home", title: /^calculators/i, key: "home.calculators", collapsed: false },
+  { view: "budget", title: /^where this month/i, key: "budget.allocation", collapsed: false },
+  { view: "budget", title: /^income$/i, key: "budget.income", collapsed: false },
+  { view: "budget", title: /^categories and subcategories/i, key: "budget.categories", collapsed: false },
+  { view: "bills", title: /^add or edit a bill/i, key: "bills.edit", collapsed: false },
+  { view: "transactions", title: /^ledger/i, key: "transactions.ledger", collapsed: false },
+  { view: "transactions", title: /^bank stream/i, key: "transactions.stream", collapsed: false },
+  { view: "transactions", title: /^bank connection/i, key: "transactions.connection", collapsed: false },
+  { view: "paychecks", title: /^paycheck\/income plan/i, key: "paychecks.plan", collapsed: false },
+  { view: "paychecks", title: /^bills and goals/i, key: "paychecks.billsgoals", collapsed: false },
+  { view: "calendar", title: /^chores, birthdays, anniversaries/i, key: "calendar.main", collapsed: false },
+  { view: "meals", title: /^household meal plan/i, key: "meals.plan", collapsed: false },
+  { view: "meals", title: /^calories and protein/i, key: "meals.goals", collapsed: false },
+  { view: "meals", title: /^auto-built from meals/i, key: "meals.grocery", collapsed: false },
+  { view: "recipes", title: /^saved recipes/i, key: "recipes.saved", collapsed: false },
+  { view: "goals", title: /^sinking funds and goals/i, key: "goals.main", collapsed: false },
+  { view: "wealth", title: /^net worth history/i, key: "wealth.history", collapsed: false },
+  { view: "wealth", title: /^asset allocation/i, key: "wealth.allocation", collapsed: false },
+  { view: "wealth", title: /^assets, investments/i, key: "wealth.assets", collapsed: false },
+  { view: "forecast", title: /^net worth forecast/i, key: "forecast.main", collapsed: false },
+  { view: "forecast", title: /^assumptions/i, key: "forecast.assumptions", collapsed: false },
+  { view: "forecast", title: /^life events/i, key: "forecast.events", collapsed: false },
+  { view: "sharing", title: /^complete household sharing/i, key: "sharing.main", collapsed: false },
+  { view: "sharing", title: /^household changes/i, key: "sharing.changes", collapsed: false },
+  { view: "reports", title: /^net worth$/i, key: "reports.networth", collapsed: false },
+  { view: "reports", title: /^cash flow$/i, key: "reports.cashflow", collapsed: false },
+  { view: "reports", title: /^category \/ subcategory/i, key: "reports.catsub", collapsed: false },
+  { view: "reports", title: /^tags$/i, key: "reports.tags", collapsed: false },
+  { view: "reports", title: /^snapshot/i, key: "reports.snapshot", collapsed: false }
 ];
 const CARD_COLLAPSE_STORAGE_KEY = "familyloop.cardCollapse";
 function readCardCollapse() {
   try { return JSON.parse(localStorage.getItem(CARD_COLLAPSE_STORAGE_KEY) || "{}") || {}; } catch (_error) { return {}; }
 }
+// Budget categories can be folded to just their header (name, planned, spent); which ones is remembered in this browser.
+const BUDGET_FOLD_KEY = "familyloop.budgetFolded";
+function budgetFoldedCategories() {
+  try { const list = JSON.parse(localStorage.getItem(BUDGET_FOLD_KEY) || "[]"); return Array.isArray(list) ? list : []; } catch (_error) { return []; }
+}
+function setBudgetFolded(names) {
+  try { localStorage.setItem(BUDGET_FOLD_KEY, JSON.stringify([...new Set(names)])); } catch (_error) { /* storage blocked: lasts until the page redraws */ }
+}
+function applyBudgetFold(row, folded) {
+  row.classList.toggle("is-folded", folded);
+  const lines = row.nextElementSibling;
+  if (lines && lines.classList.contains("category-lines")) lines.hidden = folded;
+  const button = row.querySelector("[data-category-fold]");
+  if (button) { button.textContent = folded ? "▸" : "▾"; button.setAttribute("aria-expanded", String(!folded)); button.title = `${folded ? "Show" : "Hide"} subcategories`; }
+}
+document.addEventListener("click", (event) => {
+  const one = event.target.closest("[data-category-fold]");
+  const all = event.target.closest("[data-budget-collapse-all]");
+  if (!one && !all) return;
+  const rows = [...document.querySelectorAll("#view [data-category-row]")];
+  const folded = new Set(budgetFoldedCategories());
+  if (one) {
+    const row = one.closest("[data-category-row]");
+    const name = row.dataset.categoryRow;
+    const now = !folded.has(name);
+    now ? folded.add(name) : folded.delete(name);
+    applyBudgetFold(row, now);
+  } else {
+    const now = all.dataset.budgetCollapseAll === "1";
+    rows.forEach((row) => { now ? folded.add(row.dataset.categoryRow) : folded.delete(row.dataset.categoryRow); applyBudgetFold(row, now); });
+  }
+  setBudgetFolded([...folded]);
+});
+
 function enhanceCollapsibleCards(view) {
   // A report filtered down to one card shows that card open: it is the one asked for.
   const singleReport = currentView === "reports" && reportsCardFilter !== "all";
@@ -4233,14 +4299,16 @@ function renderBudget() {
             <button type="button" class="${budgetMemberFilter === "all" ? "active" : ""}" data-budget-member-filter="all">Everyone</button>
             ${budgetMembers.map((member) => `<button type="button" class="${budgetMemberFilter === assigneeKey(member) ? "active" : ""}" data-budget-member-filter="${escapeHtml(assigneeKey(member))}">${escapeHtml(member.name)}</button>`).join("")}
           </div>` : ""}
+          ${state.budget.categories.length > 1 ? `<div class="button-row budget-collapse-row"><button type="button" class="ghost" data-budget-collapse-all="1">Collapse all categories</button><button type="button" class="ghost" data-budget-collapse-all="0">Expand all</button></div>` : ""}
           <div class="budget-table">
             ${state.budget.categories.map((category, categoryIndex) => {
+              const categoryFolded = budgetFoldedCategories().includes(category.name);
               const visibleEntries = category.lines
                 .map((line, lineIndex) => ({ line, lineIndex }))
                 .filter(({ line }) => budgetMemberFilter === "all" || (line.ownerId || "") === budgetMemberFilter);
               if (budgetMemberFilter !== "all" && !visibleEntries.length) return "";
               return `
-              <div class="category-row">
+              <div class="category-row ${categoryFolded ? "is-folded" : ""}" data-category-row="${escapeHtml(category.name)}">
                 <div class="category-title">
                   <i style="background:${category.color}"></i>
                   <div class="category-name"><input class="category-name-input" data-budget-category-name="${categoryIndex}" value="${escapeHtml(category.name)}" aria-label="Category name"><small data-category-left="${categoryIndex}">${money.format(visibleEntries.reduce((sum, { line }) => sum + Number(line.planned) - spentByLine(line.id), 0))} left</small></div>
@@ -4248,8 +4316,10 @@ function renderBudget() {
                   <span class="category-spent" data-category-spent="${categoryIndex}">${money.format(visibleEntries.reduce((sum, { line }) => sum + spentByLine(line.id), 0))} spent</span>
                   <button class="category-add-line" data-add-line-category="${categoryIndex}" type="button">+ Add subcategory</button>
                   <button class="icon-button danger-button" data-delete-category="${categoryIndex}" type="button" aria-label="Remove ${category.name}">×</button>
+                  <button class="icon-button category-fold" data-category-fold="${escapeHtml(category.name)}" type="button" aria-expanded="${categoryFolded ? "false" : "true"}" aria-label="${categoryFolded ? "Show" : "Hide"} the subcategories of ${escapeHtml(category.name)}" title="${categoryFolded ? "Show" : "Hide"} subcategories">${categoryFolded ? "▸" : "▾"}</button>
                 </div>
               </div>
+              <div class="category-lines" ${categoryFolded ? "hidden" : ""}>
               ${visibleEntries.length ? `<div class="budget-line-head">
                 <span>Subcategory</span>
                 <span>Due date</span>
@@ -4289,6 +4359,7 @@ function renderBudget() {
                   </div>` : ""}
                 </div>`;
               }).join("")}
+              </div>
             `;
             }).join("")}
           </div>

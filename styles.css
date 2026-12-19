@@ -1902,7 +1902,7 @@ main {
 
 .category-title {
   display: grid;
-  grid-template-columns: 12px minmax(120px, 1fr) auto auto auto 28px;
+  grid-template-columns: 12px minmax(120px, 1fr) auto auto auto 28px 28px;
   align-items: center;
   gap: 0.45rem;
 }
@@ -6990,12 +6990,12 @@ html[data-theme="dark"] .note-check-delete {
   }
 
   .category-title {
-    grid-template-columns: 7px minmax(0, 1fr) 36px;
+    grid-template-columns: 7px minmax(0, 1fr) 36px 36px;
     grid-template-areas:
-      "color name delete"
-      "color planned delete"
-      "color spent delete"
-      "add add add";
+      "color name delete fold"
+      "color planned delete fold"
+      "color spent delete fold"
+      "add add add add";
     align-items: center;
     row-gap: 0.3rem;
   }
@@ -11513,3 +11513,11 @@ html[data-theme="dark"] .home-safe-short .home-safe-amount { color: #ff9b94; }
 /* "Collapse all" / "Expand all" above a page with two or more foldable cards */
 .collapse-all-row { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 0.4rem; margin: 0 0 0.1rem; }
 .collapse-all-button { min-height: 32px; padding: 0 0.7rem; font-size: 0.8rem; font-weight: 700; }
+
+/* Folding a budget category: its subcategory rows live in .category-lines (a plain stack, same spacing as before). */
+.category-lines { display: grid; gap: 0.25rem; }
+.category-lines[hidden] { display: none; }
+.category-title .category-fold { min-width: 28px; min-height: 28px; padding: 0; font-size: 1.1rem; line-height: 1; }
+.budget-collapse-row { margin: 0.2rem 0 0.4rem; gap: 0.4rem; }
+.budget-collapse-row .ghost { min-height: 32px; padding: 0.2rem 0.7rem; font-size: 0.82rem; }
+@media (max-width: 760px) { .category-title .category-fold { grid-area: fold; min-width: 36px; min-height: 36px; } }
