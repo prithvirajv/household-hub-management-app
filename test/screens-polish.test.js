@@ -560,7 +560,7 @@ test("Transactions side panel is two cards: Bank stream and one Bank connection 
 test("Receipts: when nothing has the exact total (a bill split with friends), the pop-up lets you pick the row yourself", () => {
   assert.ok(app.includes("receiptMatchNearby(summary, state.transactions, 8)"));
   assert.ok(app.includes("Split with friends, or a different amount? Pick the transaction yourself"));
-  assert.ok(app.includes('<details class="receipt-link-pick" data-keep-open'));
+  assert.ok(app.includes('<details class="receipt-link-pick" data-keep-open>'), "closed until you open it: it no longer opens by itself when nothing matches");
 });
 
 test("Plan: birthdays and anniversaries pulled in from the Calendar are offered with durationMinutes 10", () => {

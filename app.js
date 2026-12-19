@@ -4697,7 +4697,7 @@ function receiptLinkHtml() {
       // A bill split with friends leaves only your share in the ledger, so its total never matches: pick the row yourself.
       const nearby = receiptMatchNearby(summary, state.transactions, 8);
       if (!nearby.length) return "";
-      return `<details class="receipt-link-pick" data-keep-open ${suggestions.length ? "" : "open"}><summary>Split with friends, or a different amount? Pick the transaction yourself</summary>
+      return `<details class="receipt-link-pick" data-keep-open><summary>Split with friends, or a different amount? Pick the transaction yourself</summary>
         <p class="muted">When you split a bill with friends, the ledger keeps only your share, so the total here is higher than the row. Choose the row this receipt belongs to.</p>
         ${nearby.map((candidate) => {
           const row = state.transactions[candidate.index];
