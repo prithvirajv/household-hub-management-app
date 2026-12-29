@@ -24,7 +24,7 @@
   --blue: #2c5ec9;
   --gold: #d99a24;
   /* Gold text that stays readable on light surfaces: darkened toward --text, lightened in dark mode. */
-  --gold-ink: color-mix(in srgb, var(--gold) 62%, var(--text));
+  --gold-ink: color-mix(in srgb, var(--gold) 52%, var(--text));
   --coral: #b53232;
   --shadow: 0 14px 34px rgba(80, 60, 30, 0.1);
   --card-radius: 14px;
@@ -6010,7 +6010,12 @@ html[data-theme="dark"] .note-color-coral { background: color-mix(in srgb, #fff0
    dimming rather than hiding keeps the full week visible while making the
    boundary legible. */
 .meal-day-dim {
-  opacity: 0.5;
+  border-style: dashed;
+  background: transparent;
+}
+
+.meal-day-dim h4 {
+  color: var(--muted);
 }
 
 /* Dinner is the meal households actually plan around - a taller card with

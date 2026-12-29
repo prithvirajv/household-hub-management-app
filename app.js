@@ -557,6 +557,10 @@ function putState(householdId, { keepalive = false, allowShrink = false } = {}) 
       headers: { "X-Household-Id": householdId || "", ...(stateVersion !== null ? { "X-Base-Version": String(stateVersion) } : {}), ...(allowShrink || Date.now() < allowLedgerRemovalUntil ? { "X-Allow-Shrink": "1" } : {}) },
       body: JSON.stringify(state),
       keepalive
+    }).then((result) => {
+      // The server laid a shared-note change over this save: fetch it onto this screen shortly, once the person is not typing.
+      if (result?.merged) setTimeout(checkStateVersion, 2000);
+      return result;
     }).finally(() => { stateSavesInFlight -= 1; });
   };
   if (keepalive) return send();
@@ -579,10 +583,15 @@ async function refreshStateFromServer(announce) {
     clearTimeout(autosaveTimer);
     resetNotesBaseline();
     render();
-    if (announce) showToast("Your household was updated (new bank transactions or a change from another device) - showing the latest.", { type: "info" });
+    if (announce) showToast("Your household was updated (new bank transactions, a shared note, or a change from another device) - showing the latest.", { type: "info" });
   } catch (error) {
     console.warn("Could not refresh the household", error);
   }
+}
+
+// The same sum the server makes (server/guest-notes.js): it moves when someone outside changes one of this household's shared notes.
+function sharedNoteRevTotal() {
+  return (state?.notes?.entries || []).reduce((total, note) => total + (note.trashed ? 0 : Number(note.guestRev) || 0), 0);
 }
 
 // An open app notices a write from elsewhere within a minute (or when its tab comes back to the front) and reloads, unless it has changes
@@ -591,8 +600,9 @@ async function checkStateVersion() {
   if (!sessionUser || stateVersion === null || householdSwitchInProgress || autosavePending || stateSavesInFlight) return;
   if (document.activeElement?.matches?.("input, textarea, select, [contenteditable]")) return;
   try {
-    const { version } = await api("/api/state/version");
-    if (version !== stateVersion && !autosavePending && !stateSavesInFlight) await refreshStateFromServer(true);
+    const { version, guest } = await api("/api/state/version");
+    const changed = version !== stateVersion || (guest !== undefined && guest !== sharedNoteRevTotal());
+    if (changed && !autosavePending && !stateSavesInFlight) await refreshStateFromServer(true);
   } catch (_error) { /* offline or signed out - the next tick tries again */ }
 }
 setInterval(checkStateVersion, 60000);

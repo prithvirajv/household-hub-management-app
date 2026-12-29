@@ -15,6 +15,7 @@ const { Pool } = require("pg");
 const { OAuth2Client } = require("google-auth-library");
 const { countries } = require("countries-list");
 const { defaultState } = require("./default-state");
+const { markItem, markRemoved, markField, mergeGuestNotes, guestRevTotal } = require("./guest-notes");
 const { registerLinkedAccountRoutes } = require("./linked-accounts");
 const { registerPartnerGroupRoutes, forwardHouseholdPartnerRows } = require("./partner-groups");
 const { partnersParseAiSuggestions, partnersSanitizeConfig, PARTNER_KINDS } = require("../lib/partners-logic");
@@ -3840,17 +3841,77 @@ app.delete("/api/notes/share-link", requireSession, async (req, res, next) => {
   }
 });
 
-// Public - no session, same reasoning as GET /shared-notes/:token above.
-app.post("/api/shared-notes/:token/toggle", async (req, res, next) => {
+// The changes a guest can make to a shared note, the same for the public link and for "shared with me". Each one stamps what it touched
+// (server/guest-notes.js) so a household save made from an older copy cannot put the old checklist back.
+function toggleNoteItem(note, itemId, done) {
+  const item = (note.checklist || []).find((entry) => entry.id === itemId);
+  if (!item) return { status: 404, error: "Checklist item not found." };
+  if (Boolean(item.done) !== done) {
+    item.done = done;
+    markItem(note, item, "done");
+  }
+  return {};
+}
+
+function renameNoteItem(note, itemId, value) {
+  const item = (note.checklist || []).find((entry) => entry.id === itemId);
+  if (!item) return { status: 404, error: "Checklist item not found." };
+  const text = String(value || "").trim().slice(0, 500);
+  if (!text) return { status: 400, error: "Enter item text" };
+  if (item.text !== text) {
+    item.text = text;
+    markItem(note, item, "text");
+  }
+  return {};
+}
+
+function addNoteItem(note, value) {
+  const text = String(value || "").trim().slice(0, 500);
+  if (!text) return { status: 400, error: "Enter item text" };
+  if ((note.checklist || []).length >= 200) return { status: 400, error: "This checklist is full" };
+  const item = addChecklistItemToNote(note, text);
+  markItem(note, item, "added");
+  return { item };
+}
+
+function removeNoteItem(note, itemId) {
+  const items = note.checklist || [];
+  const index = items.findIndex((entry) => entry.id === itemId);
+  if (index === -1) return { status: 404, error: "Checklist item not found." };
+  items.splice(index, 1);
+  markRemoved(note, itemId);
+  return {};
+}
+
+function sendNoteChange(res, outcome) {
+  if (outcome.error) return res.status(outcome.status || 400).json({ error: outcome.error });
+  res.json({ ok: true, ...(outcome.item ? { item: outcome.item } : {}) });
+}
+
+const LINK_GONE = "This shared note is no longer available.";
+
+async function changeByLink(req, res, change) {
+  const share = await findNoteShare(String(req.params.token || ""));
+  if (!share) return res.status(404).json({ error: LINK_GONE });
+  return sendNoteChange(res, await changeSharedNote(share, LINK_GONE, change));
+}
+
+// Public - no session, same reasoning as GET /shared-notes/:token above. The open page asks for this every few seconds, so people working on
+// one list see each other's changes.
+app.get("/api/shared-notes/:token", async (req, res, next) => {
   try {
     const resolved = await resolveSharedNote(String(req.params.token || ""));
-    if (!resolved) return res.status(404).json({ error: "This shared note is no longer available." });
-    const itemId = String(req.body.itemId || "");
-    const item = (resolved.note.checklist || []).find((entry) => entry.id === itemId);
-    if (!item) return res.status(404).json({ error: "Checklist item not found." });
-    item.done = Boolean(req.body.done);
-    await saveHouseholdAppState(resolved.share.household_id, resolved.appState);
-    res.json({ ok: true });
+    if (!resolved) return res.status(404).json({ error: LINK_GONE });
+    res.set("Cache-Control", "no-store");
+    res.json({ checklist: (resolved.note.checklist || []).map((item) => ({ id: item.id, text: item.text || "", done: Boolean(item.done), nested: Boolean(item.parentId) })) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/shared-notes/:token/toggle", async (req, res, next) => {
+  try {
+    await changeByLink(req, res, (note) => toggleNoteItem(note, String(req.body.itemId || ""), Boolean(req.body.done)));
   } catch (error) {
     next(error);
   }
@@ -3861,15 +3922,7 @@ app.post("/api/shared-notes/:token/toggle", async (req, res, next) => {
 // the credential).
 app.put("/api/shared-notes/:token/items/:itemId", async (req, res, next) => {
   try {
-    const resolved = await resolveSharedNote(String(req.params.token || ""));
-    if (!resolved) return res.status(404).json({ error: "This shared note is no longer available." });
-    const item = (resolved.note.checklist || []).find((entry) => entry.id === req.params.itemId);
-    if (!item) return res.status(404).json({ error: "Checklist item not found." });
-    const text = String(req.body.text || "").trim().slice(0, 500);
-    if (!text) return res.status(400).json({ error: "Enter item text" });
-    item.text = text;
-    await saveHouseholdAppState(resolved.share.household_id, resolved.appState);
-    res.json({ ok: true });
+    await changeByLink(req, res, (note) => renameNoteItem(note, req.params.itemId, req.body.text));
   } catch (error) {
     next(error);
   }
@@ -3880,15 +3933,7 @@ app.put("/api/shared-notes/:token/items/:itemId", async (req, res, next) => {
 // the top level regardless of where the rest of the list nests).
 app.post("/api/shared-notes/:token/items", async (req, res, next) => {
   try {
-    const resolved = await resolveSharedNote(String(req.params.token || ""));
-    if (!resolved) return res.status(404).json({ error: "This shared note is no longer available." });
-    const text = String(req.body.text || "").trim().slice(0, 500);
-    if (!text) return res.status(400).json({ error: "Enter item text" });
-    if (!Array.isArray(resolved.note.checklist)) resolved.note.checklist = [];
-    if (resolved.note.checklist.length >= 200) return res.status(400).json({ error: "This checklist is full" });
-    const item = addChecklistItemToNote(resolved.note, text);
-    await saveHouseholdAppState(resolved.share.household_id, resolved.appState);
-    res.json({ ok: true, item });
+    await changeByLink(req, res, (note) => addNoteItem(note, req.body.text));
   } catch (error) {
     next(error);
   }
@@ -3898,14 +3943,7 @@ app.post("/api/shared-notes/:token/items", async (req, res, next) => {
 // the toggle endpoint, which only marks it done/not done).
 app.delete("/api/shared-notes/:token/items/:itemId", async (req, res, next) => {
   try {
-    const resolved = await resolveSharedNote(String(req.params.token || ""));
-    if (!resolved) return res.status(404).json({ error: "This shared note is no longer available." });
-    const items = resolved.note.checklist || [];
-    const index = items.findIndex((entry) => entry.id === req.params.itemId);
-    if (index === -1) return res.status(404).json({ error: "Checklist item not found." });
-    items.splice(index, 1);
-    await saveHouseholdAppState(resolved.share.household_id, resolved.appState);
-    res.json({ ok: true });
+    await changeByLink(req, res, (note) => removeNoteItem(note, req.params.itemId));
   } catch (error) {
     next(error);
   }
@@ -3977,8 +4015,7 @@ app.get("/api/notes/shared-with-me", requireSession, async (req, res, next) => {
       : (await pool.query("SELECT * FROM note_user_shares WHERE shared_with_user_id = $1", [req.sessionUser.id])).rows;
     const notes = [];
     for (const share of rows) {
-      const appState = await loadHouseholdAppState(share.household_id);
-      const note = appState?.notes?.entries?.find((item) => item.id === share.note_id);
+      const note = (await loadHouseholdNotes(share.household_id))?.entries?.find((item) => item.id === share.note_id);
       if (!note || note.trashed) continue;
       notes.push({
         shareId: share.id,
@@ -3995,14 +4032,26 @@ app.get("/api/notes/shared-with-me", requireSession, async (req, res, next) => {
   }
 });
 
+const SHARE_GONE = "This note is no longer shared with you.";
+
+async function changeByShare(req, res, change) {
+  const share = await findNoteUserShare(req.params.shareId);
+  if (!share || share.shared_with_user_id !== req.sessionUser.id) return res.status(404).json({ error: SHARE_GONE });
+  return sendNoteChange(res, await changeSharedNote(share, SHARE_GONE, change));
+}
+
 app.put("/api/notes/shared-with-me/:shareId", requireSession, async (req, res, next) => {
   try {
-    const resolved = await resolveNoteUserShare(req.params.shareId, req.sessionUser.id);
-    if (!resolved) return res.status(404).json({ error: "This note is no longer shared with you." });
-    if (req.body.title !== undefined) resolved.note.title = String(req.body.title).slice(0, 200);
-    if (req.body.body !== undefined) resolved.note.body = String(req.body.body).slice(0, 20000);
-    await saveHouseholdAppState(resolved.share.household_id, resolved.appState);
-    res.json({ ok: true });
+    await changeByShare(req, res, (note) => {
+      for (const [field, limit] of [["title", 200], ["body", 20000]]) {
+        if (req.body[field] === undefined) continue;
+        const value = String(req.body[field]).slice(0, limit);
+        if (note[field] === value) continue;
+        note[field] = value;
+        markField(note, field);
+      }
+      return {};
+    });
   } catch (error) {
     next(error);
   }
@@ -4010,13 +4059,7 @@ app.put("/api/notes/shared-with-me/:shareId", requireSession, async (req, res, n
 
 app.post("/api/notes/shared-with-me/:shareId/toggle", requireSession, async (req, res, next) => {
   try {
-    const resolved = await resolveNoteUserShare(req.params.shareId, req.sessionUser.id);
-    if (!resolved) return res.status(404).json({ error: "This note is no longer shared with you." });
-    const item = (resolved.note.checklist || []).find((entry) => entry.id === String(req.body.itemId || ""));
-    if (!item) return res.status(404).json({ error: "Checklist item not found." });
-    item.done = Boolean(req.body.done);
-    await saveHouseholdAppState(resolved.share.household_id, resolved.appState);
-    res.json({ ok: true });
+    await changeByShare(req, res, (note) => toggleNoteItem(note, String(req.body.itemId || ""), Boolean(req.body.done)));
   } catch (error) {
     next(error);
   }
@@ -4024,15 +4067,7 @@ app.post("/api/notes/shared-with-me/:shareId/toggle", requireSession, async (req
 
 app.put("/api/notes/shared-with-me/:shareId/items/:itemId", requireSession, async (req, res, next) => {
   try {
-    const resolved = await resolveNoteUserShare(req.params.shareId, req.sessionUser.id);
-    if (!resolved) return res.status(404).json({ error: "This note is no longer shared with you." });
-    const item = (resolved.note.checklist || []).find((entry) => entry.id === req.params.itemId);
-    if (!item) return res.status(404).json({ error: "Checklist item not found." });
-    const text = String(req.body.text || "").trim().slice(0, 500);
-    if (!text) return res.status(400).json({ error: "Enter item text" });
-    item.text = text;
-    await saveHouseholdAppState(resolved.share.household_id, resolved.appState);
-    res.json({ ok: true });
+    await changeByShare(req, res, (note) => renameNoteItem(note, req.params.itemId, req.body.text));
   } catch (error) {
     next(error);
   }
@@ -4040,15 +4075,7 @@ app.put("/api/notes/shared-with-me/:shareId/items/:itemId", requireSession, asyn
 
 app.post("/api/notes/shared-with-me/:shareId/items", requireSession, async (req, res, next) => {
   try {
-    const resolved = await resolveNoteUserShare(req.params.shareId, req.sessionUser.id);
-    if (!resolved) return res.status(404).json({ error: "This note is no longer shared with you." });
-    const text = String(req.body.text || "").trim().slice(0, 500);
-    if (!text) return res.status(400).json({ error: "Enter item text" });
-    if (!Array.isArray(resolved.note.checklist)) resolved.note.checklist = [];
-    if (resolved.note.checklist.length >= 200) return res.status(400).json({ error: "This checklist is full" });
-    const item = addChecklistItemToNote(resolved.note, text);
-    await saveHouseholdAppState(resolved.share.household_id, resolved.appState);
-    res.json({ ok: true, item });
+    await changeByShare(req, res, (note) => addNoteItem(note, req.body.text));
   } catch (error) {
     next(error);
   }
@@ -4056,14 +4083,7 @@ app.post("/api/notes/shared-with-me/:shareId/items", requireSession, async (req,
 
 app.delete("/api/notes/shared-with-me/:shareId/items/:itemId", requireSession, async (req, res, next) => {
   try {
-    const resolved = await resolveNoteUserShare(req.params.shareId, req.sessionUser.id);
-    if (!resolved) return res.status(404).json({ error: "This note is no longer shared with you." });
-    const items = resolved.note.checklist || [];
-    const index = items.findIndex((entry) => entry.id === req.params.itemId);
-    if (index === -1) return res.status(404).json({ error: "Checklist item not found." });
-    items.splice(index, 1);
-    await saveHouseholdAppState(resolved.share.household_id, resolved.appState);
-    res.json({ ok: true });
+    await changeByShare(req, res, (note) => removeNoteItem(note, req.params.itemId));
   } catch (error) {
     next(error);
   }
@@ -4177,9 +4197,11 @@ app.get("/api/state", requireSession, async (req, res, next) => {
 // reload instead of later saving a stale copy over it.
 app.get("/api/state/version", requireSession, async (req, res, next) => {
   try {
-    if (MEMORY_DB) return res.json({ version: memoryDb.households.find((item) => item.id === req.sessionUser.household_id)?.applied_version || 0 });
+    // `guest` moves when someone changes a shared note from outside; the open screen reloads for that too (without being refused on save).
+    const guest = guestRevTotal(await loadHouseholdNotes(req.sessionUser.household_id));
+    if (MEMORY_DB) return res.json({ version: memoryDb.households.find((item) => item.id === req.sessionUser.household_id)?.applied_version || 0, guest });
     const result = await pool.query("SELECT applied_version FROM households WHERE id = $1", [req.sessionUser.household_id]);
-    res.json({ version: Number(result.rows[0]?.applied_version || 0) });
+    res.json({ version: Number(result.rows[0]?.applied_version || 0), guest });
   } catch (error) {
     next(error);
   }
@@ -4239,18 +4261,15 @@ app.put("/api/state", requireSession, requireEditAccess, async (req, res, next) 
       if (!allowShrink && existingLedger >= SHRINK_GUARD_MIN_ROWS && incomingLedger < existingLedger * 0.5) return shrinkResponse(existingLedger);
       const droppedMem = droppedBankEntries((household.app_state?.transactions || []).map((transaction) => transaction?.externalId).filter(Boolean));
       if (droppedMem) return droppedResponse(droppedMem);
-      household.app_state = req.body;
-      household.state_version = (household.state_version || 0) + 1;
       const ownerId = memoryPrimaryOwnerId(req.sessionUser.household_id);
-      const shared = memoryDb.sharedModules.find((item) => item.owner_user_id === ownerId);
-      if (shared) shared.app_state = sharedModulesFromState(req.body);
-      else memoryDb.sharedModules.push({ owner_user_id: ownerId, app_state: sharedModulesFromState(req.body) });
+      const stored = applySharedModules(household.app_state, memoryDb.sharedModules.find((item) => item.owner_user_id === ownerId)?.app_state);
+      const merged = mergeGuestNotes(req.body.notes, stored.notes);
+      writeMemoryHouseholdState(household, req.body);
       await syncNotificationJobs({ householdId: req.sessionUser.household_id, appState: req.body, user: req.sessionUser });
       res.set("X-State-Version", String(household.applied_version || 0));
-      return res.json({ ok: true });
+      return res.json({ ok: true, ...(merged ? { merged: true } : {}) });
     }
 
-    const ownerId = await databasePrimaryOwnerId(pool, req.sessionUser.household_id);
     if (!allowShrink) {
       const existing = await pool.query("SELECT jsonb_array_length(COALESCE(app_state->'transactions', '[]'::jsonb)) AS ledger FROM households WHERE id = $1", [req.sessionUser.household_id]);
       const existingLedger = Number(existing.rows[0]?.ledger || 0);
@@ -4259,19 +4278,17 @@ app.put("/api/state", requireSession, requireEditAccess, async (req, res, next) 
       const droppedDb = droppedBankEntries(storedBankIds.rows.map((row) => row.id));
       if (droppedDb) return droppedResponse(droppedDb);
     }
-    const written = await pool.query(
-      "UPDATE households SET app_state = $1, updated_at = now(), state_version = state_version + 1 WHERE id = $2 AND ($3::bigint IS NULL OR applied_version = $3::bigint) RETURNING applied_version",
-      [req.body, req.sessionUser.household_id, baseVersion]
-    );
-    if (written.rowCount === 0) return staleResponse();
-    await pool.query(
-      `INSERT INTO user_shared_modules (owner_user_id, app_state, updated_at) VALUES ($1, $2, now())
-       ON CONFLICT (owner_user_id) DO UPDATE SET app_state = EXCLUDED.app_state, updated_at = now()`,
-      [ownerId, sharedModulesFromState(req.body)]
-    );
+    // Read and written under one lock, so a shared note changed by someone else while this was on its way is laid over it, not erased.
+    const saved = await withLockedHousehold(req.sessionUser.household_id, async (stored, write, appliedVersion) => {
+      if (!stored || (baseVersion !== null && baseVersion !== appliedVersion)) return { stale: true };
+      const merged = mergeGuestNotes(req.body.notes, stored.notes);
+      await write(req.body);
+      return { merged, appliedVersion };
+    });
+    if (saved.stale) return staleResponse();
     await syncNotificationJobs({ householdId: req.sessionUser.household_id, appState: req.body, user: req.sessionUser });
-    res.set("X-State-Version", String(written.rows[0].applied_version));
-    res.json({ ok: true });
+    res.set("X-State-Version", String(saved.appliedVersion));
+    res.json({ ok: true, ...(saved.merged ? { merged: true } : {}) });
   } catch (error) {
     next(error);
   }
@@ -4913,7 +4930,7 @@ async function saveHouseholdStateIfVersion(householdId, appState, version) {
     const household = memoryDb.households.find((item) => item.id === householdId);
     if (!household || (household.state_version || 0) !== version) return false;
     const shared = memoryDb.sharedModules.find((item) => item.owner_user_id === memoryPrimaryOwnerId(householdId));
-    await saveHouseholdAppState(householdId, applySharedModules(appState, shared?.app_state));
+    writeMemoryHouseholdState(household, applySharedModules(appState, shared?.app_state));
     household.applied_version = (household.applied_version || 0) + 1;
     return true;
   }
@@ -4930,9 +4947,84 @@ async function saveHouseholdStateIfVersion(householdId, appState, version) {
   return true;
 }
 
+// The notes as the household's own screens see them: the owner's shared modules laid over the household's row (see applySharedModules).
+async function loadHouseholdNotes(householdId) {
+  if (MEMORY_DB) {
+    const household = memoryDb.households.find((item) => item.id === householdId);
+    if (!household) return null;
+    const shared = memoryDb.sharedModules.find((item) => item.owner_user_id === memoryPrimaryOwnerId(householdId));
+    return cloneJson(shared?.app_state?.notes || household.app_state?.notes || {});
+  }
+  const ownerId = await databasePrimaryOwnerId(pool, householdId);
+  const result = await pool.query(
+    `SELECT COALESCE(s.app_state->'notes', h.app_state->'notes') AS notes
+       FROM households h LEFT JOIN user_shared_modules s ON s.owner_user_id = $2
+      WHERE h.id = $1`,
+    [householdId, ownerId]
+  );
+  return result.rows[0]?.notes || null;
+}
+
+function writeMemoryHouseholdState(household, appState) {
+  household.app_state = appState;
+  household.state_version = (household.state_version || 0) + 1;
+  const ownerId = memoryPrimaryOwnerId(household.id);
+  const shared = memoryDb.sharedModules.find((item) => item.owner_user_id === ownerId);
+  if (shared) shared.app_state = sharedModulesFromState(appState);
+  else memoryDb.sharedModules.push({ owner_user_id: ownerId, app_state: sharedModulesFromState(appState) });
+}
+
+// Reads a household and writes it back with nobody able to write in between: the row (and the owner's shared modules) stay locked for the
+// length of the transaction, so a second change waits and then starts from the first one's result. `work(state, write, appliedVersion)`
+// gets the state as the household's screens see it (null if there is no such household). In memory there is one process, and the same holds
+// as long as `work` does not await anything before it calls `write`.
+async function withLockedHousehold(householdId, work) {
+  if (MEMORY_DB) {
+    const household = memoryDb.households.find((item) => item.id === householdId);
+    const shared = household && memoryDb.sharedModules.find((item) => item.owner_user_id === memoryPrimaryOwnerId(householdId));
+    const state = household ? applySharedModules(household.app_state, shared?.app_state) : null;
+    return work(state, (next) => writeMemoryHouseholdState(household, next), household?.applied_version || 0);
+  }
+  const ownerId = await databasePrimaryOwnerId(pool, householdId);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const row = await client.query("SELECT app_state, applied_version FROM households WHERE id = $1 FOR UPDATE", [householdId]);
+    const shared = await client.query("SELECT app_state FROM user_shared_modules WHERE owner_user_id = $1 FOR UPDATE", [ownerId]);
+    const write = async (next) => {
+      await client.query("UPDATE households SET app_state = $1, updated_at = now(), state_version = state_version + 1 WHERE id = $2", [next, householdId]);
+      await client.query(
+        `INSERT INTO user_shared_modules (owner_user_id, app_state, updated_at) VALUES ($1, $2, now())
+         ON CONFLICT (owner_user_id) DO UPDATE SET app_state = EXCLUDED.app_state, updated_at = now()`,
+        [ownerId, sharedModulesFromState(next)]
+      );
+    };
+    const state = row.rows[0] ? applySharedModules(row.rows[0].app_state, shared.rows[0]?.app_state) : null;
+    const result = await work(state, write, Number(row.rows[0]?.applied_version || 0));
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+// One change to one shared note. `change(note)` edits it in place and returns {} or { error, status }.
+async function changeSharedNote(share, goneMessage, change) {
+  return withLockedHousehold(share.household_id, async (state, write) => {
+    const note = state?.notes?.entries?.find((item) => item.id === share.note_id);
+    if (!note || note.trashed) return { status: 404, error: goneMessage };
+    const outcome = change(note);
+    if (!outcome.error) await write(state);
+    return outcome;
+  });
+}
+
 async function findHouseholdNoteById(householdId, noteId) {
   if (!noteId) return null;
-  const appState = await loadHouseholdAppState(householdId);
+  const appState = { notes: await loadHouseholdNotes(householdId) };
   return appState?.notes?.entries?.find((item) => item.id === noteId) || null;
 }
 
@@ -5010,19 +5102,14 @@ async function findNoteUserShare(shareId) {
   return result.rows[0] || null;
 }
 
-// Same live-reference pattern as resolveSharedNote() for the public link
-// (see below) - note is found inside the returned appState, not a separate
-// fetch, so mutating it and saving appState actually persists. Access is
-// gated on shareId belonging to the requesting user, not knowledge of a
-// token - removing the row (see DELETE /api/notes/share-user) revokes
-// access immediately, the same way revoking a public link does.
+// A note shared with a signed-in person. Access is gated on shareId belonging to the requesting user, not knowledge of a token - removing
+// the row (see DELETE /api/notes/share-user) revokes access immediately, the same way revoking a public link does.
 async function resolveNoteUserShare(shareId, requestingUserId) {
   const share = await findNoteUserShare(shareId);
   if (!share || share.shared_with_user_id !== requestingUserId) return null;
-  const appState = await loadHouseholdAppState(share.household_id);
-  const note = appState?.notes?.entries?.find((item) => item.id === share.note_id);
+  const note = (await loadHouseholdNotes(share.household_id))?.entries?.find((item) => item.id === share.note_id);
   if (!note || note.trashed) return null;
-  return { share, appState, note };
+  return { share, note };
 }
 
 // Shared by both the public-link add-item endpoint and the
@@ -5033,35 +5120,6 @@ function addChecklistItemToNote(note, text) {
   const item = { id: crypto.randomUUID(), text, done: false, parentId: "" };
   note.checklist.push(item);
   return item;
-}
-
-// Persists a mutated app_state back the same way PUT /api/state does
-// (household row + the user_shared_modules copy notes/meals/etc. sync
-// through) - used by the public checklist-toggle endpoint below, which has
-// no session to route through the real PUT handler. Deliberately skips
-// syncNotificationJobs: a checklist tick from a shared note link has
-// nothing to do with reminder/due-date notification jobs.
-async function saveHouseholdAppState(householdId, appState) {
-  if (MEMORY_DB) {
-    const household = memoryDb.households.find((item) => item.id === householdId);
-    if (!household) return;
-    household.app_state = appState;
-    household.state_version = (household.state_version || 0) + 1;
-    const ownerId = memoryPrimaryOwnerId(householdId);
-    const shared = memoryDb.sharedModules.find((item) => item.owner_user_id === ownerId);
-    if (shared) shared.app_state = sharedModulesFromState(appState);
-    else memoryDb.sharedModules.push({ owner_user_id: ownerId, app_state: sharedModulesFromState(appState) });
-    return;
-  }
-  const ownerId = await databasePrimaryOwnerId(pool, householdId);
-  await Promise.all([
-    pool.query("UPDATE households SET app_state = $1, updated_at = now(), state_version = state_version + 1 WHERE id = $2", [appState, householdId]),
-    pool.query(
-      `INSERT INTO user_shared_modules (owner_user_id, app_state, updated_at) VALUES ($1, $2, now())
-       ON CONFLICT (owner_user_id) DO UPDATE SET app_state = EXCLUDED.app_state, updated_at = now()`,
-      [ownerId, sharedModulesFromState(appState)]
-    )
-  ]);
 }
 
 async function findNoteShare(token) {
@@ -5077,17 +5135,12 @@ async function findNoteShare(token) {
 //-shared note that gets edited later shows the edit, and a trashed/deleted
 // note (or a revoked token) simply stops resolving instead of leaking a
 // stale snapshot.
-// Returns the note as a live reference inside the returned appState (not a
-// separately-fetched copy) - the toggle endpoint below mutates resolved.note
-// in place and then saves resolved.appState as-is, so the two must share
-// the same object graph or the mutation would silently be lost.
 async function resolveSharedNote(token) {
   const share = await findNoteShare(token);
   if (!share) return null;
-  const appState = await loadHouseholdAppState(share.household_id);
-  const note = appState?.notes?.entries?.find((item) => item.id === share.note_id);
+  const note = (await loadHouseholdNotes(share.household_id))?.entries?.find((item) => item.id === share.note_id);
   if (!note || note.trashed) return null;
-  return { share, appState, note };
+  return { share, note };
 }
 
 function escapeHtmlAttr(value) {
@@ -5117,8 +5170,8 @@ function renderSharedNoteUnavailablePage() {
 function renderSharedNoteChecklistItem(item) {
   return `
       <li class="${item.parentId ? "nested" : ""}" data-item-id="${escapeHtmlAttr(item.id)}">
-        <input type="checkbox" data-item-id="${escapeHtmlAttr(item.id)}" ${item.done ? "checked" : ""}>
-        <span class="item-text ${item.done ? "done" : ""}" contenteditable="true" spellcheck="false">${escapeHtml(item.text)}</span>
+        <input type="checkbox" aria-label="Done: ${escapeHtmlAttr(item.text)}" data-item-id="${escapeHtmlAttr(item.id)}" ${item.done ? "checked" : ""}>
+        <span class="item-text ${item.done ? "done" : ""}" contenteditable="true" role="textbox" aria-label="Item" spellcheck="false">${escapeHtml(item.text)}</span>
         <button type="button" class="delete-item-button" data-delete-item-id="${escapeHtmlAttr(item.id)}" aria-label="Delete item">×</button>
       </li>`;
 }
@@ -5140,7 +5193,7 @@ function renderSharedNotePage(token, note) {
   :root { color-scheme: light dark; }
   body { font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; max-width: 560px; margin: 0 auto; padding: 2rem 1.25rem 4rem; background: #fdf8f1; color: #2a2620; }
   h1 { font-size: 1.4rem; margin: 0 0 0.75rem; }
-  .brand { font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: #9a9186; }
+  .brand { font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: #6f675c; }
   .body-text { white-space: pre-wrap; line-height: 1.55; margin: 1rem 0; }
   ul.checklist { list-style: none; padding: 0; margin: 1rem 0; }
   ul.checklist li { display: flex; align-items: center; gap: 0.65rem; padding: 0.5rem 0; border-bottom: 1px solid #eee0cf; }
@@ -5148,15 +5201,19 @@ function renderSharedNotePage(token, note) {
   ul.checklist input[type="checkbox"] { width: 18px; height: 18px; flex-shrink: 0; cursor: pointer; }
   .item-text { flex: 1; outline: none; border-radius: 4px; padding: 0.15rem 0.3rem; margin: -0.15rem -0.3rem; }
   .item-text:focus { background: rgba(154, 145, 134, 0.14); }
-  .done { text-decoration: line-through; color: #9a9186; }
-  .delete-item-button { flex-shrink: 0; width: 22px; height: 22px; line-height: 1; border: none; border-radius: 50%; background: transparent; color: #9a9186; font-size: 1rem; cursor: pointer; }
+  .done { text-decoration: line-through; color: #6f675c; }
+  .delete-item-button { flex-shrink: 0; width: 22px; height: 22px; line-height: 1; border: none; border-radius: 50%; background: transparent; color: #6f675c; font-size: 1rem; cursor: pointer; }
   .delete-item-button:hover { background: rgba(154, 145, 134, 0.14); color: #e05252; }
   .add-item-row { display: flex; gap: 0.5rem; margin: 0.75rem 0 1.25rem; }
   .add-item-row input { flex: 1; font: inherit; padding: 0.5rem 0.65rem; border: 1px solid #eee0cf; border-radius: 6px; background: transparent; color: inherit; }
-  .add-item-row button { font: inherit; padding: 0.5rem 0.9rem; border: none; border-radius: 6px; background: #d68a3e; color: #fff; cursor: pointer; }
+  .add-item-row button { font: inherit; padding: 0.5rem 0.9rem; border: none; border-radius: 6px; background: #9c5714; color: #fff; cursor: pointer; }
   .add-item-row button:disabled { opacity: 0.6; cursor: default; }
-  .footer { margin-top: 2.5rem; font-size: 0.75rem; color: #9a9186; }
+  .save-status { position: sticky; bottom: 0; margin: 0; padding: 0.6rem 0; background: #fdf8f1; font-size: 0.82rem; font-weight: 600; color: #a34b12; }
+  .save-status:empty { padding: 0; }
+  .footer { margin-top: 2.5rem; font-size: 0.75rem; color: #6f675c; }
   @media (prefers-color-scheme: dark) {
+    .brand, .done, .delete-item-button, .footer { color: #a59d92; }
+    .save-status { background: #201c16; color: #f0a868; }
     body { background: #201c16; color: #f1ece2; }
     ul.checklist li { border-color: #3a3428; }
     .add-item-row input { border-color: #3a3428; }
@@ -5164,114 +5221,234 @@ function renderSharedNotePage(token, note) {
 </style>
 </head>
 <body>
+  <main>
   <div class="brand">Shared from FamilyLoop</div>
   <h1>${safeTitle}</h1>
   ${safeBody ? `<p class="body-text">${safeBody.replaceAll("\n", "<br>")}</p>` : ""}
   <ul class="checklist" id="checklist">${checklistHtml}</ul>
   <form class="add-item-row" id="addItemForm">
-    <input type="text" id="newItemText" placeholder="Add an item" maxlength="500" autocomplete="off">
+    <input type="text" id="newItemText" aria-label="New item" placeholder="Add an item" maxlength="500" autocomplete="off">
     <button type="submit">Add</button>
   </form>
-  <p class="footer">Checking, editing, and adding items here updates the note in real time - no account needed.</p>
+  <p class="save-status" id="saveStatus" role="status"></p>
+  <p class="footer">What you tick, type and add here is saved to the note as you go, and other people's changes appear within a few seconds - no account needed.</p>
+  </main>
   <script>
     var TOKEN = ${JSON.stringify(String(token))};
+    var API = '/api/shared-notes/' + TOKEN;
+    var list = document.getElementById('checklist');
+    var statusLine = document.getElementById('saveStatus');
+    var inFlight = 0;
+    var writes = 0;
+    var gone = false;
+
+    function showStatus(message) { statusLine.textContent = message; }
+
+    function request(method, path, body, keepalive) {
+      return fetch(API + path, {
+        method: method,
+        headers: body ? { 'Content-Type': 'application/json' } : {},
+        body: body ? JSON.stringify(body) : undefined,
+        keepalive: Boolean(keepalive)
+      }).then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (data) {
+          if (response.ok) return data;
+          var error = new Error(data.error || 'Could not save');
+          error.status = response.status;
+          throw error;
+        });
+      });
+    }
+
+    // Every change goes through here, so a refresh that overlaps one can be thrown away.
+    function send(method, path, body, keepalive) {
+      inFlight += 1;
+      writes += 1;
+      return request(method, path, body, keepalive).then(function (data) {
+        inFlight -= 1;
+        showStatus('');
+        return data;
+      }, function (error) {
+        inFlight -= 1;
+        throw error;
+      });
+    }
+
+    function itemPath(li) { return '/items/' + encodeURIComponent(li.dataset.itemId); }
+    function textOf(li) { return li.querySelector('.item-text').textContent.trim(); }
+    function isUnsaved(li) { var text = textOf(li); return Boolean(text) && text !== li.dataset.saved; }
+
+    // One save at a time per item, so an older text can never arrive after a newer one.
+    function saveText(li, leaving) {
+      clearTimeout(li.saveTimer);
+      if (!isUnsaved(li)) return;
+      var text = textOf(li);
+      if (li.sending !== undefined && (!leaving || li.sending === text)) return;
+      li.sending = text;
+      send('PUT', itemPath(li), { text: text }, leaving).then(function () {
+        delete li.sending;
+        li.dataset.saved = text;
+        if (isUnsaved(li) && document.activeElement !== li.querySelector('.item-text')) saveText(li);
+      }).catch(function (error) {
+        delete li.sending;
+        if (error.status === 404) { li.remove(); showStatus('That item was deleted by someone else.'); return; }
+        showStatus('Not saved yet - trying again…');
+      });
+    }
 
     function wireItem(li) {
       var checkbox = li.querySelector('input[type="checkbox"]');
       var span = li.querySelector('.item-text');
+      li.dataset.saved = span.textContent.trim();
+
+      span.addEventListener('input', function () {
+        clearTimeout(li.saveTimer);
+        li.saveTimer = setTimeout(function () { saveText(li); }, 700);
+      });
+      span.addEventListener('blur', function () {
+        if (!textOf(li)) { span.textContent = li.dataset.saved; return; }
+        saveText(li);
+      });
+      span.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') { event.preventDefault(); span.blur(); }
+      });
 
       checkbox.addEventListener('change', function () {
         var done = checkbox.checked;
+        // A name typed just before ticking: a phone does not always take the focus off the text first.
+        saveText(li);
         checkbox.disabled = true;
-        fetch('/api/shared-notes/' + TOKEN + '/toggle', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ itemId: li.dataset.itemId, done: done })
-        }).then(function (response) {
-          if (!response.ok) throw new Error('failed');
-          span.classList.toggle('done', done);
-        }).catch(function () {
-          checkbox.checked = !done;
-        }).finally(function () {
+        span.classList.toggle('done', done);
+        send('POST', '/toggle', { itemId: li.dataset.itemId, done: done }).then(function () {
           checkbox.disabled = false;
-        });
-      });
-
-      function saveText() {
-        var text = span.textContent.trim();
-        var original = span.dataset.original || '';
-        if (!text) { span.textContent = original; return; }
-        if (text === original) { span.textContent = text; return; }
-        fetch('/api/shared-notes/' + TOKEN + '/items/' + encodeURIComponent(li.dataset.itemId), {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: text })
-        }).then(function (response) {
-          if (!response.ok) throw new Error('failed');
-          span.dataset.original = text;
         }).catch(function () {
-          span.textContent = original;
+          checkbox.disabled = false;
+          checkbox.checked = !done;
+          span.classList.toggle('done', !done);
+          showStatus('That tick was not saved - please try again.');
         });
-      }
-      span.dataset.original = span.textContent.trim();
-      span.addEventListener('blur', saveText);
-      span.addEventListener('keydown', function (event) {
-        if (event.key === 'Enter') { event.preventDefault(); span.blur(); }
       });
 
       var deleteButton = li.querySelector('.delete-item-button');
       deleteButton.addEventListener('click', function () {
         deleteButton.disabled = true;
-        fetch('/api/shared-notes/' + TOKEN + '/items/' + encodeURIComponent(li.dataset.itemId), {
-          method: 'DELETE'
-        }).then(function (response) {
-          if (!response.ok) throw new Error('failed');
+        clearTimeout(li.saveTimer);
+        send('DELETE', itemPath(li)).then(function () {
           li.remove();
-        }).catch(function () {
+        }).catch(function (error) {
+          if (error.status === 404) { li.remove(); return; }
           deleteButton.disabled = false;
+          showStatus('That item was not deleted - please try again.');
         });
       });
     }
 
-    document.querySelectorAll('#checklist li').forEach(wireItem);
+    function findItem(id) {
+      return Array.prototype.filter.call(list.children, function (li) { return li.dataset.itemId === id; })[0];
+    }
 
+    function createItem(item) {
+      var li = document.createElement('li');
+      var checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.dataset.itemId = item.id;
+      var span = document.createElement('span');
+      span.className = 'item-text';
+      span.contentEditable = 'true';
+      span.setAttribute('role', 'textbox');
+      span.setAttribute('aria-label', 'Item');
+      span.spellcheck = false;
+      span.textContent = item.text;
+      var deleteButton = document.createElement('button');
+      deleteButton.type = 'button';
+      deleteButton.className = 'delete-item-button';
+      deleteButton.setAttribute('aria-label', 'Delete item');
+      deleteButton.textContent = '×';
+      li.dataset.itemId = item.id;
+      li.appendChild(checkbox);
+      li.appendChild(span);
+      li.appendChild(deleteButton);
+      list.appendChild(li);
+      wireItem(li);
+      showItem(li, item);
+      return li;
+    }
+
+    // What the server says about one item, without touching text someone is in the middle of typing here.
+    function showItem(li, item) {
+      var checkbox = li.querySelector('input[type="checkbox"]');
+      var span = li.querySelector('.item-text');
+      li.classList.toggle('nested', Boolean(item.nested));
+      checkbox.setAttribute('aria-label', 'Done: ' + item.text);
+      if (!checkbox.disabled) {
+        checkbox.checked = Boolean(item.done);
+        span.classList.toggle('done', Boolean(item.done));
+      }
+      if (document.activeElement !== span && li.sending === undefined && !isUnsaved(li)) {
+        if (span.textContent !== item.text) span.textContent = item.text;
+        li.dataset.saved = String(item.text).trim();
+      }
+    }
+
+    function showList(items) {
+      var ids = {};
+      items.forEach(function (item) {
+        ids[item.id] = true;
+        var li = findItem(item.id);
+        if (li) showItem(li, item); else createItem(item);
+      });
+      Array.prototype.slice.call(list.children).forEach(function (li) {
+        if (!ids[li.dataset.itemId] && !li.contains(document.activeElement)) li.remove();
+      });
+      // Moving a focused row would drop the cursor, so the order is only tidied when nobody is typing in the list.
+      if (list.contains(document.activeElement)) return;
+      items.forEach(function (item, index) {
+        var li = findItem(item.id);
+        if (li && list.children[index] !== li) list.insertBefore(li, list.children[index] || null);
+      });
+    }
+
+    function refresh() {
+      if (gone || document.hidden) return;
+      Array.prototype.forEach.call(list.children, function (li) {
+        if (isUnsaved(li) && document.activeElement !== li.querySelector('.item-text')) saveText(li);
+      });
+      if (inFlight) return;
+      var seen = writes;
+      request('GET', '').then(function (data) {
+        if (seen === writes && data.checklist) showList(data.checklist);
+      }).catch(function (error) {
+        if (error.status !== 404) return;
+        gone = true;
+        showStatus('This note is no longer shared.');
+      });
+    }
+
+    function saveEverything() {
+      Array.prototype.forEach.call(list.children, function (li) { saveText(li, true); });
+    }
+
+    Array.prototype.forEach.call(list.children, wireItem);
+    setInterval(refresh, 5000);
+    window.addEventListener('pagehide', saveEverything);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') saveEverything(); else refresh();
+    });
+
+    // The box is emptied at once and each item is sent on its own, so the next one can be typed while the last is still going.
     document.getElementById('addItemForm').addEventListener('submit', function (event) {
       event.preventDefault();
       var input = document.getElementById('newItemText');
       var text = input.value.trim();
       if (!text) return;
-      var button = event.currentTarget.querySelector('button');
-      button.disabled = true;
-      fetch('/api/shared-notes/' + TOKEN + '/items', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: text })
-      }).then(function (response) {
-        if (!response.ok) throw new Error('failed');
-        return response.json();
-      }).then(function (data) {
-        var li = document.createElement('li');
-        var checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        var span = document.createElement('span');
-        span.className = 'item-text';
-        span.contentEditable = 'true';
-        span.spellcheck = false;
-        span.textContent = data.item.text;
-        li.dataset.itemId = data.item.id;
-        var deleteButton = document.createElement('button');
-        deleteButton.type = 'button';
-        deleteButton.className = 'delete-item-button';
-        deleteButton.setAttribute('aria-label', 'Delete item');
-        deleteButton.textContent = '×';
-        li.appendChild(checkbox);
-        li.appendChild(span);
-        li.appendChild(deleteButton);
-        document.getElementById('checklist').appendChild(li);
-        wireItem(li);
-        input.value = '';
-      }).catch(function () {})
-        .finally(function () { button.disabled = false; });
+      input.value = '';
+      input.focus();
+      send('POST', '/items', { text: text }).then(function (data) {
+        if (!findItem(data.item.id)) createItem(data.item);
+      }).catch(function (error) {
+        if (!input.value) input.value = text;
+        showStatus('"' + text + '" was not added: ' + error.message);
+      });
     });
   </script>
 </body>

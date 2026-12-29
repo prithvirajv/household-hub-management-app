@@ -215,6 +215,13 @@ user secret) are AES-256-GCM encrypted with `LINK_ENCRYPTION_KEY` and never retu
   threw away imports whenever a second tab saved). Clients that send no version (older mobile builds) save unconditionally, so until a mobile
   build that sends it ships, a stale phone save can erase an overnight apply (the next night's overlap window re-delivers the last ten days;
   use Import history for older rows).
+- **Shared-note changes (public link and "shared with me"):** every guest write runs inside `withLockedHousehold` (`server/index.js`): a transaction
+  that takes `SELECT ... FOR UPDATE` on the household row and the owner's `user_shared_modules` row, so simultaneous changes queue instead of
+  overwriting each other. Each change stamps a revision on the note (`guestRev`) and on what it touched (`server/guest-notes.js`). `PUT
+  /api/state` takes the same lock and, when the save has not seen the latest revision, lays the guest changes over it (answering `merged: true`)
+  and keeps the rest of the save; it is **not** refused. `GET /api/state/version` also returns `guest` (the sum of revisions), which the web app
+  compares with its own sum to reload. The public page polls `GET /api/shared-notes/:token` every 5 seconds while visible. Never write a shared
+  note with a plain load-then-save: use `changeSharedNote`.
 - **Ledger entries are never removed automatically:** `PUT /api/state` also refuses (409) a save that would drop any stored ledger entry carrying a
   bank id (`externalId`) unless the request has `X-Allow-Shrink: 1`, which the apps send only for a person's own removal (delete, move to Transfers,
   split entirely with friends, Clean up; a 10-second window so the follow-up autosave carries it). Salary detection no longer removes ledger rows

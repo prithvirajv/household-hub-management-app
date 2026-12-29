@@ -607,6 +607,18 @@ Notes are a board of cards that pack by height, with your views and labels as a 
   line with a due day) — handy for keeping a note like "call the insurance
   company" attached to the actual bill it's about.
 
+### Sharing a note by link
+
+In a note's **Share** window, **Copy link** gives a page anyone can open without an account. They can tick items, type next to an item (a name,
+say), add items and delete them.
+
+- What is typed is saved while you type, so there is nothing to press. Ticking a box straight after typing keeps both.
+- Several people can use the page at once. Other people's changes appear within a few seconds, and your own note in the app updates within a minute.
+- If something cannot be saved (no signal, say), a message at the bottom of the screen says so. Typed text stays on the page and is sent when the
+  connection returns.
+- If two people rewrite the **same** item at the same moment, the last one wins. Changes to different items never affect each other.
+- Stop sharing from the same **Share** window and the link stops working.
+
 ## Journal
 
 1. Open Journal and add an entry for the day — mood, gratitude, tags,
