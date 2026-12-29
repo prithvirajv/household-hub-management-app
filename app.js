@@ -6881,57 +6881,107 @@ window.addEventListener("scroll", (event) => {
   if (noteItemMenu && window.innerWidth > 760 && !noteItemMenu.element.contains(event.target)) closeNoteItemMenu();
 }, true);
 
-// The browser's own title tooltip waits about a second, and that cannot be changed. On a note card the same words are shown almost at once.
-const NOTE_TIP_DELAY_MS = 80;
-let noteTip = null; // { target, element, timer }
+// The browser's own hover text waits about a second, and that cannot be changed. The same words are shown here almost at once, on every
+// screen: a `title`, a chart's <title>, or the aria-label of a button that has no title.
+const FAST_TIP_DELAY_MS = 80;
+let fastTip = null; // { target, element, timer, restore }
 
-function hideNoteTip() {
-  if (!noteTip) return;
-  clearTimeout(noteTip.timer);
-  noteTip.element?.remove();
-  noteTip = null;
+function hideFastTipBubble() {
+  if (!fastTip) return;
+  clearTimeout(fastTip.timer);
+  fastTip.element?.remove();
+  fastTip.element = null;
 }
 
-function noteTipTarget(node) {
-  return node?.closest?.(".note-card [title]:not([title='']), .note-card [data-tip]") || null;
+function hideFastTip() {
+  if (!fastTip) return;
+  hideFastTipBubble();
+  fastTip.restore();
+  fastTip = null;
 }
 
-function showNoteTip(target) {
-  // The title is taken off so the slow one does not appear on top; anything that sets it again (folding a note) is picked up next time.
-  if (target.title) {
-    target.dataset.tip = target.title;
-    if (target.matches("button, summary") && !target.hasAttribute("aria-label")) target.setAttribute("aria-label", target.title);
-    target.removeAttribute("title");
+function fastTipText(element) {
+  if (element.hasAttribute("title")) return element.getAttribute("title");
+  if (element instanceof SVGElement) return element.querySelector(":scope > title")?.textContent.trim() || null;
+  return element.matches("button[aria-label]") ? element.getAttribute("aria-label") : null;
+}
+
+// The nearest element that has something to say. An empty title means "nothing here", as it does for the browser.
+function fastTipTarget(node) {
+  for (let element = node instanceof Element ? node : null; element && element !== document.body; element = element.parentElement) {
+    if (element === fastTip?.target) return element;
+    const text = fastTipText(element);
+    if (text !== null) return text ? element : null;
   }
-  noteTip = { target, element: null, timer: setTimeout(() => {
-    if (!noteTip || !target.isConnected) return;
+  return null;
+}
+
+// Takes the browser's own hover text off while ours is up, and returns how to put it back.
+function borrowHoverText(target) {
+  if (target.hasAttribute("title")) {
+    const title = target.getAttribute("title");
+    const named = target.hasAttribute("aria-label") || target.hasAttribute("aria-labelledby") || target.textContent.trim();
+    if (!named) target.setAttribute("aria-label", title);
+    target.removeAttribute("title");
+    return () => {
+      if (!named) target.removeAttribute("aria-label");
+      if (!target.hasAttribute("title")) target.setAttribute("title", title); // unless the app has written a new one meanwhile
+    };
+  }
+  const child = target instanceof SVGElement ? target.querySelector(":scope > title") : null;
+  if (!child) return () => {};
+  child.remove();
+  return () => { if (!target.querySelector(":scope > title")) target.prepend(child); };
+}
+
+// Above the control, or below when there is no room. Over something large (a chart area, a wide row) it goes by the pointer instead.
+function placeFastTip(element, target, point) {
+  const box = target.getBoundingClientRect();
+  const large = point && (box.width > 320 || box.height > 90);
+  const anchor = large ? { left: point.x, width: 0, top: point.y - 8, bottom: point.y + 18 } : box;
+  const above = anchor.top - element.offsetHeight - 6;
+  const top = above < 4 ? anchor.bottom + 6 : above;
+  const left = Math.max(4, Math.min(anchor.left + (anchor.width - element.offsetWidth) / 2, window.innerWidth - element.offsetWidth - 4));
+  element.style.top = `${top}px`;
+  element.style.left = `${left}px`;
+  // Inside a dialog that is itself shifted, "fixed" is measured from the dialog; take the difference off.
+  const drawn = element.getBoundingClientRect();
+  element.style.top = `${2 * top - drawn.top}px`;
+  element.style.left = `${2 * left - drawn.left}px`;
+}
+
+function showFastTip(target, point) {
+  const text = fastTipText(target);
+  const tip = { target, element: null, timer: 0, restore: borrowHoverText(target) };
+  fastTip = tip;
+  tip.timer = setTimeout(() => {
+    if (fastTip !== tip || !target.isConnected) return;
     const element = document.createElement("div");
     element.className = "fast-tip";
     element.setAttribute("aria-hidden", "true"); // the control already has its name
-    element.textContent = target.dataset.tip;
-    document.body.append(element);
-    const anchor = target.getBoundingClientRect();
-    const above = anchor.top - element.offsetHeight - 6;
-    element.style.top = `${above < 4 ? anchor.bottom + 6 : above}px`;
-    element.style.left = `${Math.max(4, Math.min(anchor.left + (anchor.width - element.offsetWidth) / 2, window.innerWidth - element.offsetWidth - 4))}px`;
-    noteTip.element = element;
-  }, NOTE_TIP_DELAY_MS) };
+    element.textContent = text;
+    (target.closest("dialog[open]") || document.body).append(element); // a modal dialog covers anything outside it
+    placeFastTip(element, target, point);
+    tip.element = element;
+  }, FAST_TIP_DELAY_MS);
 }
 
-function updateNoteTip(node) {
-  const target = noteTipTarget(node);
-  if (target && target === noteTip?.target) return;
-  hideNoteTip();
-  if (target) showNoteTip(target);
+function updateFastTip(node, point) {
+  const target = fastTipTarget(node);
+  if (target && target === fastTip?.target) return;
+  hideFastTip();
+  if (target) showFastTip(target, point);
 }
 
-document.addEventListener("pointerover", (event) => { if (event.pointerType !== "touch") updateNoteTip(event.target); });
-document.addEventListener("focusin", (event) => { if (event.target.matches?.(":focus-visible")) updateNoteTip(event.target); });
-document.addEventListener("focusout", hideNoteTip);
-document.addEventListener("pointerdown", hideNoteTip);
-document.addEventListener("keydown", hideNoteTip);
-document.documentElement.addEventListener("mouseleave", hideNoteTip);
-window.addEventListener("scroll", hideNoteTip, true);
+document.addEventListener("pointerover", (event) => { if (event.pointerType !== "touch") updateFastTip(event.target, { x: event.clientX, y: event.clientY }); });
+// Keyboard users get it on buttons and links; a text box would otherwise keep it up while being typed in.
+document.addEventListener("focusin", (event) => { if (event.target.matches?.("button:focus-visible, summary:focus-visible, a:focus-visible, [role='button']:focus-visible")) updateFastTip(event.target); });
+document.addEventListener("focusout", hideFastTip);
+// A click or key press takes the bubble away, but the browser's own stays off until the pointer leaves.
+document.addEventListener("pointerdown", hideFastTipBubble);
+document.addEventListener("keydown", hideFastTipBubble);
+document.documentElement.addEventListener("mouseleave", hideFastTip);
+window.addEventListener("scroll", hideFastTipBubble, true);
 
 function renderNoteCard(note) {
   const { open, completed } = bucketChecklistItems(note.checklist);
@@ -15246,7 +15296,7 @@ function bindViewEvents() {
   });
 
   closeNoteItemMenu(); // the rows it belonged to have just been redrawn
-  hideNoteTip();
+  if (fastTip && !fastTip.target.isConnected) hideFastTip(); // what it described has been redrawn
   document.querySelectorAll("[data-note-item-menu]").forEach((button) => {
     button.addEventListener("click", () => openNoteItemMenu(button));
   });
@@ -23002,12 +23052,6 @@ async function learnSalaryFromRemovedDeposit(row, received, paycheckId, recurren
   autosaveState();
   render();
 }
-
-// Icon-only buttons carry their meaning in aria-label; mirror it into a hover tooltip wherever a button was built without a title.
-document.addEventListener("mouseover", (event) => {
-  const button = event.target.closest?.("button[aria-label]:not([title])");
-  if (button) button.title = button.getAttribute("aria-label");
-});
 
 // The page-load guard in index.html holds the auth forms until this point, so a submit can never fall back to a plain (URL) form submit.
 window.__authReady = true;

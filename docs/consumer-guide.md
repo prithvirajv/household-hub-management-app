@@ -119,6 +119,8 @@ Home and Calendar have their own links. Calculators has no link: open it from th
 
 The Budget link shows the number of unpaid bills, and the Bills tab shows it too. On a phone the bottom bar's Budget, Activity and Wealth buttons stay lit while you are on any of their tabs. Old links and bookmarks (`#bills`, `#recipes` and so on) still open the right tab.
 
+With a mouse or keyboard, pointing at a button, icon or chart says what it is straight away. Touch screens have no hover, so nothing pops up there.
+
 ## Budget
 
 **Lines paid the same every month are planned for you.** A bill such as a mortgage EMI that was paid the same amount (within 5%) in each of the last three months, but sits at $0 this month, is planned at that amount (the "still at $0" card on Home says "paid every month lately"). If earlier months were saved with such a bill at $0 although you paid it, a card at the top of Budget, **"N bills were paid but planned at $0"**, offers **Plan N months as paid**; it fills those months at what you paid, with an **Undo**.

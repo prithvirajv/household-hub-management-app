@@ -177,7 +177,7 @@ test("Budget and Reports use the same spent definition as Home, and the Bank str
     const button = source.split("\n").find((line) => line.includes(`${attribute}="\${transaction.id}"`) && line.includes("<button"));
     assert.ok(button && /title="/.test(button), `${attribute} button has a hover title`);
   });
-  assert.ok(source.includes('"button[aria-label]:not([title])"'), "labelled buttons without a title get one on hover");
+  assert.ok(source.includes('element.matches("button[aria-label]")'), "labelled buttons without a title get hover text from their label");
 });
 
 test("Net worth puts investments, retirement, other assets and liabilities under the same collapsible banners as the accounts", () => {
