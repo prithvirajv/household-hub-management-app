@@ -90,5 +90,5 @@ test("the prodigious accumulator calculator is the sixth tab, with its own form,
 
 test("the shortcut buttons inside redrawn results work: one click listener on the page, not one per button", () => {
   assert.match(app, /\$\("\.calcs"\)\?\.addEventListener\("click", \(event\) => \{\s*const button = event\.target\.closest\("\[data-calc-tool\]"\);\s*if \(button\) \{ calcTool = button\.dataset\.calcTool; render\(\); \}/);
-  assert.doesNotMatch(app, /document\.querySelectorAll\("\[data-calc-tool\]"\)\.forEach/, "the old per-button binding missed buttons drawn after it");
+  assert.doesNotMatch(app, /(querySelectorAll|withData)\("\[?data-calc-tool\]?"\)\.forEach/, "the old per-button binding missed buttons drawn after it");
 });

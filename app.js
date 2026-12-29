@@ -2834,6 +2834,21 @@ function enhanceCollapsibleCards(view) {
   }
 }
 
+// Ledger rows out of sight are not laid out (see styles.css). Each redrawn row is told how tall the one in its place was, so the page
+// stays on the same rows. The stored size is the row without its padding and border.
+function ledgerRowHeights(view) {
+  const rows = [...view.querySelectorAll(".ledger-entry-row")];
+  if (!rows.length) return [];
+  const style = getComputedStyle(rows[0]);
+  const edges = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+  return rows.map((row) => Math.max(0, row.getBoundingClientRect().height - edges));
+}
+
+function keepLedgerRowHeights(view, heights) {
+  if (!heights.length) return;
+  view.querySelectorAll(".ledger-entry-row").forEach((row, index) => { if (heights[index]) row.style.containIntrinsicSize = `auto ${heights[index]}px`; });
+}
+
 function render() {
   if (!state) return;
   // "Needs a category" only lasts while the person is on Transactions.
@@ -2865,11 +2880,13 @@ function render() {
     : [];
   // The Partners page is edited in place row by row; keep the page where it was instead of letting each save pull it back up.
   const pageScroll = currentView === "partners" && innerScrollKey === lastInnerScrollKey ? window.scrollY : null;
+  const rowHeights = currentView === "transactions" ? ledgerRowHeights(view) : [];
   // A transaction may have just arrived by any route (typed in, imported, accepted from Bank stream, synced, or brought in overnight): they all end
   // up in state.transactions and redraw this page, so a waiting receipt that now certainly matches one is linked before the page is drawn.
   if (currentView === "transactions" && receiptInbox) receiptsLinkWaiting();
   view.innerHTML = viewTabsHtml() + (renderers[currentView] || renderers.budget)();
   enhanceCollapsibleCards(view);
+  keepLedgerRowHeights(view, rowHeights);
   if (pageScroll !== null) window.scrollTo(0, pageScroll);
   innerScroll.forEach(([selector, top]) => { const el = top ? view.querySelector(selector) : null; if (el) el.scrollTop = top; });
   lastInnerScrollKey = innerScrollKey;
@@ -4008,6 +4025,7 @@ function homeDoNextData() {
     overdue: homeOverdueSummary(homeActionItems()).map((part) => ({ ...part, count: parseInt(part.label, 10) || 0 })),
     expiring: expiringDocuments(documentsData?.documents, today).map((item) => ({ name: item.name, when: expiryWhen(item.days), expired: item.days < 0 })),
     review: { uncategorized: review.uncategorized.length, picks: review.picks.length },
+    incomeChecks: (state.incomeChecks || []).length,
     goals: (state.goals?.sinkingFunds || []).filter((fund) => fund.targetDate && Number(fund.saved || 0) < Number(fund.target || 0))
       .map((fund) => ({ name: fund.name || "Goal", left: Number(fund.target || 0) - Number(fund.saved || 0), date: fund.targetDate, dateLabel: formatShortDate(fund.targetDate), daysAway: daysBetween(today, fund.targetDate) }))
   });
@@ -6001,6 +6019,57 @@ function renderTransactions() {
     </section>`;
 }
 
+function renderIncomeChecksCard() {
+  const checks = state.incomeChecks || [];
+  if (!checks.length) return "";
+  const option = (value, label, chosen) => `<option value="${escapeHtml(value)}" ${value === chosen ? "selected" : ""}>${escapeHtml(label)}</option>`;
+  return `<section class="card income-checks" id="incomeChecks">
+    <div class="card-label">Income</div><h3>Deposits to verify</h3>
+    <p class="muted">These look like pay and were skipped in review or deleted. Say what each one was.</p>
+    ${checks.map((check) => {
+      const chosen = check.paycheckId === "new" || state.paychecks.some((paycheck) => paycheck.id === check.paycheckId) ? check.paycheckId : (state.paychecks.length ? "" : "new");
+      const repeat = check.recurrence || "biweekly";
+      return `<div class="income-check">
+        <div class="income-check-deposit"><strong>${escapeHtml(check.payee)}</strong><small>${exactMoney.format(Math.abs(check.amount))} · ${escapeHtml(formatShortDate(check.date))} · ${check.from === "review" ? "skipped in review" : "deleted from Activity"}</small></div>
+        <label>Which paycheck<select data-income-paycheck="${escapeHtml(check.id)}">${option("", "Choose…", chosen)}${state.paychecks.map((paycheck) => option(paycheck.id, `${paycheck.name} (${exactMoney.format(Number(paycheck.amount))})`, chosen)).join("")}${option("new", "A new paycheck", chosen)}</select></label>
+        <label class="income-check-repeat" ${chosen === "new" ? "" : "hidden"}>How often<select data-income-recurrence="${escapeHtml(check.id)}">${option("biweekly", "Every two weeks", repeat)}${option("weekly", "Weekly", repeat)}${option("monthly", "Monthly", repeat)}</select></label>
+        <div class="button-row">
+          <button type="button" class="pill-button" data-income-yes="${escapeHtml(check.id)}">Yes, it's this pay</button>
+          <button type="button" class="ghost" data-income-no="${escapeHtml(check.id)}">Not a paycheck</button>
+        </div>
+      </div>`;
+    }).join("")}
+  </section>`;
+}
+
+async function verifyIncomeCheck(id) {
+  const check = (state.incomeChecks || []).find((item) => item.id === id);
+  if (!check) return;
+  const paycheckId = document.querySelector(`[data-income-paycheck="${CSS.escape(id)}"]`)?.value;
+  if (!paycheckId) { showToast("Choose which paycheck it was first.", { type: "info" }); return; }
+  const recurrence = document.querySelector(`[data-income-recurrence="${CSS.escape(id)}"]`)?.value || "biweekly";
+  dropIncomeCheck(state, check);
+  await learnSalaryFromRemovedDeposit(check, Math.round(Math.abs(check.amount) * 100) / 100, paycheckId, recurrence);
+  autosaveState();
+  render();
+  const paycheck = state.paychecks.find((item) => item.id === paycheckId) || state.paychecks.at(-1);
+  if (paycheck) showToast(`Verified: counted as ${paycheck.name}.`, { type: "success" });
+}
+
+function rejectIncomeCheck(id) {
+  const check = (state.incomeChecks || []).find((item) => item.id === id);
+  if (!check) return;
+  const before = state.paychecks.map((paycheck) => ({ id: paycheck.id, keys: [...(paycheck.depositPayeeKeys || [])] }));
+  if (!check.knownPayer) forgetPayer(state, check.payee);
+  dropIncomeCheck(state, check);
+  autosaveState();
+  render();
+  offerUndo("Marked as not a paycheck.", () => {
+    before.forEach(({ id: paycheckId, keys }) => { const paycheck = state.paychecks.find((item) => item.id === paycheckId); if (paycheck && keys.length) paycheck.depositPayeeKeys = [...new Set([...(paycheck.depositPayeeKeys || []), ...keys])]; });
+    state.incomeChecks = [check, ...(state.incomeChecks || []).filter((item) => item.id !== check.id)];
+  }, autosaveState);
+}
+
 function renderPaychecks() {
   ensurePaycheckRecurrenceData();
   ensureAccountsData();
@@ -6009,6 +6078,7 @@ function renderPaychecks() {
     .map((paycheck) => `<option value="${paycheck.date}">${paycheck.name} - ${money.format(paycheck.amount)}</option>`).join("");
   const lineOptions = allLines().map((line) => `<option value="${line.id}">${line.category} - ${line.name}</option>`).join("");
   return `
+    ${renderIncomeChecksCard()}
     <section class="work-grid">
       <div class="main-stack">
         ${payslipSuggestionHtml()}
@@ -14662,6 +14732,18 @@ function transactionInboxItems() {
 // file - so the client and any future server-side use agree on the exact
 // same matching rules.
 
+function elementsByDataAttribute(root) {
+  const byName = new Map();
+  root.querySelectorAll("*").forEach((element) => {
+    for (const name of element.getAttributeNames()) {
+      if (!name.startsWith("data-")) continue;
+      const list = byName.get(name);
+      if (list) list.push(element); else byName.set(name, [element]);
+    }
+  });
+  return (name) => byName.get(name) || [];
+}
+
 function bindViewEvents() {
   bindPartnersEvents();
   bindReceiptEvents();
@@ -14681,7 +14763,10 @@ function bindViewEvents() {
   });
 
   $("#receiptWaitingDetails")?.addEventListener("toggle", (event) => { receiptWaitingOpen = event.currentTarget.open; });
-  document.querySelectorAll("[data-ledger-row-more]").forEach((button) => button.addEventListener("click", () => {
+  // Elements by data- attribute, found in one pass: searching the page separately for each of the handlers below was
+  // most of the time a long ledger took to redraw.
+  const withData = elementsByDataAttribute(document);
+  withData("data-ledger-row-more").forEach((button) => button.addEventListener("click", () => {
     const transaction = state.transactions[Number(button.dataset.ledgerRowMore)];
     const row = button.closest(".ledger-entry-row");
     if (!transaction || !row) return;
@@ -14690,14 +14775,14 @@ function bindViewEvents() {
     row.classList.toggle("row-expanded", ledgerExpandedRows.has(key));
     button.setAttribute("aria-expanded", String(ledgerExpandedRows.has(key)));
   }));
-  document.querySelectorAll("[data-scroll-to]").forEach((button) => button.addEventListener("click", () => document.getElementById(button.dataset.scrollTo)?.scrollIntoView({ behavior: "smooth", block: "start" })));
-  document.querySelectorAll("[data-home-calc]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-scroll-to").forEach((button) => button.addEventListener("click", () => document.getElementById(button.dataset.scrollTo)?.scrollIntoView({ behavior: "smooth", block: "start" })));
+  withData("data-home-calc").forEach((button) => button.addEventListener("click", () => {
     calcTool = button.dataset.homeCalc;
     currentView = "calculators";
     render();
     window.scrollTo(0, 0);
   }));
-  document.querySelectorAll("[data-goto-view]").forEach((button) => {
+  withData("data-goto-view").forEach((button) => {
     button.addEventListener("click", () => {
       currentView = button.dataset.gotoView;
       render();
@@ -14708,7 +14793,7 @@ function bindViewEvents() {
   // #calendarQuickAdd form) to actually exist in the DOM before it can be
   // populated, so switch views and re-render first, then open the editor —
   // unlike editCalendarItem's other callers, which are already on Calendar.
-  document.querySelectorAll("[data-home-edit-item]").forEach((button) => {
+  withData("data-home-edit-item").forEach((button) => {
     button.addEventListener("click", () => {
       const raw = button.dataset.homeEditItem;
       const monthSeparator = raw.lastIndexOf(":");
@@ -14720,12 +14805,23 @@ function bindViewEvents() {
   });
 
   $("#homeBriefingRefresh")?.addEventListener("click", () => { void requestHomeBriefing(); });
-  document.querySelectorAll("[data-keep-detected-salary]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-keep-detected-salary").forEach((button) => button.addEventListener("click", () => {
     const paycheck = state.paychecks.find((item) => item.id === button.dataset.keepDetectedSalary);
     if (paycheck?.autoDetected) { paycheck.autoDetected.acknowledged = true; autosaveState(); render(); }
   }));
-  document.querySelectorAll("[data-undo-detected-salary]").forEach((button) => button.addEventListener("click", () => undoDetectedSalary(button.dataset.undoDetectedSalary)));
-  document.querySelectorAll("[data-plan-use-actual]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-undo-detected-salary").forEach((button) => button.addEventListener("click", () => undoDetectedSalary(button.dataset.undoDetectedSalary)));
+  withData("data-income-paycheck").forEach((select) => select.addEventListener("change", () => {
+    const check = (state.incomeChecks || []).find((item) => item.id === select.dataset.incomePaycheck);
+    if (check) check.paycheckId = select.value;
+    select.closest(".income-check").querySelector(".income-check-repeat").hidden = select.value !== "new";
+  }));
+  withData("data-income-recurrence").forEach((select) => select.addEventListener("change", () => {
+    const check = (state.incomeChecks || []).find((item) => item.id === select.dataset.incomeRecurrence);
+    if (check) check.recurrence = select.value;
+  }));
+  withData("data-income-yes").forEach((button) => button.addEventListener("click", () => void verifyIncomeCheck(button.dataset.incomeYes)));
+  withData("data-income-no").forEach((button) => button.addEventListener("click", () => rejectIncomeCheck(button.dataset.incomeNo)));
+  withData("data-plan-use-actual").forEach((button) => button.addEventListener("click", () => {
     const [lineId, amount] = button.dataset.planUseActual.split(":");
     state.budget.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === lineId) line.planned = Number(amount); }));
     dismissBudgetReminder(`plan:${lineId}`);
@@ -14741,8 +14837,8 @@ function bindViewEvents() {
     render();
     offerUndo(`Planned ${rows.length} line${rows.length === 1 ? "" : "s"} for ${monthLabel()}.`, () => revertPlannedLines(categoriesOfMonth(month), rows.map((row) => ({ id: row.id, set: row.planned, before: 0 }))), autosaveState);
   };
-  document.querySelectorAll("[data-watch-dismiss]").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(`watch:${button.dataset.watchDismiss}`)));
-  document.querySelectorAll("[data-fix-history]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-watch-dismiss").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(`watch:${button.dataset.watchDismiss}`)));
+  withData("data-fix-history").forEach((button) => button.addEventListener("click", () => {
     const row = budgetHistoryFixRows().find((item) => item.id === button.dataset.fixHistory);
     if (!row) return;
     const changed = [];
@@ -14756,38 +14852,38 @@ function bindViewEvents() {
     render();
     offerUndo(`${row.name} planned as paid in ${changed.length} earlier month${changed.length === 1 ? "" : "s"}.`, () => changed.forEach(({ month, set }) => revertPlannedLines(categoriesOfMonth(month), [{ id: row.id, set, before: 0 }])), autosaveState);
   }));
-  document.querySelectorAll("[data-fix-history-skip]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-fix-history-skip").forEach((button) => button.addEventListener("click", () => {
     state.budget.historyFixDismissed = [...new Set([...(state.budget.historyFixDismissed || []), button.dataset.fixHistorySkip])];
     autosaveState();
     render();
   }));
-  document.querySelectorAll("[data-fill-plan]").forEach((button) => button.addEventListener("click", () => fillMissingPlans([button.dataset.fillPlan])));
+  withData("data-fill-plan").forEach((button) => button.addEventListener("click", () => fillMissingPlans([button.dataset.fillPlan])));
   $("#fillAllMissingPlans")?.addEventListener("click", () => fillMissingPlans(budgetMissingPlanLines().map((row) => row.id)));
-  document.querySelectorAll("[data-fill-plan-skip]").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(`fill:${button.dataset.fillPlanSkip}`)));
-  document.querySelectorAll("[data-plan-keep]").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(`plan:${button.dataset.planKeep}`)));
-  document.querySelectorAll("[data-home-sync-link]").forEach((button) => button.addEventListener("click", () => syncLinkedAccount(button.dataset.homeSyncLink, addBankStreamRows)));
-  document.querySelectorAll("[data-ack-history-gap]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-fill-plan-skip").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(`fill:${button.dataset.fillPlanSkip}`)));
+  withData("data-plan-keep").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(`plan:${button.dataset.planKeep}`)));
+  withData("data-home-sync-link").forEach((button) => button.addEventListener("click", () => syncLinkedAccount(button.dataset.homeSyncLink, addBankStreamRows)));
+  withData("data-ack-history-gap").forEach((button) => button.addEventListener("click", () => {
     const acked = new Set(String(button.dataset.ackHistoryGap).split(","));
     state.historyGapNotices = (state.historyGapNotices || []).filter((notice) => !acked.has(notice.id));
     autosaveState();
     render();
   }));
-  document.querySelectorAll("[data-found-link]").forEach((button) => button.addEventListener("click", () => linkFoundRepayments(button.dataset.foundLink)));
-  document.querySelectorAll("[data-found-skip]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-found-link").forEach((button) => button.addEventListener("click", () => linkFoundRepayments(button.dataset.foundLink)));
+  withData("data-found-skip").forEach((button) => button.addEventListener("click", () => {
     const row = state.transactions[Number(button.dataset.foundSkip)];
     if (!row) return;
     row.paybackAutoDeclined = true;
     autosaveState();
     render();
   }));
-  document.querySelectorAll("[data-undo-auto-payback]").forEach((button) => button.addEventListener("click", () => undoAutoPayback(button.dataset.undoAutoPayback)));
-  document.querySelectorAll("[data-keep-auto-payback]").forEach((button) => button.addEventListener("click", () => keepAutoPayback(button.dataset.keepAutoPayback)));
-  document.querySelectorAll("[data-statement-gap-import]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-undo-auto-payback").forEach((button) => button.addEventListener("click", () => undoAutoPayback(button.dataset.undoAutoPayback)));
+  withData("data-keep-auto-payback").forEach((button) => button.addEventListener("click", () => keepAutoPayback(button.dataset.keepAutoPayback)));
+  withData("data-statement-gap-import").forEach((button) => button.addEventListener("click", () => {
     ledgerAccountFilter = button.dataset.statementGapImport;
     currentView = "transactions";
     render();
   }));
-  document.querySelectorAll("[data-statement-gap-idle]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-statement-gap-idle").forEach((button) => button.addEventListener("click", () => {
     const gap = currentStatementGaps().find((item) => item.accountId === button.dataset.statementGapIdle);
     if (!gap) return;
     state.statementGapIgnored ||= [];
@@ -14828,15 +14924,15 @@ function bindViewEvents() {
   });
 
   $("#homeSetupDismiss")?.addEventListener("click", () => { state.setupChecklist = { dismissed: true }; autosaveState(); render(); });
-  document.querySelectorAll("[data-do-next-view]").forEach((button) => button.addEventListener("click", () => goToViewAndRun(button.dataset.doNextView)));
-  document.querySelectorAll("[data-do-next-dismiss]").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(button.dataset.doNextDismiss)));
-  document.querySelectorAll("[data-do-next-scroll]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-do-next-view").forEach((button) => button.addEventListener("click", () => goToViewAndRun(button.dataset.doNextView)));
+  withData("data-do-next-dismiss").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(button.dataset.doNextDismiss)));
+  withData("data-do-next-scroll").forEach((button) => button.addEventListener("click", () => {
     const target = document.getElementById(button.dataset.doNextScroll);
     if (!target) return;
     target.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
     target.querySelector("select, button")?.focus({ preventScroll: true });
   }));
-  document.querySelectorAll("[data-air-line]").forEach((select) => select.addEventListener("change", async () => {
+  withData("data-air-line").forEach((select) => select.addEventListener("change", async () => {
     const index = Number(select.dataset.airLine);
     const transaction = state.transactions[index];
     if (!transaction || !select.value) return;
@@ -14854,7 +14950,7 @@ function bindViewEvents() {
     if (String(transaction.payee || "").trim()) learnPayeeLine(transaction.payee, transaction.lineId);
     return true;
   };
-  document.querySelectorAll("[data-air-ok]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-air-ok").forEach((button) => button.addEventListener("click", () => {
     const transaction = state.transactions[Number(button.dataset.airOk)];
     if (!confirmAiPick(transaction)) return;
     autosaveState();
@@ -14886,14 +14982,14 @@ function bindViewEvents() {
     }, autosaveState);
     render();
   };
-  document.querySelectorAll("[data-tax-auto-ok]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-tax-auto-ok").forEach((button) => button.addEventListener("click", () => {
     const transaction = state.transactions[Number(button.dataset.taxAutoOk)];
     if (!transaction?.autoTax) return;
     transaction.autoTax.confirmed = true;
     autosaveState();
     render();
   }));
-  document.querySelectorAll("[data-tax-auto-undo]").forEach((button) => button.addEventListener("click", () => undoTaxAuto([Number(button.dataset.taxAutoUndo)])));
+  withData("data-tax-auto-undo").forEach((button) => button.addEventListener("click", () => undoTaxAuto([Number(button.dataset.taxAutoUndo)])));
   document.querySelector("[data-tax-auto-ok-all]")?.addEventListener("click", () => {
     taxAutoReviewRows(state.transactions, dateKey(new Date())).forEach(({ transaction }) => { transaction.autoTax.confirmed = true; });
     autosaveState();
@@ -14909,7 +15005,7 @@ function bindViewEvents() {
     render();
     document.querySelector("#affordCard .afford-result")?.scrollIntoView({ block: "nearest" });
   });
-  document.querySelectorAll("[data-allowance-paid]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-allowance-paid").forEach((button) => button.addEventListener("click", () => {
     const key = button.dataset.allowancePaid;
     const today = dateKey(new Date());
     const person = allowanceOwed(state.calendar.chores, state.calendar.allowancePaid || {}, today).find((item) => item.key === key);
@@ -14926,7 +15022,7 @@ function bindViewEvents() {
       state.household.activity.shift();
     }, autosaveState);
   }));
-  document.querySelectorAll("[data-odd-ok]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-odd-ok").forEach((button) => button.addEventListener("click", () => {
     const id = button.dataset.oddOk;
     state.goals.reviewedCharges = [...(state.goals.reviewedCharges || []), id].slice(-200);
     autosaveState();
@@ -14943,7 +15039,7 @@ function bindViewEvents() {
   // Plan's own data-plan-task-check handler, which keys off planSelectedDate
   // — a value that only tracks whatever day the user last browsed to on the
   // Plan tab and could otherwise silently drift from "today" here on Home.
-  document.querySelectorAll("[data-home-plan-task-check]").forEach((checkbox) => {
+  withData("data-home-plan-task-check").forEach((checkbox) => {
     checkbox.addEventListener("change", () => {
       const task = privateData.plans.tasks.find((item) => item.id === checkbox.dataset.homePlanTaskCheck);
       if (!task) return;
@@ -14954,7 +15050,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-dismiss-reminder]").forEach((button) => {
+  withData("data-dismiss-reminder").forEach((button) => {
     button.addEventListener("click", () => dismissBudgetReminder(button.dataset.dismissReminder));
   });
 
@@ -14988,7 +15084,7 @@ function bindViewEvents() {
     autosaveState();
   });
 
-  document.querySelectorAll("[data-notes-view]").forEach((button) => {
+  withData("data-notes-view").forEach((button) => {
     button.addEventListener("click", () => {
       state.notes.activeView = button.dataset.notesView;
       state.notes.activeLabel = "";
@@ -14997,7 +15093,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-notes-label]").forEach((button) => {
+  withData("data-notes-label").forEach((button) => {
     button.addEventListener("click", () => {
       state.notes.activeView = "label";
       state.notes.activeLabel = button.dataset.notesLabel;
@@ -15036,7 +15132,7 @@ function bindViewEvents() {
     reopenNoteLabelsDialog();
   });
 
-  document.querySelectorAll("[data-rename-note-label]").forEach((form) => {
+  withData("data-rename-note-label").forEach((form) => {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const index = Number(form.dataset.renameNoteLabel);
@@ -15053,7 +15149,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-note-label]").forEach((button) => {
+  withData("data-delete-note-label").forEach((button) => {
     button.addEventListener("click", () => {
       const label = state.notes.labels[Number(button.dataset.deleteNoteLabel)];
       if (!label) return;
@@ -15100,7 +15196,7 @@ function bindViewEvents() {
 
   setupNoteComposerChecklist();
 
-  document.querySelectorAll("[data-note-title]").forEach((input) => {
+  withData("data-note-title").forEach((input) => {
     input.addEventListener("input", () => {
       const note = state.notes.entries.find((item) => item.id === input.dataset.noteTitle);
       if (!note) return;
@@ -15109,7 +15205,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-note-body]").forEach((input) => {
+  withData("data-note-body").forEach((input) => {
     input.addEventListener("input", () => {
       const note = state.notes.entries.find((item) => item.id === input.dataset.noteBody);
       if (!note) return;
@@ -15118,7 +15214,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-note-check]").forEach((input) => {
+  withData("data-note-check").forEach((input) => {
     input.addEventListener("change", () => {
       const [noteId, itemId] = input.dataset.noteCheck.split(":");
       const note = state.notes.entries.find((item) => item.id === noteId);
@@ -15130,7 +15226,7 @@ function bindViewEvents() {
   });
 
   autoGrowNoteCheckTexts(document.querySelectorAll("[data-note-check-text]"));
-  document.querySelectorAll("[data-note-check-text]").forEach((input) => {
+  withData("data-note-check-text").forEach((input) => {
     input.addEventListener("input", () => {
       autoGrowNoteCheckText(input);
       const [noteId, itemId] = input.dataset.noteCheckText.split(":");
@@ -15226,7 +15322,7 @@ function bindViewEvents() {
   // local sharedWithMeNotes cache is updated optimistically so the UI
   // reflects the change immediately; a failed request just re-loads from
   // the server and shows what actually happened.
-  document.querySelectorAll("[data-shared-note-title]").forEach((input) => {
+  withData("data-shared-note-title").forEach((input) => {
     input.addEventListener("blur", async () => {
       const shareId = input.dataset.sharedNoteTitle;
       const shared = sharedWithMeNotes?.find((item) => item.shareId === shareId);
@@ -15241,7 +15337,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-shared-note-body]").forEach((input) => {
+  withData("data-shared-note-body").forEach((input) => {
     input.addEventListener("blur", async () => {
       const shareId = input.dataset.sharedNoteBody;
       const shared = sharedWithMeNotes?.find((item) => item.shareId === shareId);
@@ -15256,7 +15352,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-shared-note-check]").forEach((input) => {
+  withData("data-shared-note-check").forEach((input) => {
     input.addEventListener("change", async () => {
       const [shareId, itemId] = input.dataset.sharedNoteCheck.split(":");
       const shared = sharedWithMeNotes?.find((item) => item.shareId === shareId);
@@ -15273,7 +15369,7 @@ function bindViewEvents() {
   });
 
   autoGrowNoteCheckTexts(document.querySelectorAll("[data-shared-note-check-text]"));
-  document.querySelectorAll("[data-shared-note-check-text]").forEach((input) => {
+  withData("data-shared-note-check-text").forEach((input) => {
     input.addEventListener("input", () => autoGrowNoteCheckText(input));
     input.addEventListener("keydown", (event) => {
       if (event.key !== "Enter") return;
@@ -15295,7 +15391,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-add-shared-note-item]").forEach((form) => {
+  withData("data-add-shared-note-item").forEach((form) => {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const shareId = form.dataset.addSharedNoteItem;
@@ -15315,7 +15411,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-shared-note-item]").forEach((button) => {
+  withData("data-delete-shared-note-item").forEach((button) => {
     button.addEventListener("click", async () => {
       const [shareId, itemId] = button.dataset.deleteSharedNoteItem.split(":");
       const shared = sharedWithMeNotes?.find((item) => item.shareId === shareId);
@@ -15330,7 +15426,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-note-label-toggle]").forEach((input) => {
+  withData("data-note-label-toggle").forEach((input) => {
     input.addEventListener("change", () => {
       const note = state.notes.entries.find((item) => item.id === input.dataset.noteLabelToggle);
       if (!note) return;
@@ -15344,7 +15440,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-add-note-item]").forEach((form) => {
+  withData("data-add-note-item").forEach((form) => {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const note = state.notes.entries.find((item) => item.id === form.dataset.addNoteItem);
@@ -15355,14 +15451,14 @@ function bindViewEvents() {
     });
   });
   // The ↳ button beside the box: the next items are added as sub-items of the last top-level item.
-  document.querySelectorAll("[data-note-add-sub-toggle]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-note-add-sub-toggle").forEach((button) => button.addEventListener("click", () => {
     const noteId = button.dataset.noteAddSubToggle;
     if (noteAddAsSub.has(noteId)) noteAddAsSub.delete(noteId); else noteAddAsSub.add(noteId);
     pendingNoteFocus = { noteId };
     render();
   }));
 
-  document.querySelectorAll("[data-note-item-input]").forEach((input) => {
+  withData("data-note-item-input").forEach((input) => {
     const suggestions = document.querySelector(`[data-note-item-suggestions="${input.dataset.noteItemInput}"]`);
     input.addEventListener("input", () => {
       const matches = matchingChecklistSuggestions(input.value);
@@ -15423,7 +15519,7 @@ function bindViewEvents() {
 
   closeNoteItemMenu(); // the rows it belonged to have just been redrawn
   if (fastTip && !fastTip.target.isConnected) hideFastTip(); // what it described has been redrawn
-  document.querySelectorAll("[data-note-item-menu]").forEach((button) => {
+  withData("data-note-item-menu").forEach((button) => {
     button.addEventListener("click", () => openNoteItemMenu(button));
   });
 
@@ -15449,7 +15545,7 @@ function bindViewEvents() {
       : moveChecklistItemToNote(from.checklist, target.note.checklist, draggedChecklistItem.itemId, target.itemId, target.after).destination;
     return next === from.checklist ? null : next.find((item) => item.id === draggedChecklistItem.itemId)?.parentId || "";
   };
-  document.querySelectorAll("[data-drag-checklist-item]").forEach((row) => {
+  withData("data-drag-checklist-item").forEach((row) => {
     row.addEventListener("dragstart", (event) => {
       const [noteId, itemId] = row.dataset.dragChecklistItem.split(":");
       draggedChecklistItem = { noteId, itemId };
@@ -15514,7 +15610,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-pin-note]").forEach((button) => {
+  withData("data-pin-note").forEach((button) => {
     button.addEventListener("click", () => {
       const note = state.notes.entries.find((item) => item.id === button.dataset.pinNote);
       if (!note) return;
@@ -15524,7 +15620,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-note-photo-upload]").forEach((input) => {
+  withData("data-note-photo-upload").forEach((input) => {
     input.addEventListener("change", async () => {
       const file = input.files?.[0];
       const noteId = input.dataset.notePhotoUpload;
@@ -15545,7 +15641,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-note-image-remove]").forEach((button) => {
+  withData("data-note-image-remove").forEach((button) => {
     button.addEventListener("click", async () => {
       if (!(await showConfirm("Remove this photo from the note? This cannot be undone.", { confirmLabel: "Remove" }))) return;
       try {
@@ -15558,7 +15654,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-archive-note]").forEach((button) => {
+  withData("data-archive-note").forEach((button) => {
     button.addEventListener("click", () => {
       const note = state.notes.entries.find((item) => item.id === button.dataset.archiveNote);
       if (!note) return;
@@ -15570,7 +15666,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-note-reminder-date]").forEach((input) => {
+  withData("data-note-reminder-date").forEach((input) => {
     input.addEventListener("change", () => {
       const note = state.notes.entries.find((item) => item.id === input.dataset.noteReminderDate);
       if (!note) return;
@@ -15583,7 +15679,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-note-reminder-time]").forEach((input) => {
+  withData("data-note-reminder-time").forEach((input) => {
     input.addEventListener("change", () => {
       const note = state.notes.entries.find((item) => item.id === input.dataset.noteReminderTime);
       if (!note) return;
@@ -15596,7 +15692,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-note-color]").forEach((select) => {
+  withData("data-note-color").forEach((select) => {
     select.addEventListener("change", () => {
       const note = state.notes.entries.find((item) => item.id === select.dataset.noteColor);
       if (!note) return;
@@ -15606,7 +15702,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-note-bill-link]").forEach((input) => {
+  withData("data-note-bill-link").forEach((input) => {
     input.addEventListener("change", () => {
       if (!input.checked) return;
       const note = state.notes.entries.find((item) => item.id === input.dataset.noteBillLink);
@@ -15620,12 +15716,12 @@ function bindViewEvents() {
   // Reordering: drag a card by its handle onto another card (it lands just before that one), or use Move earlier / later (keyboard and touch).
   const NOTE_DRAG_TYPE = "application/x-familyloop-note";
   const saveNoteOrder = () => { autosaveState(); render(); };
-  document.querySelectorAll("[data-note-items-toggle]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-note-items-toggle").forEach((button) => button.addEventListener("click", () => {
     const id = button.dataset.noteItemsToggle;
     if (noteItemsExpanded.has(id)) noteItemsExpanded.delete(id); else noteItemsExpanded.add(id);
     render();
   }));
-  document.querySelectorAll("[data-note-all-to-plan]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-note-all-to-plan").forEach((button) => button.addEventListener("click", () => {
     const noteId = button.dataset.noteAllToPlan;
     const wanted = planNoteItems(state.notes.entries, privateData.plans.tasks).filter((item) => item.noteId === noteId);
     if (!wanted.length) { showToast("Everything open in this note is already in Plan.", { type: "info" }); return; }
@@ -15637,12 +15733,12 @@ function bindViewEvents() {
     const ids = new Set(added.map((task) => task.id));
     offerUndo(`Sent ${added.length} item${added.length === 1 ? "" : "s"} to today's Plan.`, () => { privateData.plans.tasks = privateData.plans.tasks.filter((task) => !ids.has(task.id)); }, autosavePlans);
   }));
-  document.querySelectorAll("[data-note-add-text]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-note-add-text").forEach((button) => button.addEventListener("click", () => {
     noteBodyOpen.add(button.dataset.noteAddText);
     render();
     document.querySelector(`[data-note-body="${button.dataset.noteAddText}"]`)?.focus();
   }));
-  document.querySelectorAll("[data-note-drag-handle]").forEach((handle) => {
+  withData("data-note-drag-handle").forEach((handle) => {
     handle.addEventListener("dragstart", (event) => {
       event.dataTransfer.setData(NOTE_DRAG_TYPE, handle.dataset.noteDragHandle);
       event.dataTransfer.effectAllowed = "move";
@@ -15667,7 +15763,7 @@ function bindViewEvents() {
       else render();
     });
   });
-  document.querySelectorAll("[data-move-note]").forEach((button) => {
+  withData("data-move-note").forEach((button) => {
     button.addEventListener("click", () => {
       const [noteId, delta] = button.dataset.moveNote.split(":");
       if (moveNoteBy(state.notes.entries, visibleNotes().map((note) => note.id), noteId, Number(delta))) saveNoteOrder();
@@ -15675,7 +15771,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-duplicate-note]").forEach((button) => {
+  withData("data-duplicate-note").forEach((button) => {
     button.addEventListener("click", () => {
       const note = state.notes.entries.find((item) => item.id === button.dataset.duplicateNote);
       if (!note) return;
@@ -15703,14 +15799,14 @@ function bindViewEvents() {
   });
 
   // A buying list keeps what you already got in view (greyed, still tickable) instead of folding it away, so the list can be reused trip after trip.
-  document.querySelectorAll("[data-toggle-buying-list]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-toggle-buying-list").forEach((button) => button.addEventListener("click", () => {
     const note = state.notes.entries.find((item) => item.id === button.dataset.toggleBuyingList);
     if (!note) return;
     note.buyingList = !note.buyingList;
     autosaveState();
     render();
   }));
-  document.querySelectorAll("[data-toggle-note-checklist]").forEach((button) => {
+  withData("data-toggle-note-checklist").forEach((button) => {
     button.addEventListener("click", () => {
       const note = state.notes.entries.find((item) => item.id === button.dataset.toggleNoteChecklist);
       if (!note) return;
@@ -15720,14 +15816,14 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-share-note]").forEach((button) => {
+  withData("data-share-note").forEach((button) => {
     button.addEventListener("click", () => {
       const note = state.notes.entries.find((item) => item.id === button.dataset.shareNote);
       if (note) openShareNoteDialog(note);
     });
   });
 
-  document.querySelectorAll("[data-trash-note]").forEach((button) => {
+  withData("data-trash-note").forEach((button) => {
     button.addEventListener("click", () => {
       const note = state.notes.entries.find((item) => item.id === button.dataset.trashNote);
       if (!note) return;
@@ -15740,7 +15836,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-restore-note]").forEach((button) => {
+  withData("data-restore-note").forEach((button) => {
     button.addEventListener("click", () => {
       const note = state.notes.entries.find((item) => item.id === button.dataset.restoreNote);
       if (!note) return;
@@ -15751,7 +15847,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-note-forever]").forEach((button) => {
+  withData("data-delete-note-forever").forEach((button) => {
     button.addEventListener("click", () => {
       state.notes.entries = state.notes.entries.filter((note) => note.id !== button.dataset.deleteNoteForever);
       autosaveState();
@@ -15836,7 +15932,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-journal-date]").forEach((input) => {
+  withData("data-journal-date").forEach((input) => {
     input.addEventListener("change", () => {
       const entry = privateData.journal.entries.find((item) => item.id === input.dataset.journalDate);
       if (!entry) return;
@@ -15846,7 +15942,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-journal-title]").forEach((input) => {
+  withData("data-journal-title").forEach((input) => {
     input.addEventListener("input", () => {
       const entry = privateData.journal.entries.find((item) => item.id === input.dataset.journalTitle);
       if (!entry) return;
@@ -15855,7 +15951,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-journal-body]").forEach((input) => {
+  withData("data-journal-body").forEach((input) => {
     input.addEventListener("input", () => {
       const entry = privateData.journal.entries.find((item) => item.id === input.dataset.journalBody);
       if (!entry) return;
@@ -15864,7 +15960,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-journal-gratitude]").forEach((input) => {
+  withData("data-journal-gratitude").forEach((input) => {
     input.addEventListener("input", () => {
       const entry = privateData.journal.entries.find((item) => item.id === input.dataset.journalGratitude);
       if (!entry) return;
@@ -15873,7 +15969,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-mood-choice]").forEach((button) => {
+  withData("data-mood-choice").forEach((button) => {
     button.addEventListener("click", () => {
       const [groupId, mood] = button.dataset.moodChoice.split(":");
       const picker = button.closest(".mood-picker");
@@ -15901,7 +15997,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-journal-tags]").forEach((input) => {
+  withData("data-journal-tags").forEach((input) => {
     input.addEventListener("change", () => {
       const entry = privateData.journal.entries.find((item) => item.id === input.dataset.journalTags);
       if (!entry) return;
@@ -15911,7 +16007,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-journal-photo-input]").forEach((input) => {
+  withData("data-journal-photo-input").forEach((input) => {
     input.addEventListener("change", async () => {
       const entry = privateData.journal.entries.find((item) => item.id === input.dataset.journalPhotoInput);
       if (!entry) return;
@@ -15922,7 +16018,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-journal-photo]").forEach((button) => {
+  withData("data-delete-journal-photo").forEach((button) => {
     button.addEventListener("click", () => {
       const [entryId, photoId] = button.dataset.deleteJournalPhoto.split(":");
       const entry = privateData.journal.entries.find((item) => item.id === entryId);
@@ -15933,7 +16029,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-journal-entry]").forEach((button) => {
+  withData("data-delete-journal-entry").forEach((button) => {
     button.addEventListener("click", async () => {
       const entry = privateData.journal.entries.find((item) => item.id === button.dataset.deleteJournalEntry);
       const confirmed = await showConfirm("This permanently deletes this journal entry.", {
@@ -15948,21 +16044,21 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-edit-journal-entry]").forEach((button) => {
+  withData("data-edit-journal-entry").forEach((button) => {
     button.addEventListener("click", () => {
       journalEditingEntryId = button.dataset.editJournalEntry;
       render();
     });
   });
 
-  document.querySelectorAll("[data-done-journal-entry]").forEach((button) => {
+  withData("data-done-journal-entry").forEach((button) => {
     button.addEventListener("click", () => {
       journalEditingEntryId = null;
       render();
     });
   });
 
-  document.querySelectorAll("[data-journal-tag-filter]").forEach((button) => {
+  withData("data-journal-tag-filter").forEach((button) => {
     button.addEventListener("click", () => {
       journalActiveTagFilter = button.dataset.journalTagFilter;
       render();
@@ -16044,22 +16140,22 @@ function bindViewEvents() {
 
   // ---- Journal: filters, the little calendar, stars, long entries, export
   $("[data-journal-starred-filter]")?.addEventListener("click", () => { journalStarredOnly = !journalStarredOnly; captureJournalComposerDraft(); render(); });
-  document.querySelectorAll("[data-journal-mood-filter]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-journal-mood-filter").forEach((button) => button.addEventListener("click", () => {
     journalMoodFilter = journalMoodFilter === button.dataset.journalMoodFilter ? "" : button.dataset.journalMoodFilter;
     captureJournalComposerDraft();
     render();
   }));
-  document.querySelectorAll("[data-journal-clear-filters]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-journal-clear-filters").forEach((button) => button.addEventListener("click", () => {
     journalSearchQuery = ""; journalActiveTagFilter = ""; journalMoodFilter = ""; journalStarredOnly = false; journalDayFilter = "";
     captureJournalComposerDraft();
     render();
   }));
-  document.querySelectorAll("[data-journal-day-filter]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-journal-day-filter").forEach((button) => button.addEventListener("click", () => {
     journalDayFilter = button.dataset.journalDayFilter;
     captureJournalComposerDraft();
     render();
   }));
-  document.querySelectorAll("[data-journal-cal-nav]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-journal-cal-nav").forEach((button) => button.addEventListener("click", () => {
     const today = dateKey(new Date());
     const [year, month] = (journalCalMonth || today.slice(0, 7)).split("-").map(Number);
     const moved = new Date(year, month - 1 + Number(button.dataset.journalCalNav), 1);
@@ -16067,7 +16163,7 @@ function bindViewEvents() {
     captureJournalComposerDraft();
     render();
   }));
-  document.querySelectorAll("[data-journal-cal-day]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-journal-cal-day").forEach((button) => button.addEventListener("click", () => {
     const day = button.dataset.journalCalDay;
     const has = privateData.journal.entries.some((entry) => entry.entryDate === day);
     captureJournalComposerDraft();
@@ -16079,7 +16175,7 @@ function bindViewEvents() {
     if (body) { body.scrollIntoView({ block: "center", behavior: "smooth" }); body.focus(); }
     showToast(`Writing an entry for ${journalEntryFullDateLabel(day)}.`, { type: "info", duration: 2500 });
   }));
-  document.querySelectorAll("[data-journal-star]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-journal-star").forEach((button) => button.addEventListener("click", () => {
     const entry = privateData.journal.entries.find((item) => item.id === button.dataset.journalStar);
     if (!entry) return;
     entry.starred = !entry.starred;
@@ -16087,7 +16183,7 @@ function bindViewEvents() {
     autosaveJournal();
     render();
   }));
-  document.querySelectorAll("[data-journal-expand]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-journal-expand").forEach((button) => button.addEventListener("click", () => {
     const id = button.dataset.journalExpand;
     if (journalExpandedEntries.has(id)) journalExpandedEntries.delete(id); else journalExpandedEntries.add(id);
     captureJournalComposerDraft();
@@ -16102,7 +16198,7 @@ function bindViewEvents() {
     downloadZipFile(`journal-${dateKey(new Date())}.zip`, journalZipFiles(entries));
   });
 
-  document.querySelectorAll("[data-plan-roll-over]").forEach((button) => button.addEventListener("click", moveUnfinishedPlanTasksToToday));
+  withData("data-plan-roll-over").forEach((button) => button.addEventListener("click", moveUnfinishedPlanTasksToToday));
   const addPlanTasksForToday = (items) => {
     const today = dateKey(new Date());
     items.forEach((item) => privateData.plans.tasks.push({
@@ -16121,15 +16217,15 @@ function bindViewEvents() {
     const open = (note?.checklist || []).filter((entry) => !entry.done && String(entry.text || "").trim());
     addPlanTasksForToday(open.map((entry) => ({ title: entry.text.trim() })));
   });
-  document.querySelectorAll("[data-plan-tab]").forEach((button) => button.addEventListener("click", () => { planTab = button.dataset.planTab; planEditingDailyTaskId = null; render(); }));
-  document.querySelectorAll("[data-plan-subtasks-toggle]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-plan-tab").forEach((button) => button.addEventListener("click", () => { planTab = button.dataset.planTab; planEditingDailyTaskId = null; render(); }));
+  withData("data-plan-subtasks-toggle").forEach((button) => button.addEventListener("click", () => {
     planSubtasksOpen.add(button.dataset.planSubtasksToggle);
     render();
     document.querySelector(`[data-add-plan-subtask="${button.dataset.planSubtasksToggle}"] input`)?.focus();
   }));
   $("#planDoneGroup")?.addEventListener("toggle", (event) => { planDoneOpen = event.currentTarget.open; });
   $("#planSchool")?.addEventListener("toggle", (event) => { planSchoolOpen = event.currentTarget.open; if (planSchoolOpen && newCanvasAnnouncements().length) { markCanvasAnnouncementsSeen(); renderNotificationBell(); } });
-  document.querySelectorAll("[data-canvas-auto]").forEach((box) => box.addEventListener("change", () => {
+  withData("data-canvas-auto").forEach((box) => box.addEventListener("change", () => {
     privateData.plans.canvasAuto = { ...(privateData.plans.canvasAuto || {}), [box.dataset.canvasAuto]: box.checked };
     autosavePlans();
     if (box.checked) runCanvasAutoAdd();
@@ -16166,7 +16262,7 @@ function bindViewEvents() {
       render();
     }
   });
-  document.querySelectorAll("[data-canvas-remove]").forEach((button) => button.addEventListener("click", async () => {
+  withData("data-canvas-remove").forEach((button) => button.addEventListener("click", async () => {
     const feed = canvasFeedList().find((item) => item.id === button.dataset.canvasRemove);
     if (!feed) return;
     const ok = await showConfirm(`Remove ${feed.child}'s ${feed.kind === "calendar" ? "assignments" : `${feed.label} announcements`} from Canvas? To connect it again you will need to paste the link from Canvas again.`, { title: "Remove Canvas link", confirmLabel: "Remove" });
@@ -16178,7 +16274,7 @@ function bindViewEvents() {
       render();
     } catch (error) { showToast(error.message || "Could not remove that link."); }
   }));
-  document.querySelectorAll("[data-canvas-assignment-add]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-canvas-assignment-add").forEach((button) => button.addEventListener("click", () => {
     const wanted = new Set(Array.from({ length: 14 }, (_, index) => planShiftDateKey(dateKey(new Date()), index)));
     const item = planCanvasItems(wanted).find((candidate) => planCalendarTaskKey(candidate) === button.dataset.canvasAssignmentAdd);
     if (item) addCalendarItemsToPlan([item]);
@@ -16195,7 +16291,7 @@ function bindViewEvents() {
     showToast(event.target.checked ? "You'll be told when a document is about to expire." : "Expiry reminders are off.", { type: "info" });
     render();
   });
-  document.querySelectorAll("[data-alert-channel]").forEach((box) => box.addEventListener("change", () => {
+  withData("data-alert-channel").forEach((box) => box.addEventListener("change", () => {
     const [flag, channel] = box.dataset.alertChannel.split(":");
     const current = notificationChannelsFor(flag);
     const next = { ...current, [channel]: box.checked };
@@ -16265,7 +16361,7 @@ function bindViewEvents() {
     try { await navigator.clipboard.writeText(text); showToast("This week's school summary is copied.", { type: "info" }); } catch (_error) { showToast("Could not copy it. Try again, or allow clipboard access.", { type: "error" }); }
   });
   $("#canvasRefreshButton")?.addEventListener("click", () => { canvasData.loadedAt = 0; void loadCanvasItems(true); render(); });
-  document.querySelectorAll("[data-canvas-announcement-to-plan]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-canvas-announcement-to-plan").forEach((button) => button.addEventListener("click", () => {
     const item = (canvasData.announcements || [])[Number(button.dataset.canvasAnnouncementToPlan)];
     if (!item) return;
     const today = dateKey(new Date());
@@ -16283,10 +16379,10 @@ function bindViewEvents() {
     const ids = new Set(added.map((task) => task.id));
     offerUndo(`Added ${added.length} item${added.length === 1 ? "" : "s"} from Calendar to Plan.`, () => { privateData.plans.tasks = privateData.plans.tasks.filter((task) => !ids.has(task.id)); }, autosavePlans);
   };
-  document.querySelectorAll("[data-plan-add-calendar]").forEach((button) => {
+  withData("data-plan-add-calendar").forEach((button) => {
     button.addEventListener("click", () => addCalendarItemsToPlan(planCalendarItems(planSelectedDate, 7).filter((item) => planCalendarTaskKey(item) === button.dataset.planAddCalendar)));
   });
-  document.querySelectorAll("[data-plan-add-calendar-day]").forEach((button) => {
+  withData("data-plan-add-calendar-day").forEach((button) => {
     button.addEventListener("click", () => addCalendarItemsToPlan(planCalendarItemsNotAdded(planCalendarItems(planSelectedDate, 7), privateData.plans.tasks).filter((item) => item.date === button.dataset.planAddCalendarDay)));
   });
   $("#planFromNotes")?.addEventListener("toggle", (event) => { planNotesOpen = event.currentTarget.open; });
@@ -16301,13 +16397,13 @@ function bindViewEvents() {
     const ids = new Set(added.map((task) => task.id));
     offerUndo(`Added ${added.length} item${added.length === 1 ? "" : "s"} from Notes to Plan.`, () => { privateData.plans.tasks = privateData.plans.tasks.filter((task) => !ids.has(task.id)); }, autosavePlans);
   };
-  document.querySelectorAll("[data-plan-add-note]").forEach((button) => {
+  withData("data-plan-add-note").forEach((button) => {
     button.addEventListener("click", () => addNoteItemsToPlan(planNoteItems(state.notes?.entries || [], privateData.plans.tasks).filter((item) => item.key === button.dataset.planAddNote)));
   });
-  document.querySelectorAll("[data-plan-add-note-all]").forEach((button) => {
+  withData("data-plan-add-note-all").forEach((button) => {
     button.addEventListener("click", () => addNoteItemsToPlan(planNoteItems(state.notes?.entries || [], privateData.plans.tasks).filter((item) => item.noteId === button.dataset.planAddNoteAll)));
   });
-  document.querySelectorAll("[data-plan-open-source]").forEach((button) => {
+  withData("data-plan-open-source").forEach((button) => {
     button.addEventListener("click", () => {
       const [kind, ...rest] = button.dataset.planOpenSource.split(":");
       if (kind === "bill") void goToViewAndRun("bills", () => {});
@@ -16316,7 +16412,7 @@ function bindViewEvents() {
     });
   });
   $("#planLogPanel")?.addEventListener("toggle", (event) => { planLogOpen = event.currentTarget.open; });
-  document.querySelectorAll("[data-plan-day]").forEach((button) => {
+  withData("data-plan-day").forEach((button) => {
     button.addEventListener("click", () => {
       const date = new Date(`${planSelectedDate}T00:00:00`);
       planEditingDailyTaskId = null;
@@ -16331,7 +16427,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-plan-select-day]").forEach((button) => {
+  withData("data-plan-select-day").forEach((button) => {
     button.addEventListener("click", () => {
       planEditingDailyTaskId = null;
       planEditingActualLogId = null;
@@ -16359,7 +16455,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-edit-actual-log]").forEach((block) => {
+  withData("data-edit-actual-log").forEach((block) => {
     const toggleEditor = () => {
       const logId = block.dataset.editActualLog;
       if (planEditingActualLogId === logId) {
@@ -16452,7 +16548,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-plan-task-check]").forEach((checkbox) => {
+  withData("data-plan-task-check").forEach((checkbox) => {
     checkbox.addEventListener("change", () => {
       const task = privateData.plans.tasks.find((item) => item.id === checkbox.dataset.planTaskCheck);
       if (!task) return;
@@ -16471,7 +16567,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-plan-task-title]").forEach((input) => {
+  withData("data-plan-task-title").forEach((input) => {
     input.addEventListener("input", () => {
       const task = privateData.plans.tasks.find((item) => item.id === input.dataset.planTaskTitle);
       if (!task) return;
@@ -16480,7 +16576,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-plan-task-goal]").forEach((select) => {
+  withData("data-plan-task-goal").forEach((select) => {
     select.addEventListener("change", () => {
       const task = privateData.plans.tasks.find((item) => item.id === select.dataset.planTaskGoal);
       if (!task) return;
@@ -16490,7 +16586,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-add-plan-subtask]").forEach((form) => {
+  withData("data-add-plan-subtask").forEach((form) => {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const input = form.querySelector('input[name="text"]');
@@ -16504,7 +16600,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-plan-subtask-check]").forEach((checkbox) => {
+  withData("data-plan-subtask-check").forEach((checkbox) => {
     checkbox.addEventListener("change", () => {
       const [taskId, subtaskId] = checkbox.dataset.planSubtaskCheck.split(":");
       const task = privateData.plans.tasks.find((item) => item.id === taskId);
@@ -16516,7 +16612,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-plan-subtask]").forEach((button) => {
+  withData("data-delete-plan-subtask").forEach((button) => {
     button.addEventListener("click", () => {
       const [taskId, subtaskId] = button.dataset.deletePlanSubtask.split(":");
       const task = privateData.plans.tasks.find((item) => item.id === taskId);
@@ -16558,7 +16654,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-plan-resize]").forEach((handle) => {
+  withData("data-plan-resize").forEach((handle) => {
     handle.addEventListener("pointerdown", (event) => {
       event.stopPropagation();
       const block = handle.closest(".plan-timeline-block");
@@ -16591,14 +16687,14 @@ function bindViewEvents() {
   // Opens the same edit form a scheduled timeline block uses (title,
   // start time, duration, repeat) pre-filled for this task, so an
   // unscheduled item can be given a start time without recreating it.
-  document.querySelectorAll("[data-schedule-plan-task]").forEach((button) => {
+  withData("data-schedule-plan-task").forEach((button) => {
     button.addEventListener("click", () => {
       planEditingDailyTaskId = button.dataset.schedulePlanTask;
       render();
     });
   });
 
-  document.querySelectorAll("[data-delete-plan-task]").forEach((button) => {
+  withData("data-delete-plan-task").forEach((button) => {
     button.addEventListener("click", () => {
       const planTaskIndex = privateData.plans.tasks.findIndex((task) => task.id === button.dataset.deletePlanTask);
       const removedPlanTask = planTaskIndex >= 0 ? privateData.plans.tasks[planTaskIndex] : null;
@@ -16612,7 +16708,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-budget-line]").forEach((input) => {
+  withData("data-budget-line").forEach((input) => {
     input.addEventListener("input", () => {
       if (input.readOnly) return;
       const [categoryIndex, lineIndex] = input.dataset.budgetLine.split(":").map(Number);
@@ -16626,7 +16722,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-toggle-rollover]").forEach((button) => {
+  withData("data-toggle-rollover").forEach((button) => {
     button.addEventListener("click", () => {
       const [categoryIndex, lineIndex] = button.dataset.toggleRollover.split(":").map(Number);
       const line = state.budget.categories[categoryIndex].lines[lineIndex];
@@ -16636,7 +16732,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-enable-recurring-budget]").forEach((button) => {
+  withData("data-enable-recurring-budget").forEach((button) => {
     button.addEventListener("click", () => {
       const [categoryIndex, lineIndex] = button.dataset.enableRecurringBudget.split(":").map(Number);
       const line = state.budget.categories[categoryIndex]?.lines[lineIndex];
@@ -16655,7 +16751,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-disable-recurring-budget]").forEach((button) => {
+  withData("data-disable-recurring-budget").forEach((button) => {
     button.addEventListener("click", () => {
       const [categoryIndex, lineIndex] = button.dataset.disableRecurringBudget.split(":").map(Number);
       const line = state.budget.categories[categoryIndex]?.lines[lineIndex];
@@ -16666,7 +16762,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-budget-recurring-amount]").forEach((input) => {
+  withData("data-budget-recurring-amount").forEach((input) => {
     input.addEventListener("input", () => {
       const [categoryIndex, lineIndex] = input.dataset.budgetRecurringAmount.split(":").map(Number);
       const line = state.budget.categories[categoryIndex]?.lines[lineIndex];
@@ -16680,7 +16776,7 @@ function bindViewEvents() {
     input.addEventListener("change", () => render());
   });
 
-  document.querySelectorAll("[data-budget-recurring-frequency]").forEach((select) => {
+  withData("data-budget-recurring-frequency").forEach((select) => {
     select.addEventListener("change", () => {
       const [categoryIndex, lineIndex] = select.dataset.budgetRecurringFrequency.split(":").map(Number);
       const line = state.budget.categories[categoryIndex]?.lines[lineIndex];
@@ -16694,7 +16790,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-budget-recurring-due-date]").forEach((input) => {
+  withData("data-budget-recurring-due-date").forEach((input) => {
     const [categoryIndex, lineIndex] = input.dataset.budgetRecurringDueDate.split(":").map(Number);
     input.addEventListener("input", () => {
       // A native date input reports "" while any segment (e.g. the year) is
@@ -16726,7 +16822,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-budget-line-name]").forEach((input) => {
+  withData("data-budget-line-name").forEach((input) => {
     input.addEventListener("input", () => {
       const [categoryIndex, lineIndex] = input.dataset.budgetLineName.split(":").map(Number);
       state.budget.categories[categoryIndex].lines[lineIndex].name = input.value || "Subcategory";
@@ -16739,7 +16835,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-budget-category-name]").forEach((input) => {
+  withData("data-budget-category-name").forEach((input) => {
     input.addEventListener("input", () => {
       const categoryIndex = Number(input.dataset.budgetCategoryName);
       state.budget.categories[categoryIndex].name = input.value || "Category";
@@ -16752,7 +16848,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-budget-due-date]").forEach((input) => {
+  withData("data-budget-due-date").forEach((input) => {
     input.addEventListener("input", () => {
       const [categoryIndex, lineIndex] = input.dataset.budgetDueDate.split(":").map(Number);
       state.budget.categories[categoryIndex].lines[lineIndex].dueDay = dueDayFromDate(input.value);
@@ -16763,7 +16859,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-budget-line-owner]").forEach((select) => {
+  withData("data-budget-line-owner").forEach((select) => {
     select.addEventListener("change", () => {
       const [categoryIndex, lineIndex] = select.dataset.budgetLineOwner.split(":").map(Number);
       state.budget.categories[categoryIndex].lines[lineIndex].ownerId = select.value || null;
@@ -16771,14 +16867,14 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-budget-member-filter]").forEach((button) => {
+  withData("data-budget-member-filter").forEach((button) => {
     button.addEventListener("click", () => {
       budgetMemberFilter = button.dataset.budgetMemberFilter;
       render();
     });
   });
 
-  document.querySelectorAll("[data-income-amount]").forEach((input) => {
+  withData("data-income-amount").forEach((input) => {
     input.addEventListener("input", () => {
       const index = Number(input.dataset.incomeAmount);
       state.paychecks[index].amount = Number(input.value || 0);
@@ -16791,7 +16887,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-income-name]").forEach((input) => {
+  withData("data-income-name").forEach((input) => {
     input.addEventListener("input", () => {
       state.paychecks[Number(input.dataset.incomeName)].name = input.value || "Income";
       autosaveState();
@@ -16803,7 +16899,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-income-recurrence]").forEach((select) => {
+  withData("data-income-recurrence").forEach((select) => {
     select.addEventListener("change", () => {
       const paycheck = state.paychecks[Number(select.dataset.incomeRecurrence)];
       if (paycheck) paycheck.recurrence = select.value;
@@ -17022,7 +17118,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-add-line-category]").forEach((button) => {
+  withData("data-add-line-category").forEach((button) => {
     button.addEventListener("click", () => {
       const category = state.budget.categories[Number(button.dataset.addLineCategory)];
       category.lines.push({ id: uniqueId(category.name), name: "New subcategory", planned: 0, dueDay: null });
@@ -17120,7 +17216,7 @@ function bindViewEvents() {
     $("#transactionSubcategoryMenu").hidden = true;
   });
 
-  document.querySelectorAll("[data-delete-line]").forEach((button) => {
+  withData("data-delete-line").forEach((button) => {
     button.addEventListener("click", () => {
       const [categoryIndex, lineIndex] = button.dataset.deleteLine.split(":").map(Number);
       const line = state.budget.categories[categoryIndex].lines[lineIndex];
@@ -17135,7 +17231,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-category]").forEach((button) => {
+  withData("data-delete-category").forEach((button) => {
     button.addEventListener("click", () => {
       const categoryIndex = Number(button.dataset.deleteCategory);
       const category = state.budget.categories[categoryIndex];
@@ -17271,7 +17367,7 @@ function bindViewEvents() {
     render();
   });
   $("#postDateFixAccount")?.addEventListener("change", (event) => { postDateFixPlan.accountId = event.currentTarget.value; replanPostDateFix(); render(); });
-  document.querySelectorAll("[data-post-date-fix]").forEach((box) => box.addEventListener("change", () => {
+  withData("data-post-date-fix").forEach((box) => box.addEventListener("change", () => {
     const index = Number(box.dataset.postDateFix);
     if (box.checked) postDateFixPlan.picked.add(index); else postDateFixPlan.picked.delete(index);
     render();
@@ -17384,7 +17480,7 @@ function bindViewEvents() {
     }
     render();
   });
-  document.querySelectorAll("[data-bank-check-pick]").forEach((box) => box.addEventListener("change", () => {
+  withData("data-bank-check-pick").forEach((box) => box.addEventListener("change", () => {
     const missing = (bankCheckResult()?.items || []).filter((item) => item.status === "missing");
     const row = missing[Number(box.dataset.bankCheckPick)]?.row;
     if (!row) return;
@@ -17399,7 +17495,7 @@ function bindViewEvents() {
     addBankStreamRows(missing, { name: bank ? "the bank check" : bankCheck.fileName || "statement" }, bank ? "linked-import" : "csv-import", "", { accountId: bankCheck.accountId });
   });
 
-  document.querySelectorAll("[data-sort-transactions]").forEach((button) => {
+  withData("data-sort-transactions").forEach((button) => {
     button.addEventListener("click", () => {
       const field = button.dataset.sortTransactions;
       if (transactionSort.field === field) {
@@ -17411,7 +17507,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-sort-bank-stream]").forEach((button) => {
+  withData("data-sort-bank-stream").forEach((button) => {
     button.addEventListener("click", () => {
       const field = button.dataset.sortBankStream;
       if (bankStreamSort.field === field) {
@@ -17423,7 +17519,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-switch-budget-month]").forEach((button) => {
+  withData("data-switch-budget-month").forEach((button) => {
     button.addEventListener("click", () => {
       switchBudgetMonth(button.dataset.switchBudgetMonth);
       autosaveState();
@@ -17476,7 +17572,7 @@ function bindViewEvents() {
   $("#ledgerShowAll")?.addEventListener("click", () => { ledgerRowLimit = Infinity; render(); });
   $("#ledgerNeedsCategoryButton")?.addEventListener("click", () => { ledgerNeedsCategoryOnly = !ledgerNeedsCategoryOnly; render(); });
   $("#ledgerNeedsCategoryClear")?.addEventListener("click", () => { ledgerNeedsCategoryOnly = false; render(); });
-  document.querySelectorAll("[data-assign-unassigned]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-assign-unassigned").forEach((button) => button.addEventListener("click", () => {
     ledgerNeedsCategoryOnly = true;
     ledgerAccountFilter = "";
     ledgerAllMonths = false;
@@ -17501,7 +17597,7 @@ function bindViewEvents() {
   });
 
   // A subcategory in the Category report opens its transactions in the editable list below.
-  document.querySelectorAll("[data-report-line]").forEach((button) => {
+  withData("data-report-line").forEach((button) => {
     button.addEventListener("click", () => {
       reportsSelectedCategoryLine = `line:${button.dataset.reportLine}`;
       if (reportsCardFilter === "category") reportsCardFilter = "all";
@@ -17520,7 +17616,7 @@ function bindViewEvents() {
     bar.querySelector("[data-reports-picked-count]").textContent = `${picked} selected`;
     bar.querySelector("[data-reports-pick-all]").checked = movable.length > 0 && picked === movable.length;
   };
-  document.querySelectorAll("[data-reports-pick]").forEach((box) => {
+  withData("data-reports-pick").forEach((box) => {
     box.addEventListener("change", () => {
       const transaction = reportsListRows[box.dataset.reportsPick]?.[Number(box.dataset.row)];
       if (!transaction) return;
@@ -17528,7 +17624,7 @@ function bindViewEvents() {
       syncReportsBulk(box.dataset.reportsPick);
     });
   });
-  document.querySelectorAll("[data-reports-pick-all]").forEach((all) => {
+  withData("data-reports-pick-all").forEach((all) => {
     all.addEventListener("change", () => {
       const key = all.dataset.reportsPickAll;
       document.querySelectorAll(`[data-reports-pick="${key}"]`).forEach((box) => {
@@ -17540,7 +17636,7 @@ function bindViewEvents() {
       syncReportsBulk(key);
     });
   });
-  document.querySelectorAll("[data-reports-bulk-apply]").forEach((button) => {
+  withData("data-reports-bulk-apply").forEach((button) => {
     button.addEventListener("click", () => {
       const key = button.dataset.reportsBulkApply;
       const lineId = button.closest("[data-reports-bulk]").querySelector("[data-reports-bulk-line]").value;
@@ -17562,7 +17658,7 @@ function bindViewEvents() {
   // Ribbon, node rect, and label text each carry the same data-sankey-lines
   // (that segment's comma-joined line ids) so any part of a segment is
   // clickable, not just the thin node bar.
-  document.querySelectorAll("[data-sankey-lines]").forEach((el) => {
+  withData("data-sankey-lines").forEach((el) => {
     el.addEventListener("click", () => {
       const key = el.dataset.sankeyLines;
       reportsPickedRows.clear();
@@ -17571,7 +17667,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-bills-filter]").forEach((button) => {
+  withData("data-bills-filter").forEach((button) => {
     button.addEventListener("click", () => {
       billsFilter = button.dataset.billsFilter;
       render();
@@ -17579,7 +17675,7 @@ function bindViewEvents() {
   });
   // "Not a bill": the budget line stays, it just stops being listed (and counted) as a bill. An automatic recurring-bill setting is switched off
   // too, or it would put the due day straight back. Undo restores both.
-  document.querySelectorAll("[data-bills-not-a-bill]").forEach((button) => {
+  withData("data-bills-not-a-bill").forEach((button) => {
     button.addEventListener("click", () => {
       const line = state.budget.categories.flatMap((category) => category.lines).find((item) => item.id === button.dataset.billsNotABill);
       if (!line) return;
@@ -17594,13 +17690,13 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-bills-mark-paid]").forEach((button) => {
+  withData("data-bills-mark-paid").forEach((button) => {
     button.addEventListener("click", () => {
       dismissBudgetReminder(`bill:${button.dataset.billsMarkPaid}`);
     });
   });
 
-  document.querySelectorAll("[data-reports-scope-type]").forEach((button) => {
+  withData("data-reports-scope-type").forEach((button) => {
     button.addEventListener("click", () => {
       const type = button.dataset.reportsScopeType;
       if (type === "month") reportsScope = { type: "month", month: state.budget.month };
@@ -17609,7 +17705,7 @@ function bindViewEvents() {
       render();
     });
   });
-  document.querySelectorAll("[data-tax-suggest-add]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-tax-suggest-add").forEach((button) => button.addEventListener("click", () => {
     const scope = currentReportsScope();
     const row = taxTagSuggestions(state.transactions, scope.year, state.goals.dismissedTaxTags || []).find((item) => item.key === button.dataset.taxSuggestAdd);
     if (!row) return;
@@ -17619,7 +17715,7 @@ function bindViewEvents() {
     render();
     offerUndo(`Tagged ${row.count} ${row.payee} charge${row.count === 1 ? "" : "s"} as ${row.tag}.`, () => { taggedRows.forEach((tagged) => { const tx = findLedgerRow(state.transactions, tagged); if (tx) tx.tags = (tx.tags || []).filter((tag) => tag !== row.tag); }); }, autosaveState);
   }));
-  document.querySelectorAll("[data-tax-suggest-no]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-tax-suggest-no").forEach((button) => button.addEventListener("click", () => {
     const key = button.dataset.taxSuggestNo;
     state.goals.dismissedTaxTags = [...(state.goals.dismissedTaxTags || []), key].slice(-300);
     autosaveState();
@@ -17650,25 +17746,25 @@ function bindViewEvents() {
       render();
     });
   }
-  document.querySelectorAll("[data-reports-density]").forEach((button) => {
+  withData("data-reports-density").forEach((button) => {
     button.addEventListener("click", () => {
       reportsDensity = button.dataset.reportsDensity;
       render();
     });
   });
-  document.querySelectorAll("[data-reports-theme]").forEach((button) => {
+  withData("data-reports-theme").forEach((button) => {
     button.addEventListener("click", () => {
       reportsColorTheme = button.dataset.reportsTheme;
       render();
     });
   });
-  document.querySelectorAll("[data-reports-category-style]").forEach((button) => {
+  withData("data-reports-category-style").forEach((button) => {
     button.addEventListener("click", () => {
       reportsCategoryStyle = button.dataset.reportsCategoryStyle;
       render();
     });
   });
-  document.querySelectorAll("[data-toggle-category-ring]").forEach((button) => {
+  withData("data-toggle-category-ring").forEach((button) => {
     button.addEventListener("click", () => {
       const key = button.dataset.toggleCategoryRing;
       reportsExpandedRingCategory = reportsExpandedRingCategory === key ? null : key;
@@ -17696,7 +17792,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-bank-stream-payee]").forEach((input) => {
+  withData("data-bank-stream-payee").forEach((input) => {
     input.addEventListener("input", () => {
       const draft = (state.transactionInboxDrafts || []).find((item) => item.id === input.dataset.bankStreamPayee);
       if (draft) draft.payee = input.value;
@@ -17704,7 +17800,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-bank-stream-date]").forEach((input) => {
+  withData("data-bank-stream-date").forEach((input) => {
     input.addEventListener("change", () => {
       const draft = (state.transactionInboxDrafts || []).find((item) => item.id === input.dataset.bankStreamDate);
       if (!draft || !input.value) return;
@@ -17719,7 +17815,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-bank-stream-amount]").forEach((input) => {
+  withData("data-bank-stream-amount").forEach((input) => {
     input.addEventListener("input", () => {
       const draft = (state.transactionInboxDrafts || []).find((item) => item.id === input.dataset.bankStreamAmount);
       if (draft) draft.amount = storedTransactionAmount(input.value, draft.accountId);
@@ -17728,7 +17824,7 @@ function bindViewEvents() {
     input.addEventListener("change", () => render());
   });
 
-  document.querySelectorAll("[data-bank-stream-line]").forEach((select) => {
+  withData("data-bank-stream-line").forEach((select) => {
     select.addEventListener("change", () => {
       const draft = (state.transactionInboxDrafts || []).find((item) => item.id === select.dataset.bankStreamLine);
       if (draft) {
@@ -17762,7 +17858,7 @@ function bindViewEvents() {
 
   document.querySelector("[data-open-learned-rules]")?.addEventListener("click", () => goToViewAndRun("profile", () => $("#learnedRulesCard")?.scrollIntoView({ behavior: "smooth", block: "start" })));
 
-  document.querySelectorAll("[data-remove-removal-rule]").forEach((button) => {
+  withData("data-remove-removal-rule").forEach((button) => {
     button.addEventListener("click", () => {
       removeRemovalRule(state, button.dataset.removeRemovalRule);
       autosaveState();
@@ -17770,7 +17866,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-remove-category-rule]").forEach((button) => {
+  withData("data-remove-category-rule").forEach((button) => {
     button.addEventListener("click", () => {
       button.dataset.removeCategoryRule.split(",").forEach((key) => {
         delete (state.transactionCategorizationRules || {})[key];
@@ -17781,7 +17877,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-toggle-categorization-rule]").forEach((button) => {
+  withData("data-toggle-categorization-rule").forEach((button) => {
     button.addEventListener("click", () => {
       const draft = (state.transactionInboxDrafts || []).find((item) => item.id === button.dataset.toggleCategorizationRule);
       if (!draft || !draft.lineId) return;
@@ -17792,7 +17888,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-ai-suggest-line]").forEach((button) => {
+  withData("data-ai-suggest-line").forEach((button) => {
     button.addEventListener("click", async () => {
       const draft = (state.transactionInboxDrafts || []).find((item) => item.id === button.dataset.aiSuggestLine);
       if (!draft) return;
@@ -17817,7 +17913,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-ai-suggest-account]").forEach((button) => {
+  withData("data-ai-suggest-account").forEach((button) => {
     button.addEventListener("click", async () => {
       const draft = (state.transactionInboxDrafts || []).find((item) => item.id === button.dataset.aiSuggestAccount);
       if (!draft) return;
@@ -17844,7 +17940,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-remove-bank-stream-tag]").forEach((button) => {
+  withData("data-remove-bank-stream-tag").forEach((button) => {
     button.addEventListener("click", () => {
       const draft = (state.transactionInboxDrafts || []).find((item) => item.id === button.dataset.removeBankStreamTag);
       const tag = button.closest(".tag-chip")?.dataset.tag;
@@ -17855,7 +17951,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-add-bank-stream-tag]").forEach((input) => {
+  withData("data-add-bank-stream-tag").forEach((input) => {
     const commit = () => {
       const draft = (state.transactionInboxDrafts || []).find((item) => item.id === input.dataset.addBankStreamTag);
       if (!draft || !input.value.trim()) return;
@@ -17870,7 +17966,7 @@ function bindViewEvents() {
     input.addEventListener("blur", commit);
   });
 
-  document.querySelectorAll("[data-bank-stream-account]").forEach((select) => {
+  withData("data-bank-stream-account").forEach((select) => {
     select.addEventListener("change", () => {
       const draft = (state.transactionInboxDrafts || []).find((item) => item.id === select.dataset.bankStreamAccount);
       if (!draft) return;
@@ -18010,7 +18106,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-ledger-entry-payee]").forEach((input) => {
+  withData("data-ledger-entry-payee").forEach((input) => {
     input.addEventListener("input", () => {
       const transaction = state.transactions[Number(input.dataset.ledgerEntryPayee)];
       if (transaction) transaction.payee = input.value;
@@ -18018,7 +18114,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-ledger-entry-amount]").forEach((input) => {
+  withData("data-ledger-entry-amount").forEach((input) => {
     input.addEventListener("input", () => {
       const transaction = state.transactions[Number(input.dataset.ledgerEntryAmount)];
       if (transaction) transaction.amount = storedTransactionAmount(input.value, transaction.accountId);
@@ -18027,7 +18123,7 @@ function bindViewEvents() {
     input.addEventListener("change", () => render());
   });
 
-  document.querySelectorAll("[data-ledger-entry-date]").forEach((input) => {
+  withData("data-ledger-entry-date").forEach((input) => {
     input.addEventListener("change", () => {
       const transaction = state.transactions[Number(input.dataset.ledgerEntryDate)];
       if (!transaction || !input.value) return;
@@ -18043,7 +18139,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-ledger-entry-line]").forEach((select) => {
+  withData("data-ledger-entry-line").forEach((select) => {
     select.addEventListener("change", async () => {
       const index = Number(select.dataset.ledgerEntryLine);
       const transaction = state.transactions[index];
@@ -18056,7 +18152,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-ledger-entry-select]").forEach((checkbox) => {
+  withData("data-ledger-entry-select").forEach((checkbox) => {
     checkbox.addEventListener("change", () => {
       const index = Number(checkbox.dataset.ledgerEntrySelect);
       if (checkbox.checked) ledgerSelectedIndices.add(index);
@@ -18088,7 +18184,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-split-transaction-edit]").forEach((button) => {
+  withData("data-split-transaction-edit").forEach((button) => {
     button.addEventListener("click", () => {
       const index = Number(button.dataset.splitTransactionEdit);
       const transaction = state.transactions[index];
@@ -18101,7 +18197,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-payback-open]").forEach((button) => {
+  withData("data-payback-open").forEach((button) => {
     button.addEventListener("click", () => {
       const index = Number(button.dataset.paybackOpen);
       if (!state.transactions[index]) return;
@@ -18111,7 +18207,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-payback-toggle]").forEach((box) => {
+  withData("data-payback-toggle").forEach((box) => {
     box.addEventListener("change", () => {
       const at = Number(box.dataset.paybackToggle);
       if (box.checked) paybackPicked.add(at); else paybackPicked.delete(at);
@@ -18119,7 +18215,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-payback-find]").forEach((button) => {
+  withData("data-payback-find").forEach((button) => {
     button.addEventListener("click", () => {
       paybackFindIndex = Number(button.dataset.paybackFind);
       paybackFindMore = false;
@@ -18129,7 +18225,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-payback-choose]").forEach((button) => {
+  withData("data-payback-choose").forEach((button) => {
     button.addEventListener("click", () => {
       const charge = state.transactions[Number(button.dataset.paybackChoose)];
       const deposit = state.transactions[Number(button.dataset.paybackFrom)];
@@ -18161,7 +18257,7 @@ function bindViewEvents() {
     document.querySelector(".payback-editor")?.scrollIntoView({ block: "center" });
   });
 
-  document.querySelectorAll("[data-payback-apply]").forEach((button) => {
+  withData("data-payback-apply").forEach((button) => {
     button.addEventListener("click", () => {
       const charge = state.transactions[Number(button.dataset.paybackApply)];
       const deposits = [...paybackPicked].map((at) => state.transactions[at]).filter(Boolean);
@@ -18179,7 +18275,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-payback-undo]").forEach((button) => {
+  withData("data-payback-undo").forEach((button) => {
     button.addEventListener("click", () => {
       const row = state.transactions[Number(button.dataset.paybackUndo)];
       if (!row || !removePayback(row)) return;
@@ -18189,7 +18285,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-split-editor-line]").forEach((select) => {
+  withData("data-split-editor-line").forEach((select) => {
     select.addEventListener("change", () => {
       const row = splitEditorRows[Number(select.dataset.splitEditorLine)];
       if (row) row.lineId = select.value;
@@ -18197,7 +18293,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-split-editor-amount]").forEach((input) => {
+  withData("data-split-editor-amount").forEach((input) => {
     input.addEventListener("input", () => {
       const row = splitEditorRows[Number(input.dataset.splitEditorAmount)];
       if (row) row.amount = Number(input.value || 0);
@@ -18205,7 +18301,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-split-editor-remove]").forEach((button) => {
+  withData("data-split-editor-remove").forEach((button) => {
     button.addEventListener("click", () => {
       splitEditorRows.splice(Number(button.dataset.splitEditorRemove), 1);
       render();
@@ -18223,7 +18319,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-split-editor-undo]").forEach((button) => {
+  withData("data-split-editor-undo").forEach((button) => {
     button.addEventListener("click", () => {
       const transaction = state.transactions[Number(button.dataset.splitEditorUndo)];
       if (!transaction) return;
@@ -18237,7 +18333,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-split-editor-save]").forEach((button) => {
+  withData("data-split-editor-save").forEach((button) => {
     button.addEventListener("click", () => {
       const transaction = state.transactions[Number(button.dataset.splitEditorSave)];
       if (!transaction) return;
@@ -18255,7 +18351,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-ledger-entry-account]").forEach((select) => {
+  withData("data-ledger-entry-account").forEach((select) => {
     select.addEventListener("change", () => {
       const transaction = state.transactions[Number(select.dataset.ledgerEntryAccount)];
       if (!transaction) return;
@@ -18271,7 +18367,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-remove-ledger-tag]").forEach((button) => {
+  withData("data-remove-ledger-tag").forEach((button) => {
     button.addEventListener("click", () => {
       const transaction = state.transactions[Number(button.dataset.removeLedgerTag)];
       const tag = button.closest(".tag-chip")?.dataset.tag;
@@ -18282,7 +18378,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-add-ledger-tag]").forEach((input) => {
+  withData("data-add-ledger-tag").forEach((input) => {
     const commit = () => {
       const transaction = state.transactions[Number(input.dataset.addLedgerTag)];
       if (!transaction || !input.value.trim()) return;
@@ -18297,7 +18393,7 @@ function bindViewEvents() {
     input.addEventListener("blur", commit);
   });
 
-  document.querySelectorAll("[data-recurring-payee]").forEach((input) => {
+  withData("data-recurring-payee").forEach((input) => {
     input.addEventListener("input", () => {
       const recurring = state.recurringExpenses[Number(input.dataset.recurringPayee)];
       if (recurring) recurring.payee = input.value;
@@ -18305,7 +18401,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-recurring-amount]").forEach((input) => {
+  withData("data-recurring-amount").forEach((input) => {
     input.addEventListener("input", () => {
       const recurring = state.recurringExpenses[Number(input.dataset.recurringAmount)];
       if (recurring) recurring.amount = Number(input.value || 0);
@@ -18313,7 +18409,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-recurring-line]").forEach((select) => {
+  withData("data-recurring-line").forEach((select) => {
     select.addEventListener("change", () => {
       const recurring = state.recurringExpenses[Number(select.dataset.recurringLine)];
       if (recurring) recurring.lineId = select.value;
@@ -18322,7 +18418,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-recurring-account]").forEach((select) => {
+  withData("data-recurring-account").forEach((select) => {
     select.addEventListener("change", () => {
       const recurring = state.recurringExpenses[Number(select.dataset.recurringAccount)];
       if (recurring) recurring.accountId = select.value;
@@ -18331,7 +18427,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-recurring-recurrence]").forEach((select) => {
+  withData("data-recurring-recurrence").forEach((select) => {
     select.addEventListener("change", () => {
       const recurring = state.recurringExpenses[Number(select.dataset.recurringRecurrence)];
       if (recurring) recurring.recurrence = select.value;
@@ -18340,7 +18436,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-recurring-end-date]").forEach((input) => {
+  withData("data-recurring-end-date").forEach((input) => {
     input.addEventListener("change", () => {
       const recurring = state.recurringExpenses[Number(input.dataset.recurringEndDate)];
       if (recurring) {
@@ -18358,7 +18454,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-recurring]").forEach((button) => {
+  withData("data-delete-recurring").forEach((button) => {
     button.addEventListener("click", () => {
       state.recurringExpenses.splice(Number(button.dataset.deleteRecurring), 1);
       autosaveState();
@@ -18366,7 +18462,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-assign-ledger]").forEach((button) => {
+  withData("data-assign-ledger").forEach((button) => {
     button.addEventListener("click", () => {
       const [id, payee, amount, date] = button.dataset.assignLedger.split(":");
       const lineId = document.querySelector(`[data-ledger-line="${id}"]`)?.value || allLines()[0]?.id;
@@ -18388,7 +18484,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-delete-paycheck]").forEach((button) => {
+  withData("data-delete-paycheck").forEach((button) => {
     button.addEventListener("click", () => {
       const paycheckIndex = Number(button.dataset.deletePaycheck);
       const [paycheck] = state.paychecks.splice(paycheckIndex, 1);
@@ -18408,7 +18504,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-paycheck-date]").forEach((input) => {
+  withData("data-paycheck-date").forEach((input) => {
     input.addEventListener("change", () => {
       const paycheck = state.paychecks[Number(input.dataset.paycheckDate)];
       // Regenerating stale occurrences after an anchor-date change is
@@ -18422,7 +18518,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-paycheck-recurrence]").forEach((select) => {
+  withData("data-paycheck-recurrence").forEach((select) => {
     select.addEventListener("change", () => {
       const paycheck = state.paychecks[Number(select.dataset.paycheckRecurrence)];
       // Regenerating stale occurrences after a recurrence change is handled
@@ -18437,7 +18533,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-paycheck-end-date]").forEach((input) => {
+  withData("data-paycheck-end-date").forEach((input) => {
     input.addEventListener("change", () => {
       const paycheck = state.paychecks[Number(input.dataset.paycheckEndDate)];
       // Regenerating stale occurrences after an end-date change (lowered,
@@ -18451,7 +18547,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-occurrence-date]").forEach((input) => {
+  withData("data-occurrence-date").forEach((input) => {
     input.addEventListener("change", () => {
       const occurrence = (state.paycheckOccurrences || []).find((item) => item.id === input.dataset.occurrenceDate);
       if (occurrence && input.value) occurrence.date = input.value;
@@ -18461,7 +18557,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-occurrence-amount]").forEach((input) => {
+  withData("data-occurrence-amount").forEach((input) => {
     input.addEventListener("input", () => {
       const occurrence = (state.paycheckOccurrences || []).find((item) => item.id === input.dataset.occurrenceAmount);
       if (occurrence) occurrence.amount = Number(input.value || 0);
@@ -18471,7 +18567,7 @@ function bindViewEvents() {
     input.addEventListener("change", () => render());
   });
 
-  document.querySelectorAll("[data-delete-occurrence]").forEach((button) => {
+  withData("data-delete-occurrence").forEach((button) => {
     button.addEventListener("click", () => {
       const occurrenceIndex = (state.paycheckOccurrences || []).findIndex((item) => item.id === button.dataset.deleteOccurrence);
       if (occurrenceIndex < 0) return;
@@ -18492,7 +18588,7 @@ function bindViewEvents() {
     const paycheck = state.paychecks[Number(index)];
     return { paycheck, contribution: paycheck?.contributions?.find((item) => item.id === id) };
   };
-  document.querySelectorAll("[data-suggest-contribution]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-suggest-contribution").forEach((button) => button.addEventListener("click", () => {
     const target = state.paychecks.find((paycheck) => (paycheck.recurrence || "once") !== "once" && (paycheck.recurrence || "") !== "bonus");
     if (!target) return;
     (target.contributions ||= []).push({ id: uniqueId("contribution"), accountId: button.dataset.suggestContribution, amount: 0, since: dateKey(new Date()) });
@@ -18501,7 +18597,7 @@ function bindViewEvents() {
     render();
     showToast("Type the amount taken from each payslip.", { type: "info" });
   }));
-  document.querySelectorAll("[data-add-contribution]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-add-contribution").forEach((button) => button.addEventListener("click", () => {
     const paycheck = state.paychecks[Number(button.dataset.addContribution)];
     if (!paycheck) return;
     const target = state.accounts.find((account) => account.type !== "credit_card" && !account.closedAt) || state.accounts.find((account) => account.type !== "credit_card");
@@ -18511,19 +18607,19 @@ function bindViewEvents() {
     autosaveState();
     render();
   }));
-  document.querySelectorAll("[data-contribution-account]").forEach((select) => select.addEventListener("change", () => {
+  withData("data-contribution-account").forEach((select) => select.addEventListener("change", () => {
     const { contribution } = contributionOf(select.dataset.contributionAccount);
     if (contribution) { contribution.accountId = select.value; autosaveState(); render(); }
   }));
-  document.querySelectorAll("[data-contribution-amount]").forEach((input) => input.addEventListener("change", () => {
+  withData("data-contribution-amount").forEach((input) => input.addEventListener("change", () => {
     const { contribution } = contributionOf(input.dataset.contributionAmount);
     if (contribution) { contribution.amount = Math.max(0, Number(input.value) || 0); autosaveState(); render(); }
   }));
-  document.querySelectorAll("[data-contribution-since]").forEach((input) => input.addEventListener("change", () => {
+  withData("data-contribution-since").forEach((input) => input.addEventListener("change", () => {
     const { contribution } = contributionOf(input.dataset.contributionSince);
     if (contribution && input.value) { contribution.since = input.value; autosaveState(); render(); }
   }));
-  document.querySelectorAll("[data-remove-contribution]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-remove-contribution").forEach((button) => button.addEventListener("click", () => {
     const { paycheck, contribution } = contributionOf(button.dataset.removeContribution);
     if (paycheck && contribution) {
       const position = paycheck.contributions.indexOf(contribution);
@@ -18534,7 +18630,7 @@ function bindViewEvents() {
     }
   }));
 
-  document.querySelectorAll("[data-paycheck-deposit-account]").forEach((select) => {
+  withData("data-paycheck-deposit-account").forEach((select) => {
     select.addEventListener("change", () => {
       const paycheck = state.paychecks[Number(select.dataset.paycheckDepositAccount)];
       if (paycheck) {
@@ -18554,7 +18650,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-paycheck-amount]").forEach((input) => {
+  withData("data-paycheck-amount").forEach((input) => {
     input.addEventListener("input", () => {
       const index = Number(input.dataset.paycheckAmount);
       const paycheck = state.paychecks[index];
@@ -18598,7 +18694,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-remove-paycheck-line]").forEach((button) => {
+  withData("data-remove-paycheck-line").forEach((button) => {
     button.addEventListener("click", () => {
       const [index, lineId] = button.dataset.removePaycheckLine.split(":");
       const paycheck = state.paychecks[Number(index)];
@@ -18656,11 +18752,11 @@ function bindViewEvents() {
 
   $("[data-cancel-placing]")?.addEventListener("click", () => { mealsPlacingRecipeId = ""; mealsPickerSelectedRecipeId = ""; render(); });
 
-  document.querySelectorAll("[data-open-meal-slot]").forEach((button) => {
+  withData("data-open-meal-slot").forEach((button) => {
     button.addEventListener("click", () => openMealSlotPicker(button.dataset.openMealSlot));
   });
 
-  document.querySelectorAll("[data-edit-meal-slot]").forEach((slot) => {
+  withData("data-edit-meal-slot").forEach((slot) => {
     const openEditor = (event) => {
       if (event.target.closest("button")) return;
       openMealSlotPicker(slot.dataset.editMealSlot);
@@ -18671,7 +18767,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-remove-planned-meal]").forEach((button) => {
+  withData("data-remove-planned-meal").forEach((button) => {
     button.addEventListener("click", () => {
       const index = Number(button.dataset.removePlannedMeal);
       if (!Number.isInteger(index) || !state.meals.plannedWeek[index]) return;
@@ -18681,7 +18777,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-cancel-meal-slot]").forEach((button) => {
+  withData("data-cancel-meal-slot").forEach((button) => {
     button.addEventListener("click", () => {
       activeMealSlot = null;
       mealsPickerSelectedRecipeId = "";
@@ -18691,7 +18787,7 @@ function bindViewEvents() {
 
   // One box does both jobs: typing narrows the recipe chips, and whatever is typed is planned as its own meal when no
   // recipe is picked. Picking a chip puts its name in the box; typing again drops that pick. None of this redraws (that would lose the cursor).
-  document.querySelectorAll("[data-meal-picker-recipe]").forEach((chip) => {
+  withData("data-meal-picker-recipe").forEach((chip) => {
     chip.addEventListener("click", () => {
       mealsPickerSelectedRecipeId = chip.dataset.mealPickerRecipe;
       const picker = chip.closest(".meal-slot-picker");
@@ -18703,7 +18799,7 @@ function bindViewEvents() {
       if (hint) hint.hidden = true;
     });
   });
-  document.querySelectorAll("[data-meal-picker-name]").forEach((input) => {
+  withData("data-meal-picker-name").forEach((input) => {
     input.addEventListener("input", () => {
       const picker = input.closest(".meal-slot-picker");
       if (mealsPickerSelectedRecipeId) {
@@ -18729,7 +18825,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-clear-meal-slot]").forEach((button) => {
+  withData("data-clear-meal-slot").forEach((button) => {
     button.addEventListener("click", () => {
       const [day, meal] = button.dataset.clearMealSlot.split(":");
       const planned = plannedMeals(day, meal)[0];
@@ -18741,7 +18837,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-plan-meal-slot]").forEach((button) => {
+  withData("data-plan-meal-slot").forEach((button) => {
     button.addEventListener("click", () => {
       const [day, meal] = button.dataset.planMealSlot.split(":");
       const picker = button.closest(".meal-slot-picker");
@@ -18861,7 +18957,7 @@ function bindViewEvents() {
     }
     render();
   });
-  document.querySelectorAll("[data-recipe-import-remove]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-recipe-import-remove").forEach((button) => button.addEventListener("click", () => {
     recipeImportImages.splice(Number(button.dataset.recipeImportRemove), 1);
     render();
   }));
@@ -18918,7 +19014,7 @@ function bindViewEvents() {
   });
   $("#recipeCompareAi")?.addEventListener("change", (event) => { recipeImportCompareWithAi = event.currentTarget.checked; });
   $("#recipeImportAnotherCancelButton")?.addEventListener("click", () => { recipeImportAddAnother = false; recipeImportError = ""; render(); });
-  document.querySelectorAll("[data-recipe-add-video]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-recipe-add-video").forEach((button) => button.addEventListener("click", () => {
     const recipe = recipeById(button.dataset.recipeAddVideo);
     if (!recipe) return;
     recipeDetailId = "";
@@ -18959,7 +19055,7 @@ function bindViewEvents() {
     autosaveState();
     render();
   });
-  document.querySelectorAll("[data-recipe-tip-add]").forEach((button) => button.addEventListener("click", () => {
+  withData("data-recipe-tip-add").forEach((button) => button.addEventListener("click", () => {
     const rows = button.closest(".recipe-tips-editor")?.querySelector("[data-recipe-tip-rows]");
     if (!rows) return;
     rows.insertAdjacentHTML("beforeend", recipeTipRowHtml({ text: "", important: true }));
@@ -18978,7 +19074,7 @@ function bindViewEvents() {
     render();
     window.scrollTo(0, scrollY);
   };
-  document.querySelectorAll("[data-open-recipe]").forEach((element) => {
+  withData("data-open-recipe").forEach((element) => {
     element.addEventListener("click", () => openRecipeDetail(element.dataset.openRecipe));
     if (element.getAttribute("role") === "button") {
       element.addEventListener("keydown", (event) => {
@@ -19032,7 +19128,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-recipe-filter]").forEach((button) => {
+  withData("data-recipe-filter").forEach((button) => {
     button.addEventListener("click", () => {
       recipesFilterMode = button.dataset.recipeFilter;
       render();
@@ -19046,7 +19142,7 @@ function bindViewEvents() {
   });
 
   // From the Meals page's Nutrition note: open that recipe's edit form on the Recipes page so its calories and protein can be added.
-  document.querySelectorAll("[data-meal-fix-recipe]").forEach((button) => {
+  withData("data-meal-fix-recipe").forEach((button) => {
     button.addEventListener("click", () => {
       currentView = "recipes";
       state.meals.editingRecipeId = button.dataset.mealFixRecipe;
@@ -19055,7 +19151,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-edit-recipe]").forEach((button) => {
+  withData("data-edit-recipe").forEach((button) => {
     button.addEventListener("click", () => {
       state.meals.editingRecipeId = button.dataset.editRecipe;
       render();
@@ -19063,7 +19159,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-select-recipe]").forEach((button) => {
+  withData("data-select-recipe").forEach((button) => {
     button.addEventListener("click", () => {
       currentView = "meals";
       mealsPlacingRecipeId = button.dataset.selectRecipe;
@@ -19074,7 +19170,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-recipe]").forEach((button) => {
+  withData("data-delete-recipe").forEach((button) => {
     button.addEventListener("click", async () => {
       const recipe = state.meals.recipes.find((item) => item.id === button.dataset.deleteRecipe);
       const confirmed = await showConfirm("This removes the recipe from your library. Any meals already planned with it keep their name but lose the link.", {
@@ -19114,7 +19210,7 @@ function bindViewEvents() {
     input.addEventListener("change", () => render());
   });
 
-  document.querySelectorAll("[data-delete-goal]").forEach((button) => {
+  withData("data-delete-goal").forEach((button) => {
     button.addEventListener("click", () => {
       const goalIndex = Number(button.dataset.deleteGoal);
       const [removedGoal] = state.goals.sinkingFunds.splice(goalIndex, 1);
@@ -19126,7 +19222,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-goal-auto-mode]").forEach((select) => {
+  withData("data-goal-auto-mode").forEach((select) => {
     select.addEventListener("change", () => {
       const fund = state.goals.sinkingFunds[Number(select.dataset.goalAutoMode)];
       if (!fund) return;
@@ -19140,7 +19236,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-goal-auto-percent]").forEach((input) => {
+  withData("data-goal-auto-percent").forEach((input) => {
     input.addEventListener("change", () => {
       const fund = state.goals.sinkingFunds[Number(input.dataset.goalAutoPercent)];
       if (!fund?.autoContribute) return;
@@ -19150,7 +19246,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-goal-contribution-add]").forEach((button) => {
+  withData("data-goal-contribution-add").forEach((button) => {
     button.addEventListener("click", () => {
       const index = Number(button.dataset.goalContributionAdd);
       const fund = state.goals.sinkingFunds[index];
@@ -19173,7 +19269,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-debt-asset]").forEach((select) => {
+  withData("data-debt-asset").forEach((select) => {
     select.addEventListener("change", () => {
       const debt = state.goals.debts[Number(select.dataset.debtAsset)];
       debt.assetId = select.value;
@@ -19185,7 +19281,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-debt-line]").forEach((select) => {
+  withData("data-debt-line").forEach((select) => {
     select.addEventListener("change", () => {
       const debt = state.goals.debts[Number(select.dataset.debtLine)];
       debt.lineId = select.value;
@@ -19193,7 +19289,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-debt-payment-date]").forEach((input) => {
+  withData("data-debt-payment-date").forEach((input) => {
     input.addEventListener("change", () => {
       const [debtIndex, paymentIndex] = input.dataset.debtPaymentDate.split(":").map(Number);
       const payment = state.goals.debts[debtIndex]?.payments?.[paymentIndex];
@@ -19202,7 +19298,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-debt-payment]").forEach((button) => {
+  withData("data-delete-debt-payment").forEach((button) => {
     button.addEventListener("click", () => {
       const [debtIndex, paymentIndex] = button.dataset.deleteDebtPayment.split(":").map(Number);
       const debt = state.goals.debts[debtIndex];
@@ -19221,7 +19317,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-debt-name]").forEach((input) => {
+  withData("data-debt-name").forEach((input) => {
     input.addEventListener("input", () => {
       const debt = state.goals.debts[Number(input.dataset.debtName)];
       debt.name = input.value;
@@ -19263,7 +19359,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-use-suggested-emi]").forEach((button) => {
+  withData("data-use-suggested-emi").forEach((button) => {
     button.addEventListener("click", () => {
       const debt = state.goals.debts[Number(button.dataset.useSuggestedEmi)];
       debt.minimum = Math.round(suggestedEmi(debt) * 100) / 100;
@@ -19272,7 +19368,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-apply-debt-payment]").forEach((button) => {
+  withData("data-apply-debt-payment").forEach((button) => {
     button.addEventListener("click", () => {
       const index = Number(button.dataset.applyDebtPayment);
       const debt = state.goals.debts[index];
@@ -19303,7 +19399,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-debt]").forEach((button) => {
+  withData("data-delete-debt").forEach((button) => {
     button.addEventListener("click", () => {
       const debtIndex = Number(button.dataset.deleteDebt);
       const [debt] = state.goals.debts.splice(debtIndex, 1);
@@ -19333,7 +19429,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-net-worth-name]").forEach((input) => {
+  withData("data-net-worth-name").forEach((input) => {
     input.addEventListener("input", () => {
       const [type, indexValue] = input.dataset.netWorthName.split(":");
       const collection = type === "asset" ? state.goals.netWorth.assets : state.goals.netWorth.liabilities;
@@ -19359,7 +19455,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-net-worth-value]").forEach((input) => {
+  withData("data-net-worth-value").forEach((input) => {
     input.addEventListener("input", () => {
       const [type, indexValue] = input.dataset.netWorthValue.split(":");
       const collection = type === "asset" ? state.goals.netWorth.assets : state.goals.netWorth.liabilities;
@@ -19374,7 +19470,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-asset-class]").forEach((select) => {
+  withData("data-asset-class").forEach((select) => {
     select.addEventListener("change", () => {
       const asset = state.goals.netWorth.assets[Number(select.dataset.assetClass)];
       asset.assetClass = select.value;
@@ -19397,28 +19493,28 @@ function bindViewEvents() {
     refreshNetWorthTotals();
     autosaveState();
   };
-  document.querySelectorAll("[data-stock-symbol]").forEach((input) => {
+  withData("data-stock-symbol").forEach((input) => {
     input.addEventListener("input", () => {
       const index = Number(input.dataset.stockSymbol);
       state.goals.netWorth.assets[index].symbol = input.value.toUpperCase();
       autosaveState();
     });
   });
-  document.querySelectorAll("[data-stock-shares]").forEach((input) => {
+  withData("data-stock-shares").forEach((input) => {
     input.addEventListener("input", () => {
       const index = Number(input.dataset.stockShares);
       state.goals.netWorth.assets[index].shares = Math.max(0, Number(input.value || 0));
       refreshStockValue(index);
     });
   });
-  document.querySelectorAll("[data-stock-price]").forEach((input) => {
+  withData("data-stock-price").forEach((input) => {
     input.addEventListener("input", () => {
       const index = Number(input.dataset.stockPrice);
       state.goals.netWorth.assets[index].price = Math.max(0, Number(input.value || 0));
       refreshStockValue(index);
     });
   });
-  document.querySelectorAll("[data-refresh-stock-price]").forEach((button) => {
+  withData("data-refresh-stock-price").forEach((button) => {
     button.addEventListener("click", async () => {
       const index = Number(button.dataset.refreshStockPrice);
       const asset = state.goals.netWorth.assets[index];
@@ -19447,11 +19543,11 @@ function bindViewEvents() {
   // first place, so a rename/delete here always hits every item it showed.
   const stockGroupAssets = (groupId) => state.goals.netWorth.assets.filter((asset) => isHoldingAssetClass(asset.assetClass) && (asset.groupId || asset.id) === groupId);
 
-  document.querySelectorAll("[data-manage-stock-group]").forEach((button) => {
+  withData("data-manage-stock-group").forEach((button) => {
     button.addEventListener("click", () => openHoldingsModal(button.dataset.manageStockGroup));
   });
 
-  document.querySelectorAll("[data-refresh-stock-group]").forEach((button) => {
+  withData("data-refresh-stock-group").forEach((button) => {
     button.addEventListener("click", async () => {
       const groupId = button.dataset.refreshStockGroup;
       button.disabled = true;
@@ -19462,7 +19558,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-stock-group]").forEach((button) => {
+  withData("data-delete-stock-group").forEach((button) => {
     button.addEventListener("click", async () => {
       const items = stockGroupAssets(button.dataset.deleteStockGroup);
       if (!items.length) return;
@@ -19479,7 +19575,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-net-worth-type]").forEach((select) => {
+  withData("data-net-worth-type").forEach((select) => {
     select.addEventListener("change", () => {
       const [type, indexValue] = select.dataset.netWorthType.split(":");
       if (select.value === type) return;
@@ -19502,7 +19598,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-asset]").forEach((button) => {
+  withData("data-delete-asset").forEach((button) => {
     button.addEventListener("click", async () => {
       const index = Number(button.dataset.deleteAsset);
       const target = state.goals.netWorth.assets[index];
@@ -19519,7 +19615,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-liability]").forEach((button) => {
+  withData("data-delete-liability").forEach((button) => {
     button.addEventListener("click", async () => {
       const index = Number(button.dataset.deleteLiability);
       const target = state.goals.netWorth.liabilities[index];
@@ -19624,7 +19720,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-linked-portal]").forEach((button) => {
+  withData("data-linked-portal").forEach((button) => {
     button.addEventListener("click", async () => {
       try {
         const { portalUrl } = await api(`/api/linked-accounts/${button.dataset.linkedPortal}/portal`, { method: "POST", body: JSON.stringify({ redirectUrl: `${location.origin}/index.html#wealth` }) });
@@ -19641,7 +19737,7 @@ function bindViewEvents() {
     autosaveState();
   });
 
-  document.querySelectorAll("[data-linked-sync]").forEach((button) => {
+  withData("data-linked-sync").forEach((button) => {
     button.addEventListener("click", async () => {
       const link = (linkedAccounts?.links || []).find((item) => item.id === button.dataset.linkedSync);
       const accountIds = linkedPickedIds({ id: button.dataset.linkedSync, mappings: link?.mappings });
@@ -19656,16 +19752,16 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-linked-more]").forEach((details) => {
+  withData("data-linked-more").forEach((details) => {
     details.addEventListener("toggle", () => { linkedMoreOpenId = details.open ? details.dataset.linkedMore : (linkedMoreOpenId === details.dataset.linkedMore ? "" : linkedMoreOpenId); });
   });
-  document.querySelectorAll("[data-linked-picker]").forEach((details) => {
+  withData("data-linked-picker").forEach((details) => {
     details.addEventListener("toggle", () => { linkedPickerOpenId = details.open ? details.dataset.linkedPicker : (linkedPickerOpenId === details.dataset.linkedPicker ? "" : linkedPickerOpenId); });
   });
-  document.querySelectorAll("[data-linked-pick-all]").forEach((box) => {
+  withData("data-linked-pick-all").forEach((box) => {
     box.addEventListener("change", () => { linkedAccountPick[box.dataset.linkedPickAll] = []; linkedPickerOpenId = box.dataset.linkedPickAll; render(); });
   });
-  document.querySelectorAll("[data-linked-pick-kind]").forEach((box) => {
+  withData("data-linked-pick-kind").forEach((box) => {
     box.indeterminate = box.dataset.indeterminate === "true";
     box.addEventListener("change", () => {
       const linkId = box.dataset.linkedPickKind;
@@ -19679,7 +19775,7 @@ function bindViewEvents() {
       render();
     });
   });
-  document.querySelectorAll("[data-linked-pick]").forEach((box) => {
+  withData("data-linked-pick").forEach((box) => {
     box.addEventListener("change", () => {
       const linkId = box.dataset.linkedPick;
       const link = (linkedAccounts?.links || []).find((item) => item.id === linkId);
@@ -19690,7 +19786,7 @@ function bindViewEvents() {
       render();
     });
   });
-  document.querySelectorAll("[data-linked-history-date]").forEach((input) => {
+  withData("data-linked-history-date").forEach((input) => {
     input.addEventListener("change", () => {
       linkedHistoryFrom = input.value;
       const hint = input.closest(".linked-account-row")?.querySelector(".linked-from-hint");
@@ -19698,11 +19794,11 @@ function bindViewEvents() {
       document.querySelectorAll("[data-linked-sync]").forEach((button) => { if (!button.disabled) button.textContent = linkedSyncButtonLabel(); });
     });
   });
-  document.querySelectorAll("[data-linked-map]").forEach((button) => {
+  withData("data-linked-map").forEach((button) => {
     button.addEventListener("click", () => openLinkedMapping(button.dataset.linkedMap));
   });
 
-  document.querySelectorAll("[data-linked-remove]").forEach((button) => {
+  withData("data-linked-remove").forEach((button) => {
     button.addEventListener("click", async () => {
       const link = (linkedAccounts?.links || []).find((item) => item.id === button.dataset.linkedRemove);
       if (!(await showConfirm(`Unlink "${link?.label || "this connection"}"? Transactions and holdings already imported stay; nothing new will arrive.`, { confirmLabel: "Unlink" }))) return;
@@ -19718,7 +19814,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-linked-choice]").forEach((select) => {
+  withData("data-linked-choice").forEach((select) => {
     select.addEventListener("change", () => {
       if (!linkedMapping) return;
       const was = linkedMapping.choices[select.dataset.linkedChoice];
@@ -19728,7 +19824,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-linked-new-type]").forEach((select) => {
+  withData("data-linked-new-type").forEach((select) => {
     select.addEventListener("change", () => {
       if (!linkedMapping) return;
       linkedMapping.types = { ...(linkedMapping.types || {}), [select.dataset.linkedNewType]: select.value };
@@ -19797,7 +19893,7 @@ function bindViewEvents() {
     render();
   };
   $("#addAccountButton")?.addEventListener("click", () => addWealthAccount("checking"));
-  document.querySelectorAll("[data-suggest-account]").forEach((button) => button.addEventListener("click", () => addWealthAccount(button.dataset.suggestType, button.dataset.suggestAccount)));
+  withData("data-suggest-account").forEach((button) => button.addEventListener("click", () => addWealthAccount(button.dataset.suggestType, button.dataset.suggestAccount)));
   // An investment account starts empty; its Track holdings button is right on the new card.
   $("#addInvestmentAccountButton")?.addEventListener("click", () => addWealthAccount("investment"));
   // The Add menu closes when something outside it is clicked (choosing an item re-renders the page, which closes it too).
@@ -19809,7 +19905,7 @@ function bindViewEvents() {
     });
   }
 
-  document.querySelectorAll("[data-account-name]").forEach((input) => {
+  withData("data-account-name").forEach((input) => {
     input.addEventListener("change", () => {
       const account = state.accounts[Number(input.dataset.accountName)];
       const newName = input.value.trim() || "Untitled account";
@@ -19867,7 +19963,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-account-type]").forEach((select) => {
+  withData("data-account-type").forEach((select) => {
     select.addEventListener("change", async () => {
       const account = state.accounts[Number(select.dataset.accountType)];
       // Holdings only live inside an Investment account, so the type stays put until they are stopped (that keeps the balance and net worth right).
@@ -19911,7 +20007,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-account-opening-balance]").forEach((input) => {
+  withData("data-account-opening-balance").forEach((input) => {
     input.addEventListener("input", () => {
       const account = state.accounts[Number(input.dataset.accountOpeningBalance)];
       account.openingBalance = Number(input.value || 0);
@@ -19921,7 +20017,7 @@ function bindViewEvents() {
     input.addEventListener("change", () => render());
   });
 
-  document.querySelectorAll("[data-account-close-date]").forEach((input) => {
+  withData("data-account-close-date").forEach((input) => {
     input.addEventListener("change", () => {
       const account = state.accounts[Number(input.dataset.accountCloseDate)];
       account.closedAt = input.value || "";
@@ -19932,7 +20028,7 @@ function bindViewEvents() {
 
   // A holdings card that is not an account (an ESPP, a stock held by hand) edits its name and type here; the same rules as the Manage list dialog.
   const groupMembers = (groupId) => state.goals.netWorth.assets.filter((asset) => isHoldingAssetClass(asset.assetClass) && (asset.groupId || asset.id) === groupId);
-  document.querySelectorAll("[data-stock-group-name]").forEach((input) => {
+  withData("data-stock-group-name").forEach((input) => {
     input.addEventListener("change", () => {
       const name = input.value.trim();
       if (name) {
@@ -19946,7 +20042,7 @@ function bindViewEvents() {
       render();
     });
   });
-  document.querySelectorAll("[data-stock-group-class]").forEach((select) => {
+  withData("data-stock-group-class").forEach((select) => {
     select.addEventListener("change", () => {
       const leaving = !isHoldingAssetClass(select.value);
       groupMembers(select.dataset.stockGroupClass).forEach((asset) => {
@@ -19959,14 +20055,14 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-ious-fold]").forEach((details) => {
+  withData("data-ious-fold").forEach((details) => {
     details.addEventListener("toggle", () => {
       if (details.open) iousOpenPanels.add(details.dataset.iousFold);
       else iousOpenPanels.delete(details.dataset.iousFold);
     });
   });
 
-  document.querySelectorAll("[data-paycheck-more]").forEach((details) => {
+  withData("data-paycheck-more").forEach((details) => {
     details.addEventListener("toggle", () => {
       const key = details.dataset.paycheckMore;
       if (details.open) paycheckMoreOpen.add(key);
@@ -19974,7 +20070,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-debt-more]").forEach((details) => {
+  withData("data-debt-more").forEach((details) => {
     details.addEventListener("toggle", () => {
       const key = `debtmore:${details.dataset.debtMore}`;
       if (details.open) wealthEditingAccounts.add(key);
@@ -19982,7 +20078,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-toggle-account-edit]").forEach((button) => {
+  withData("data-toggle-account-edit").forEach((button) => {
     button.addEventListener("click", () => {
       const id = button.dataset.toggleAccountEdit;
       if (wealthEditingAccounts.has(id)) wealthEditingAccounts.delete(id);
@@ -19991,7 +20087,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-track-holdings]").forEach((button) => {
+  withData("data-track-holdings").forEach((button) => {
     button.addEventListener("click", () => {
       const account = state.accounts[Number(button.dataset.trackHoldings)];
       if (!account || account.holdingsGroupId) return;
@@ -20001,7 +20097,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-add-account-holding]").forEach((button) => {
+  withData("data-add-account-holding").forEach((button) => {
     button.addEventListener("click", () => {
       const account = state.accounts[Number(button.dataset.addAccountHolding)];
       if (!account || !account.holdingsGroupId) return;
@@ -20011,7 +20107,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-untrack-holdings]").forEach((button) => {
+  withData("data-untrack-holdings").forEach((button) => {
     button.addEventListener("click", async () => {
       const account = state.accounts[Number(button.dataset.untrackHoldings)];
       if (!account || !account.holdingsGroupId) return;
@@ -20025,7 +20121,7 @@ function bindViewEvents() {
   });
 
   // A date field has no clear control of its own (Chrome only empties it once every part is deleted), so a closed account gets a Clear button.
-  document.querySelectorAll("[data-clear-account-close-date]").forEach((button) => {
+  withData("data-clear-account-close-date").forEach((button) => {
     button.addEventListener("click", () => {
       const account = state.accounts[Number(button.dataset.clearAccountCloseDate)];
       if (!account) return;
@@ -20035,7 +20131,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-account]").forEach((button) => {
+  withData("data-delete-account").forEach((button) => {
     button.addEventListener("click", () => {
       const accountIndex = Number(button.dataset.deleteAccount);
       const account = state.accounts[accountIndex];
@@ -20090,7 +20186,7 @@ function bindViewEvents() {
       row.classList.remove("account-item-drag-over-top", "account-item-drag-over-bottom");
     });
   };
-  document.querySelectorAll("[data-drag-account]").forEach((row) => {
+  withData("data-drag-account").forEach((row) => {
     row.addEventListener("dragstart", (event) => {
       draggedAccountId = row.dataset.dragAccount;
       event.dataTransfer.effectAllowed = "move";
@@ -20221,7 +20317,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-delete-transfer]").forEach((button) => {
+  withData("data-delete-transfer").forEach((button) => {
     button.addEventListener("click", () => {
       state.transfers.splice(Number(button.dataset.deleteTransfer), 1);
       autosaveState();
@@ -20342,7 +20438,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-complete-chore-assignee]").forEach((button) => {
+  withData("data-complete-chore-assignee").forEach((button) => {
     button.addEventListener("click", () => {
       const raw = button.dataset.completeChoreAssignee;
       const first = raw.indexOf(":");
@@ -20368,7 +20464,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-complete-reminder]").forEach((button) => {
+  withData("data-complete-reminder").forEach((button) => {
     button.addEventListener("click", () => {
       const raw = button.dataset.completeReminder;
       const separator = raw.indexOf(":");
@@ -20401,7 +20497,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-mark-wished-assignee]").forEach((button) => {
+  withData("data-mark-wished-assignee").forEach((button) => {
     button.addEventListener("click", () => {
       const raw = button.dataset.markWishedAssignee;
       const first = raw.indexOf(":");
@@ -20427,7 +20523,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-calendar-item]").forEach((button) => {
+  withData("data-delete-calendar-item").forEach((button) => {
     button.addEventListener("click", () => {
       const separator = button.dataset.deleteCalendarItem.indexOf(":");
       const kind = button.dataset.deleteCalendarItem.slice(0, separator);
@@ -20439,11 +20535,11 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-edit-calendar-item]").forEach((button) => {
+  withData("data-edit-calendar-item").forEach((button) => {
     button.addEventListener("click", () => editCalendarItem(button.dataset.editCalendarItem));
   });
 
-  document.querySelectorAll("[data-calendar-day]").forEach((cell) => {
+  withData("data-calendar-day").forEach((cell) => {
     const applyDay = (event) => {
       if (event.target.closest(".event")) return;
       const dateInput = $("#calendarQuickAdd [name='date']");
@@ -20561,8 +20657,8 @@ function bindViewEvents() {
   });
 
   $("#calendarBillsToggle")?.addEventListener("click", () => { calendarShowBills = !calendarShowBills; render(); });
-  document.querySelectorAll("[data-calendar-layout]").forEach((button) => button.addEventListener("click", () => { calendarLayout = button.dataset.calendarLayout; render(); }));
-  document.querySelectorAll("[data-calendar-filter-owner]").forEach((button) => {
+  withData("data-calendar-layout").forEach((button) => button.addEventListener("click", () => { calendarLayout = button.dataset.calendarLayout; render(); }));
+  withData("data-calendar-filter-owner").forEach((button) => {
     button.addEventListener("click", () => {
       const key = button.dataset.calendarFilterOwner;
       calendarFilterOwner = calendarFilterOwner === key ? "" : key;
@@ -20570,7 +20666,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-share-scope]").forEach((input) => {
+  withData("data-share-scope").forEach((input) => {
     input.addEventListener("change", () => {
       const scope = input.dataset.shareScope;
       const scopes = new Set(state.household.sharedScopes || []);
@@ -20596,7 +20692,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-copy-invite-code]").forEach((button) => {
+  withData("data-copy-invite-code").forEach((button) => {
     button.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(button.dataset.copyInviteCode);
@@ -20658,7 +20754,7 @@ function bindViewEvents() {
     }
   });
 
-  document.querySelectorAll("[data-member-access-level]").forEach((select) => {
+  withData("data-member-access-level").forEach((select) => {
     select.addEventListener("change", async () => {
       const email = select.dataset.memberAccessLevel;
       select.disabled = true;
@@ -20676,7 +20772,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-revoke-household-access]").forEach((button) => {
+  withData("data-revoke-household-access").forEach((button) => {
     button.addEventListener("click", async () => {
       const email = button.dataset.revokeHouseholdAccess;
       if (!(await showConfirm(`Revoke household access for ${email}?`, { confirmLabel: "Revoke" }))) return;
@@ -20705,7 +20801,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-send-additional-invite]").forEach((button) => {
+  withData("data-send-additional-invite").forEach((button) => {
     button.addEventListener("click", async () => {
       const panel = button.closest(".member-add-household-panel");
       const email = panel.dataset.memberEmail;
@@ -20770,7 +20866,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-admin-toggle-admin]").forEach((button) => {
+  withData("data-admin-toggle-admin").forEach((button) => {
     button.addEventListener("click", async () => {
       const user = adminData?.users?.find((item) => item.id === button.dataset.adminToggleAdmin);
       if (!user) return;
@@ -20788,7 +20884,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-admin-toggle-disabled]").forEach((button) => {
+  withData("data-admin-toggle-disabled").forEach((button) => {
     button.addEventListener("click", async () => {
       const user = adminData?.users?.find((item) => item.id === button.dataset.adminToggleDisabled);
       if (!user) return;
@@ -20796,7 +20892,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-admin-reset-password]").forEach((button) => {
+  withData("data-admin-reset-password").forEach((button) => {
     button.addEventListener("click", async () => {
       const password = window.prompt("Enter a new password with at least 8 characters");
       if (!password || password.length < 8) return;
@@ -20804,7 +20900,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-documents-open-folder]").forEach((button) => {
+  withData("data-documents-open-folder").forEach((button) => {
     button.addEventListener("click", () => {
       documentsCurrentFolderId = button.dataset.documentsOpenFolder || null;
       render();
@@ -20823,7 +20919,7 @@ function bindViewEvents() {
     }
   });
 
-  document.querySelectorAll("[data-documents-download-folder-zip]").forEach((button) => {
+  withData("data-documents-download-folder-zip").forEach((button) => {
     button.addEventListener("click", async () => {
       if (button.disabled) return;
       button.disabled = true;
@@ -20835,7 +20931,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-documents-delete-folder]").forEach((button) => {
+  withData("data-documents-delete-folder").forEach((button) => {
     button.addEventListener("click", async () => {
       const folderId = button.dataset.documentsDeleteFolder;
       const hasContents = documentsData.folders.some((item) => item.parentId === folderId) || documentsData.documents.some((item) => item.folderId === folderId);
@@ -20853,7 +20949,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-documents-rename-folder]").forEach((button) => {
+  withData("data-documents-rename-folder").forEach((button) => {
     button.addEventListener("click", async () => {
       const folderId = button.dataset.documentsRenameFolder;
       const folder = documentsData?.folders.find((item) => item.id === folderId);
@@ -20869,7 +20965,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-documents-file-input]").forEach((input) => {
+  withData("data-documents-file-input").forEach((input) => {
     input.addEventListener("change", async () => {
       const files = buildTreeFromRelativePaths(input.files || []);
       input.value = "";
@@ -20877,7 +20973,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-documents-folder-input]").forEach((input) => {
+  withData("data-documents-folder-input").forEach((input) => {
     input.addEventListener("change", async () => {
       const files = buildTreeFromRelativePaths(input.files || []);
       input.value = "";
@@ -20885,7 +20981,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-documents-os-drop-zone]").forEach((zone) => {
+  withData("data-documents-os-drop-zone").forEach((zone) => {
     zone.addEventListener("dragover", (event) => {
       if (!event.dataTransfer?.types?.includes("Files")) return;
       event.preventDefault();
@@ -20909,7 +21005,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-documents-move]").forEach((select) => {
+  withData("data-documents-move").forEach((select) => {
     select.addEventListener("change", async () => {
       try {
         await api(`/api/documents/${select.dataset.documentsMove}`, { method: "PATCH", body: JSON.stringify({ folderId: select.value || null }) });
@@ -20921,7 +21017,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-document-note-link]").forEach((input) => {
+  withData("data-document-note-link").forEach((input) => {
     input.addEventListener("change", async () => {
       try {
         await api(`/api/documents/${input.dataset.documentNoteLink}`, { method: "PATCH", body: JSON.stringify({ noteId: input.value || null }) });
@@ -20933,7 +21029,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-document-wealth-link]").forEach((input) => {
+  withData("data-document-wealth-link").forEach((input) => {
     input.addEventListener("change", async () => {
       const [wealthItemType, wealthItemId] = input.value ? input.value.split(":") : [null, null];
       try {
@@ -20946,7 +21042,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-folder-wealth-link]").forEach((input) => {
+  withData("data-folder-wealth-link").forEach((input) => {
     input.addEventListener("change", async () => {
       const [wealthItemType, wealthItemId] = input.value ? input.value.split(":") : [null, null];
       try {
@@ -20970,7 +21066,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-documents-rename]").forEach((button) => {
+  withData("data-documents-rename").forEach((button) => {
     button.addEventListener("click", async () => {
       const item = documentsData.documents.find((doc) => doc.id === button.dataset.documentsRename);
       const name = window.prompt("Rename document", item?.name || "");
@@ -20985,7 +21081,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-documents-expiry]").forEach((input) => {
+  withData("data-documents-expiry").forEach((input) => {
     input.addEventListener("change", async () => {
       const documentId = input.dataset.documentsExpiry;
       try {
@@ -20998,7 +21094,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-documents-copy]").forEach((button) => {
+  withData("data-documents-copy").forEach((button) => {
     button.addEventListener("click", async () => {
       try {
         await api(`/api/documents/${button.dataset.documentsCopy}/copy`, { method: "POST" });
@@ -21010,7 +21106,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-documents-info]").forEach((button) => {
+  withData("data-documents-info").forEach((button) => {
     button.addEventListener("click", () => {
       const id = button.dataset.documentsInfo;
       documentsInfoExpandedId = documentsInfoExpandedId === id ? null : id;
@@ -21018,7 +21114,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-wealth-doc-toggle]").forEach((button) => {
+  withData("data-wealth-doc-toggle").forEach((button) => {
     button.addEventListener("click", () => {
       const key = button.dataset.wealthDocToggle;
       wealthDocsExpandedKey = wealthDocsExpandedKey === key ? null : key;
@@ -21033,7 +21129,7 @@ function bindViewEvents() {
   // Deliberately does NOT call render() itself: re-rendering on every toggle
   // would rebuild the DOM node the user just clicked, which is unnecessary
   // churn for a change the browser already applied.
-  document.querySelectorAll("[data-account-group]").forEach((details) => {
+  withData("data-account-group").forEach((details) => {
     details.addEventListener("toggle", () => {
       const type = details.dataset.accountGroup;
       if (details.open) wealthCollapsedGroups.delete(type);
@@ -21045,7 +21141,7 @@ function bindViewEvents() {
     wealthTransfersCollapsed = !event.currentTarget.open;
   });
 
-  document.querySelectorAll("[data-documents-delete]").forEach((button) => {
+  withData("data-documents-delete").forEach((button) => {
     button.addEventListener("click", async () => {
       if (!(await showConfirm("Delete this document? This cannot be undone.", { confirmLabel: "Delete" }))) return;
       try {
@@ -21058,7 +21154,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-drag-type]").forEach((element) => {
+  withData("data-drag-type").forEach((element) => {
     element.addEventListener("dragstart", (event) => {
       documentsDragPayload = { type: element.dataset.dragType, id: element.dataset.dragId };
       event.dataTransfer.effectAllowed = "move";
@@ -21072,7 +21168,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-documents-drop-target]").forEach((target) => {
+  withData("data-documents-drop-target").forEach((target) => {
     target.addEventListener("dragover", (event) => {
       if (!documentsDragPayload) return;
       event.preventDefault();
@@ -21173,12 +21269,12 @@ function bindViewEvents() {
     render();
     showToast(`Cleared your own email from ${own.length} friend${own.length === 1 ? "" : "s"}.`, { type: "info" });
   });
-  document.querySelectorAll("[data-friend-invite]").forEach((button) => button.addEventListener("click", () => friendEmailAction(button.dataset.friendInvite)));
-  document.querySelectorAll("[data-friend-list-email]").forEach((input) => input.addEventListener("keydown", (event) => {
+  withData("data-friend-invite").forEach((button) => button.addEventListener("click", () => friendEmailAction(button.dataset.friendInvite)));
+  withData("data-friend-list-email").forEach((input) => input.addEventListener("keydown", (event) => {
     if (event.key === "Enter") { event.preventDefault(); friendEmailAction(input.dataset.friendListEmail); }
   }));
 
-  document.querySelectorAll("[data-delete-friend]").forEach((button) => {
+  withData("data-delete-friend").forEach((button) => {
     button.addEventListener("click", () => {
       const index = state.friends.findIndex((friend) => friend.id === button.dataset.deleteFriend);
       if (index === -1) return;
@@ -21274,7 +21370,7 @@ function bindViewEvents() {
     render();
   });
 
-  document.querySelectorAll("[data-iou-account]").forEach((select) => {
+  withData("data-iou-account").forEach((select) => {
     select.addEventListener("change", () => {
       const iou = state.ious.find((item) => item.id === select.dataset.iouAccount);
       if (iou) iou.accountId = select.value;
@@ -21283,7 +21379,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-iou-receipt-upload]").forEach((input) => {
+  withData("data-iou-receipt-upload").forEach((input) => {
     input.addEventListener("change", async () => {
       const file = input.files?.[0];
       if (!file) return;
@@ -21304,7 +21400,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-flip-iou-direction]").forEach((button) => {
+  withData("data-flip-iou-direction").forEach((button) => {
     button.addEventListener("click", () => {
       const iou = state.ious.find((item) => item.id === button.dataset.flipIouDirection);
       if (!iou) return;
@@ -21315,7 +21411,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-settle-iou]").forEach((button) => {
+  withData("data-settle-iou").forEach((button) => {
     button.addEventListener("click", () => {
       const iou = state.ious.find((item) => item.id === button.dataset.settleIou);
       if (!iou) return;
@@ -21326,7 +21422,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-iou]").forEach((button) => {
+  withData("data-delete-iou").forEach((button) => {
     button.addEventListener("click", () => {
       const index = state.ious.findIndex((item) => item.id === button.dataset.deleteIou);
       if (index === -1) return;
@@ -21336,26 +21432,26 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-settle-up-person]").forEach((button) => {
+  withData("data-settle-up-person").forEach((button) => {
     button.addEventListener("click", () => {
       openSettleUpDialog(button.dataset.settleUpPerson);
     });
   });
 
-  document.querySelectorAll("[data-decision-title]").forEach((input) => {
+  withData("data-decision-title").forEach((input) => {
     const decision = state.decisions.find((item) => item.id === input.dataset.decisionTitle);
     input.addEventListener("input", () => { if (decision) decision.title = input.value; autosaveState(); });
     input.addEventListener("change", () => { if (decision) decision.title = input.value.trim() || decision.title; render(); });
   });
 
-  document.querySelectorAll("[data-decision-notes]").forEach((textarea) => {
+  withData("data-decision-notes").forEach((textarea) => {
     const decision = state.decisions.find((item) => item.id === textarea.dataset.decisionNotes);
     textarea.addEventListener("input", () => { if (decision) decision.notes = textarea.value; autosaveState(); });
   });
 
   if (currentView === "decisions") void migrateInlineDecisionAttachments();
 
-  document.querySelectorAll("[data-decision-attachment-input]").forEach((input) => {
+  withData("data-decision-attachment-input").forEach((input) => {
     input.addEventListener("change", async () => {
       const decision = state.decisions.find((item) => item.id === input.dataset.decisionAttachmentInput);
       if (!decision) return;
@@ -21371,7 +21467,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-open-decision-attachment]").forEach((button) => {
+  withData("data-open-decision-attachment").forEach((button) => {
     button.addEventListener("click", async () => {
       try {
         await openDocumentFile(button.dataset.openDecisionAttachment);
@@ -21381,7 +21477,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-decision-attachment]").forEach((button) => {
+  withData("data-delete-decision-attachment").forEach((button) => {
     button.addEventListener("click", async () => {
       const [decisionId, attachmentId] = button.dataset.deleteDecisionAttachment.split(":");
       const decision = state.decisions.find((item) => item.id === decisionId);
@@ -21395,7 +21491,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-decision]").forEach((button) => {
+  withData("data-delete-decision").forEach((button) => {
     button.addEventListener("click", async () => {
       const removed = state.decisions.find((item) => item.id === button.dataset.deleteDecision);
       state.decisions = state.decisions.filter((item) => item.id !== button.dataset.deleteDecision);
@@ -21405,7 +21501,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-toggle-decision]").forEach((button) => {
+  withData("data-toggle-decision").forEach((button) => {
     button.addEventListener("click", () => {
       const id = button.dataset.toggleDecision;
       expandedDecisionId = expandedDecisionId === id ? null : id;
@@ -21413,7 +21509,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-decision-add]").forEach((form) => {
+  withData("data-decision-add").forEach((form) => {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const [decisionId, listKey] = form.dataset.decisionAdd.split(":");
@@ -21432,14 +21528,14 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-decision-item-text]").forEach((input) => {
+  withData("data-decision-item-text").forEach((input) => {
     const [decisionId, listKey, itemId] = input.dataset.decisionItemText.split(":");
     const entry = state.decisions.find((item) => item.id === decisionId)?.[listKey]?.find((item) => item.id === itemId);
     input.addEventListener("input", () => { if (entry) entry.text = input.value; autosaveState(); });
     input.addEventListener("change", () => { if (entry) entry.text = input.value.trim() || entry.text; render(); });
   });
 
-  document.querySelectorAll("[data-decision-item-move]").forEach((button) => {
+  withData("data-decision-item-move").forEach((button) => {
     button.addEventListener("click", () => {
       const [decisionId, listKey, itemId, direction] = button.dataset.decisionItemMove.split(":");
       const list = state.decisions.find((item) => item.id === decisionId)?.[listKey];
@@ -21453,7 +21549,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-decision-item]").forEach((button) => {
+  withData("data-delete-decision-item").forEach((button) => {
     button.addEventListener("click", () => {
       const [decisionId, listKey, itemId] = button.dataset.deleteDecisionItem.split(":");
       const decision = state.decisions.find((item) => item.id === decisionId);
@@ -21464,7 +21560,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-decision-decide]").forEach((form) => {
+  withData("data-decision-decide").forEach((form) => {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const decision = state.decisions.find((item) => item.id === form.dataset.decisionDecide);
@@ -21477,7 +21573,7 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-reopen-decision]").forEach((button) => {
+  withData("data-reopen-decision").forEach((button) => {
     button.addEventListener("click", () => {
       const decision = state.decisions.find((item) => item.id === button.dataset.reopenDecision);
       if (!decision) return;
@@ -21992,6 +22088,7 @@ view.addEventListener("click", (event) => {
     if (removed) offerUndo(`Deleted ${String(removed.payee || "the transaction").slice(0, 40)}.`, () => {
       allowLedgerRemoval();
       state.transactions.splice(Math.min(removedIndex, state.transactions.length), 0, removed);
+      dropIncomeCheck(state, removed);
       const noted = signature ? state.removedRowSignatures.lastIndexOf(signature) : -1;
       if (noted >= 0) state.removedRowSignatures.splice(noted, 1);
     }, autosaveState);
@@ -23052,9 +23149,15 @@ function dismissImportTransaction(button) {
 // Removing a deposit that is really a recorded paycheck is the household saying "this is my paycheck": remember the payer so later deposits
 // from it are held, and offer to bring the paycheck's amount in line when the deposit differs.
 async function offerPaycheckLearning(row) {
+  // Anything that looks like pay goes on the Income page's list; it comes off once someone has said what it was.
+  const check = row ? addIncomeCheck(state, row, uniqueId("income-check")) : null;
+  if (check) { autosaveState(); render(); }
+  const stillWaiting = () => check && (state.incomeChecks || []).some((item) => item.id === check.id);
+  const announce = () => { if (stillWaiting()) showToast(`${check.payee.slice(0, 40)} is waiting on Income for you to verify.`, { type: "info", actionLabel: "Open Income", duration: 8000, onAction: () => { void goToViewAndRun("paychecks", () => {}); } }); };
   const plan = planPaycheckLearning(row, state.paychecks);
   if (!plan) {
-    await askRemovalReason(row);
+    if (await askRemovalReason(row)) { if (check) { dropIncomeCheck(state, check); autosaveState(); render(); } }
+    else announce();
     return;
   }
   let updateAmount = false;
@@ -23062,8 +23165,11 @@ async function offerPaycheckLearning(row) {
     updateAmount = await showConfirm(`This looks like your ${plan.paycheck.name} paycheck. You have ${exactMoney.format(plan.previous)} recorded as income, and this deposit was ${exactMoney.format(plan.received)}. Update the paycheck to ${exactMoney.format(plan.received)}, so your income follows what you actually receive? Later deposits from this payer will be recognised as this paycheck instead of being added again.`, { title: "Update your income?", confirmLabel: `Update to ${exactMoney.format(plan.received)}`, cancelLabel: `Keep ${exactMoney.format(plan.previous)}`, danger: false });
   }
   if (applyPaycheckLearning(state, plan, row, { updateAmount })) state.budget.income = budgetIncomeFromPaychecks();
+  // Answering the new-amount question either way is a verification; closing it, or nothing having been asked, is not.
+  if (check && plan.differs && $("#confirmDialog").returnValue) dropIncomeCheck(state, check);
   autosaveState();
   render();
+  announce();
 }
 
 // A row removed from the Ledger or skipped in Bank stream (one that is not already a recorded paycheck) asks why. The answer is free: a

@@ -441,6 +441,15 @@ split with a friend, move to Transfers, receipt, delete and tags.
   **Rules FamilyLoop learned** -> **Rows you removed**, where **x** deletes one.
   The category rules moved there too (**Category rules**); Transactions keeps
   a one-line **Manage in Profile** pointer.
+- **A skipped or deleted paycheck waits to be verified.** When the row you
+  skip in review, or delete from the Ledger, looks like pay (payroll wording,
+  a paycheck's name, or about its amount near payday; $100 or more; not a
+  transfer), it is listed under **Deposits to verify** on Budget -> Income, and
+  Home's **Do next** says so. Choose the paycheck (or **A new paycheck**) and
+  **Yes, it's this pay**, or **Not a paycheck** (with Undo). Answering "Why did
+  you remove this?" or the "Update your income?" question counts as verifying;
+  closing either leaves it on the list. Undoing a Ledger delete takes it off.
+  On the phone the list is at the top of Paycheck/Income.
 - **FamilyLoop learns from your category changes.** When you move a
   transaction to a different Subcategory (in the Ledger, or by picking one on
   a Bank stream row), that becomes the rule for the payee: the next one - from

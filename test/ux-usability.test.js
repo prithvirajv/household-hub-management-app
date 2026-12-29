@@ -29,7 +29,7 @@ test("Wealth offers the accounts a household usually has as one-tap chips, and P
   assert.ok(app.includes("function wealthSuggestionsHtml()") && app.includes("${wealthSuggestionsHtml()}<div class=\"net-worth-strip\">"));
   assert.ok(app.includes("const addWealthAccount = (type, presetName = \"\") =>"));
   assert.ok(app.includes("function payslipSuggestionHtml()") && app.includes("${payslipSuggestionHtml()}"));
-  assert.ok(app.includes('document.querySelectorAll("[data-suggest-contribution]")'));
+  assert.ok(app.includes('withData("data-suggest-contribution")'));
 });
 
 test("deleting a ledger transaction, a single pay date or a payslip contribution can be undone from the toast", () => {

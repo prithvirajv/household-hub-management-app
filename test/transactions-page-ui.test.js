@@ -21,7 +21,7 @@ test("accounts saved as Other that read like investments are offered one click t
 });
 
 test("removing a deposit that matches no paycheck asks why, and 'my salary' teaches a paycheck", () => {
-  assert.match(app, /if \(!plan\) \{\s*await askRemovalReason\(row\);\s*return;\s*\}/);
+  assert.match(app, /if \(!plan\) \{\s*if \(await askRemovalReason\(row\)\)[\s\S]{0,160}else announce\(\);\s*return;\s*\}/, "answered takes it off the Income list, closed leaves it waiting");
   assert.match(app, /function depositWorthAsking\(row\)[\s\S]*SALARY_PAYEE_DENYLIST[\s\S]*refundMatch\(row, state\.transactions\)/, "transfers, P2P payments and refunds are not asked about");
   assert.match(app, /depositPayeeKeys: key \? \[key\] : \[\]/, "a new paycheck remembers the payer");
   assert.match(app, /date: nextSalaryPayday\(row\.date, recurrence\)/, "it starts at the next payday, so the removed deposit is not counted twice");
@@ -51,7 +51,7 @@ test("every card in Investments has Edit account: a holding that is not an accou
   assert.match(card, /const editKey = account \? account\.id : `holding:\$\{group\.groupId\}`/);
   assert.ok(card.includes("data-stock-group-name") && card.includes("data-stock-group-class"), "name and type inputs");
   assert.doesNotMatch(card, /\$\{account \? `<div class="account-edit-region">/, "the Edit account region is no longer account-only");
-  assert.match(app, /\[data-stock-group-class\]/);
+  assert.match(app, /withData\("data-stock-group-class"\)/);
 });
 
 test("the ledger list keeps its scroll position when a row is edited and the page re-renders", () => {

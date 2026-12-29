@@ -166,7 +166,7 @@ test("Wealth: debts fold their payoff and payment boxes, and a flat net-worth hi
 
 test("Paycheck/Income: each entry keeps name, amount and its lines in view, with date, repeat and deposit account behind one summary line", () => {
   assert.ok(app.includes('<details class="paycheck-more" data-keep-open data-paycheck-more='));
-  assert.ok(app.includes("const paycheckMoreOpen = new Set();") && app.includes("[data-paycheck-more]"));
+  assert.ok(app.includes("const paycheckMoreOpen = new Set();") && app.includes(`withData("data-paycheck-more")`));
   assert.match(css, /\.paycheck-more > summary \{ cursor: pointer;/);
 });
 
@@ -231,7 +231,7 @@ test("tablet widths: the header wraps instead of widening the page, and Budget/W
 
 test("Shared Expenses: the add-friend, record-a-debt and split-a-bill forms fold away and remember they were open", () => {
   assert.ok(app.includes('data-ious-fold="friend" data-keep-open') && app.includes('data-ious-fold="debt" data-keep-open') && app.includes('data-ious-fold="split" data-keep-open'));
-  assert.ok(app.includes("const iousOpenPanels = new Set();") && app.includes("[data-ious-fold]"));
+  assert.ok(app.includes("const iousOpenPanels = new Set();") && app.includes(`withData("data-ious-fold")`));
 });
 
 test("scripts/check-layout.js exists and package.json exposes it as check:layout", () => {
@@ -340,7 +340,7 @@ test("Home: a Next up line from today's Plan, an overdue summary across Calendar
   assert.ok(app.includes("function homeOverdueSummary(calendarItems)") && app.includes('<p class="home-overdue-summary" role="status"><b>Overdue:</b>'));
   assert.ok(app.includes("billsRows().filter((bill) => !bill.paid && bill.dueDay < dayOfMonth)"));
   assert.ok(app.includes("function moveUnfinishedPlanTasksToToday()"));
-  assert.ok(app.includes('document.querySelectorAll("[data-plan-roll-over]").forEach((button) => button.addEventListener("click", moveUnfinishedPlanTasksToToday));'), "Plan's banner and Home's share one handler");
+  assert.ok(app.includes('withData("data-plan-roll-over").forEach((button) => button.addEventListener("click", moveUnfinishedPlanTasksToToday));'), "Plan's banner and Home's share one handler");
   assert.equal((app.match(/data-plan-roll-over/g) || []).length >= 3, true, "Plan and Home both have the button");
 });
 
@@ -580,7 +580,7 @@ test("Profile: two columns (Account and Security | learned rules and clean-up) t
 
 test("Friends: an invite email goes out only on the Invite button or Enter (never on change or autofill), never to your own address, and an emptied box clears the email", () => {
   assert.ok(app.includes("function isOwnEmail(email)") && app.includes('data-friend-invite="${index}"'));
-  assert.ok(!app.includes('document.querySelectorAll("[data-friend-list-email]").forEach((input) => {\n    input.addEventListener("change"'), "no more inviting on change");
+  assert.ok(!app.includes('withData("data-friend-list-email").forEach((input) => {\n    input.addEventListener("change"'), "no more inviting on change");
   assert.ok(app.includes('autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore name="friend-invite-${index}"'));
   assert.ok(app.includes("if (isOwnEmail(trimmedEmail)) { showToast(") && app.includes("if (isOwnEmail(trimmedEmail)) { showToast(\"That is your own email, so no invite was sent.\", { type: \"info\" }); trimmedEmail = \"\"; }"));
   assert.ok(app.includes("stored.email = \"\"; stored.invitedAt = \"\";"));
