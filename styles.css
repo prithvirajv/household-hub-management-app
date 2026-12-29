@@ -11618,3 +11618,51 @@ html[data-theme="dark"] .note-item-menu button.danger-button { color: #ff9a9a; }
 /* A long ledger: rows out of sight are not styled or laid out until scrolled to, which is most of a redraw with a few years of data. */
 .ledger-entry-row { content-visibility: auto; contain-intrinsic-size: auto 40px; min-width: min-content; }
 @media print { .ledger-entry-row { content-visibility: visible; } }
+
+/* To-do: today's plan and every open checklist, side by side where there is room */
+.todo-page { display: grid; gap: 0.8rem; }
+.todo-add { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, 14rem) auto; gap: 0.6rem; padding: 0.8rem; }
+.todo-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 0.8rem; align-items: start; }
+.todo-list { display: grid; gap: 0.4rem; padding: 0.8rem 0.9rem; min-width: 0; }
+.todo-list-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.6rem; }
+.todo-list-head h3 { margin: 0; font-size: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.todo-list-head .plan-link-button { margin-left: auto; }
+.todo-list ul { list-style: none; margin: 0; padding: 0; }
+.todo-item { display: flex; align-items: center; gap: 0.5rem; border-top: 1px solid var(--line); min-height: 2.5rem; }
+.todo-item label { display: flex; flex: 1; min-width: 0; align-items: center; gap: 0.6rem; padding: 0.3rem 0; cursor: pointer; overflow-wrap: anywhere; }
+.todo-item label span { min-width: 0; }
+.todo-item input[type="checkbox"] { flex: 0 0 auto; }
+.todo-item.todo-sub { padding-left: 1.7rem; }
+.todo-item.done span { text-decoration: line-through; color: var(--muted); }
+.todo-item .todo-today { flex: 0 0 auto; padding: 0.2rem 0.6rem; font-size: 0.8rem; }
+.todo-item-add input { width: 100%; border-style: dashed; }
+.todo-private { font-size: 0.8rem; margin: 0; }
+.todo-finished > summary { margin-bottom: 0.6rem; }
+@media (max-width: 560px) {
+  .todo-add { grid-template-columns: minmax(0, 1fr) auto; }
+  .todo-add input { grid-column: 1 / -1; }
+}
+
+/* Plan: what can be added from elsewhere, as two buttons that open in place */
+.plan-sources { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.plan-sources:empty { display: none; }
+.plan-sources .plan-from-calendar { border: 1px solid var(--line); border-radius: 999px; padding: 0.2rem 0.85rem; min-width: 0; }
+.plan-sources .plan-from-calendar > summary { margin: 0; align-items: center; min-height: 32px; }
+.plan-sources .plan-from-calendar[open] > summary { margin-bottom: 0.4rem; }
+.plan-sources .plan-from-calendar[open] { flex-basis: 100%; border-radius: 10px; }
+
+/* Journal composer: mood, title, writing, date */
+.journal-composer .journal-mood-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.7rem; }
+.journal-composer .journal-mood-row .mood-chip small { text-transform: none; letter-spacing: 0; font-size: 0.8rem; }
+.journal-composer .journal-title-input { font-weight: 800; font-size: 1.1rem; }
+.journal-composer .journal-compose-body { min-height: 10rem; }
+.journal-composer .journal-date-row { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem; }
+.journal-composer .journal-date-row label { flex: 0 1 11rem; }
+.journal-composer .journal-date-chips { display: flex; gap: 0.4rem; padding-bottom: 0.3rem; }
+@media (max-width: 560px) {
+  .journal-composer .journal-composer-actions { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .journal-composer .journal-composer-actions button[type="submit"] { grid-column: 1 / -1; min-height: 2.8rem; }
+}
+
+/* one or two entries must not draw one huge block */
+.journal-mood-trend-bar { max-width: 2rem; }

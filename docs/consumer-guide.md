@@ -12,7 +12,7 @@ more convenient.
 [Getting Started](#getting-started) · [Households](#households) ·
 [Budget](#budget) · [Transactions](#transactions) ·
 [Paycheck/Income](#paycheckincome) · [Calendar](#calendar) ·
-[Notes](#notes) · [Journal](#journal) · [Plan](#plan) ·
+[Notes](#notes) · [Journal](#journal) · [To-do](#to-do) · [Plan](#plan) ·
 [Documents](#documents) · [Decisions](#decisions) ·
 [Shared Expenses](#shared-expenses) · [Meals and Recipes](#meals-and-recipes) ·
 [Goals](#goals) · [Wealth](#wealth) · [Investments](#investments) · [Item prices](#item-prices) · [Calculators](#calculators) · [Sharing](#sharing) ·
@@ -653,8 +653,10 @@ say), add items and delete them.
 
 ## Journal
 
-1. Open Journal and add an entry for the day — mood, gratitude, tags,
-   photos, and free text are all optional.
+1. Open Journal (Plan, then the **Journal** tab). Pick how the day was with
+   one tap, give it a title if you like, and write; the date (with **Today**
+   and **Yesterday**) sits under the writing box. **Add gratitude, tags or
+   photos** holds the rest. Everything is optional.
 2. Use the AI reflection option for a short prompt back on what you wrote,
    if you'd find that helpful.
 3. Browse past entries by date to see patterns over time.
@@ -666,6 +668,21 @@ say), add items and delete them.
   entries automatically — no setup needed, just keep writing.
 - Search or filter by tag to find a past entry instead of scrolling
   through every month.
+
+## To-do
+
+Plan has a **To-do** tab, between Plan and Journal.
+
+- **Today** first: what is on today's Plan, with anything unfinished from
+  earlier days offered as **Move to today**.
+- Then **every checklist in Notes** with something open, side by side. Tick
+  items where they are, add one under any list, or type in the box at the top
+  and choose the list (with no lists yet, it starts one called "To-do").
+- **Today** beside an item puts it on today's Plan; ticking it in either place
+  ticks both. **Open in Notes** goes to that list.
+
+The lists are the household's, so everyone sees what is ticked; today's Plan is
+private to you.
 
 ## Plan
 **School (Canvas).** The **School · Canvas** panel (right side of Plan) brings a child's schoolwork in. Connect two kinds of link, as many as you need:

@@ -7,6 +7,7 @@ const views = [
   ["calendar", "Calendar", "📅"],
   ["notes", "Notes", "📝"],
   ["journal", "Journal", "📔"],
+  ["todo", "To-do", "✅"],
   ["plan", "Plan", "📋"],
   ["documents", "Documents", "📁"],
   ["ious", "Shared Expenses", "💸"],
@@ -40,7 +41,7 @@ const VIEW_GROUPS = {
   wealth: { label: "Wealth", icon: "🏦", tabs: [["wealth", "Net worth"], ["investments", "Investments"], ["forecast", "Forecast"], ["partners", "Partners"], ["goals", "Goals"]] },
   notes: { label: "Notes", icon: "📝", tabs: [["notes", "Notes"], ["documents", "Documents"]] },
   meals: { label: "Meals", icon: "🍲", tabs: [["meals", "Week plan"], ["recipes", "Recipes"]] },
-  plan: { label: "Plan", icon: "📋", tabs: [["plan", "Plan"], ["journal", "Journal"]] },
+  plan: { label: "Plan", icon: "📋", tabs: [["plan", "Plan"], ["todo", "To-do"], ["journal", "Journal"]] },
   profile: { label: "Profile", icon: "👤", tabs: [["profile", "Profile"], ["sharing", "Sharing"]] }
 };
 // The group a page belongs to ("" for a page on its own).
@@ -2325,7 +2326,7 @@ function renderShell() {
   const isGoalsView = currentView === "goals";
   const isWealthView = currentView === "wealth";
   const isJournalView = currentView === "journal";
-  const isPlanView = currentView === "plan";
+  const isPlanView = currentView === "plan" || currentView === "todo";
   const isDocumentsView = currentView === "documents";
   const isDecisionsView = currentView === "decisions";
   const isIousView = currentView === "ious";
@@ -2346,7 +2347,7 @@ function renderShell() {
               : isJournalView
                 ? "Your journal"
                 : isPlanView
-                  ? "Your plan"
+                  ? (currentView === "todo" ? "Your to-dos" : "Your plan")
                   : isDocumentsView
                     ? "Household documents"
                     : isDecisionsView
@@ -2467,7 +2468,7 @@ function metricsForView() {
   }
   if (currentView === "notes") return [];
   if (currentView === "journal") return [];
-  if (currentView === "plan") return [];
+  if (currentView === "plan" || currentView === "todo") return [];
   if (currentView === "documents") return [];
   if (currentView === "help") return [];
   if (currentView === "meals") {
@@ -2938,6 +2939,7 @@ const renderers = {
   calendar: renderCalendar,
   notes: renderNotes,
   journal: renderJournal,
+  todo: renderTodo,
   plan: renderPlan,
   documents: renderDocuments,
   decisions: renderDecisions,
@@ -7630,7 +7632,7 @@ function renderJournal() {
   const allEntries = sortedJournalEntries();
   const groups = journalEntriesByMonth(journalFilteredEntries(allEntries));
   const draft = journalComposerDraft || {};
-  const moreOpen = journalComposerMoreOpen || Boolean(draft.mood || draft.gratitude || draft.tags);
+  const moreOpen = journalComposerMoreOpen || Boolean(draft.gratitude || draft.tags);
   return `
     <section class="journal-layout journal-layout-wide">
       <div class="journal-private-row"><p class="private-note journal-private">🔒 Private to you — never shared with other household members.</p><button type="button" class="ghost" data-journal-import title="Add entries from a file made by Export, a .txt or a .zip with photos (entries already in your journal are skipped)">⬆ Import entries</button><input type="file" id="journalImportInput" accept=".txt,.md,.zip,text/plain,application/zip" hidden></div>
@@ -7642,20 +7644,20 @@ function renderJournal() {
             <button type="button" class="ghost" id="journalPromptUse" hidden>Use it</button>
             <button type="button" class="ghost" id="journalPromptNext" hidden>Another</button>
           </div>
-          <textarea name="body" rows="3" class="journal-compose-body" placeholder="What's on your mind today? What happened, how are you feeling…" aria-label="Journal entry">${escapeHtml(draft.body || "")}</textarea>
+          <div class="journal-mood-row">
+            <span class="journal-field-label">How was the day?</span>
+            <div class="mood-picker">${moodPickerChips({ selected: draft.mood || "", namePrefix: "composer" })}</div>
+            <input type="hidden" name="mood" id="journalComposerMoodValue" value="${escapeHtml(draft.mood || "")}">
+          </div>
+          <input name="title" class="journal-title-input" aria-label="Title (optional)" placeholder="Title (optional)" value="${escapeHtml(draft.title || "")}">
+          <textarea name="body" rows="6" class="journal-compose-body" placeholder="What's on your mind today? What happened, how are you feeling…" aria-label="Journal entry">${escapeHtml(draft.body || "")}</textarea>
           <small class="muted journal-wordcount"><span id="journalWordCount">${journalWordCountText(draft.body || "")}</span> <span id="journalDraftState" role="status">${draft.body ? "· Draft kept" : ""}</span></small>
-          <div class="journal-composer-row">
+          <div class="journal-date-row">
             <label>Date<input name="entryDate" type="date" value="${draft.entryDate || dateKey(new Date())}" required></label>
             <span class="journal-date-chips"><button type="button" class="journal-tag-chip" data-journal-date-chip="0">Today</button><button type="button" class="journal-tag-chip" data-journal-date-chip="-1">Yesterday</button></span>
-            <label class="journal-title-field">Title (optional)<input name="title" placeholder="Give the day a title" value="${escapeHtml(draft.title || "")}"></label>
           </div>
           <details class="journal-composer-more" data-keep-open ${moreOpen ? "open" : ""}>
-            <summary>${draft.mood ? `${journalMoodEmoji[draft.mood] || ""} ${escapeHtml(draft.mood)} · ` : ""}Add mood, gratitude, tags or photos</summary>
-            <div class="journal-field-group">
-              <span class="journal-field-label">Mood</span>
-              <div class="mood-picker">${moodPickerChips({ selected: draft.mood || "", namePrefix: "composer" })}</div>
-              <input type="hidden" name="mood" id="journalComposerMoodValue" value="${escapeHtml(draft.mood || "")}">
-            </div>
+            <summary>Add gratitude, tags or photos</summary>
             <div class="journal-composer-row">
               <label>🙏 Grateful for<input name="gratitude" placeholder="One thing you're grateful for" value="${escapeHtml(draft.gratitude || "")}"></label>
               <label>Tags<input name="tags" placeholder="travel, family, work" value="${escapeHtml(draft.tags || "")}"></label>
@@ -8121,7 +8123,7 @@ function renderPlanFromCalendar() {
   items.forEach((item) => byDay.set(item.date, [...(byDay.get(item.date) || []), item]));
   const dayName = (key) => new Date(`${key}T00:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
   return `<details class="plan-from-calendar" id="planFromCalendar" data-keep-open ${open ? "open" : ""}>
-    <summary>+ From Calendar, Bills, Meals and Canvas <span class="muted">${items.length ? `${items.length} item${items.length === 1 ? "" : "s"} in the next 7 days` : "nothing new in the next 7 days"}</span></summary>
+    <summary>+ From Calendar, Bills, Meals and Canvas <span class="muted">${items.length ? `${items.length} this week` : "nothing new"}</span></summary>
     ${items.some((item) => item.syncable) ? `<label class="plan-sync-done"><input type="checkbox" id="planSyncDone" ${planSyncDoneChecked ? "checked" : ""}> <span>Also mark chores and one-time reminders done in Calendar when I tick them here</span></label>` : ""}
     ${items.length ? [...byDay.entries()].map(([day, list]) => `<div class="plan-from-calendar-day">
       <div class="plan-from-calendar-head"><b>${escapeHtml(dayName(day))}</b><button type="button" class="pill-button" data-plan-add-calendar-day="${day}">Add all ${list.length}</button></div>
@@ -8135,6 +8137,164 @@ function renderPlanFromCalendar() {
 }
 
 // "From your to-do lists": the open items of the household's Notes checklists, for the day Plan is showing.
+// ---- To-do: everything still to do in one place ----
+// Today's Plan, then every checklist in Notes that has something open, each item tickable where it stands.
+let todoAddList = ""; // the list the add box puts things on
+
+function todoLists() {
+  ensureNotesData();
+  const lists = (state.notes.entries || []).filter((note) => !note.trashed && !note.archived && (note.checklist || []).some((item) => String(item.text || "").trim()));
+  const open = (note) => note.checklist.some((item) => !item.done && String(item.text || "").trim());
+  return { all: lists, open: lists.filter(open), finished: lists.filter((note) => !open(note)) };
+}
+
+function todoItemHtml(note, item, planned) {
+  const key = `${note.id}:${item.id}`;
+  return `<li class="todo-item ${item.parentId ? "todo-sub" : ""} ${item.done ? "done" : ""}">
+    <label><input type="checkbox" class="plan-task-circle" data-todo-check="${escapeHtml(key)}" ${item.done ? "checked" : ""}> <span>${escapeHtml(item.text)}</span></label>
+    ${item.done ? "" : planned.has(key) ? `<span class="pill" title="Already on your Plan">In Plan</span>` : `<button type="button" class="ghost todo-today" data-todo-plan="${escapeHtml(key)}" aria-label="Plan ${escapeHtml(item.text)} for today" title="Put it on today's Plan">Today</button>`}
+  </li>`;
+}
+
+function todoListHtml(note, planned) {
+  const items = note.checklist.filter((item) => String(item.text || "").trim());
+  const open = items.filter((item) => !item.done);
+  const done = items.filter((item) => item.done);
+  return `<section class="card todo-list" aria-label="${escapeHtml(note.title || "Untitled list")}">
+    <header class="todo-list-head"><h3>${escapeHtml(note.title || "Untitled list")}</h3><span class="muted">${done.length} of ${items.length} done</span>
+      <button type="button" class="plan-link-button" data-todo-open="${escapeHtml(note.id)}">Open in Notes</button></header>
+    <ul>${open.map((item) => todoItemHtml(note, item, planned)).join("")}</ul>
+    <form class="todo-item-add" data-todo-item-add="${escapeHtml(note.id)}"><input name="text" placeholder="+ Add an item" aria-label="Add an item to ${escapeHtml(note.title || "this list")}" autocomplete="off"></form>
+    ${done.length ? `<details class="plan-done-group" id="todoDone-${escapeHtml(note.id)}" data-keep-open><summary>Done (${done.length})</summary><ul>${done.map((item) => todoItemHtml(note, item, planned)).join("")}</ul></details>` : ""}
+  </section>`;
+}
+
+function todoTodayHtml() {
+  const today = dateKey(new Date());
+  const tasks = privateData.plans.tasks.filter((task) => task.bucket === "daily" && dailyTaskOccursOnDate(task, today))
+    .sort((a, b) => (a.startTime || "99").localeCompare(b.startTime || "99"));
+  const done = tasks.filter((task) => isDailyTaskDoneOnDate(task, today));
+  const open = tasks.filter((task) => !isDailyTaskDoneOnDate(task, today));
+  const late = unfinishedEarlierTasks(privateData.plans.tasks, today);
+  const row = (task) => `<li class="todo-item ${isDailyTaskDoneOnDate(task, today) ? "done" : ""}">
+    <label><input type="checkbox" class="plan-task-circle" data-todo-task="${escapeHtml(task.id)}" ${isDailyTaskDoneOnDate(task, today) ? "checked" : ""}> <span>${escapeHtml(task.title)}</span></label>
+    ${task.startTime ? `<small class="muted">${escapeHtml(task.startTime)}</small>` : ""}
+  </li>`;
+  return `<section class="card todo-list todo-today-card" aria-label="Today">
+    <header class="todo-list-head"><h3>Today</h3><span class="muted">${tasks.length ? `${done.length} of ${tasks.length} done` : "nothing planned"}</span>
+      <button type="button" class="plan-link-button" data-view-tab="plan">Open Plan</button></header>
+    ${late.length ? `<div class="plan-rollover" role="status"><span><b>${late.length} unfinished</b> from earlier days: ${escapeHtml(late.slice(0, 3).map((task) => task.title).join(", "))}${late.length > 3 ? "…" : ""}</span><button type="button" class="pill-button" data-plan-roll-over>Move to today</button></div>` : ""}
+    ${open.length ? `<ul>${open.map(row).join("")}</ul>` : `<p class="muted">${tasks.length ? "✓ Everything planned for today is done." : "Press Today beside an item below to put it here."}</p>`}
+    ${done.length ? `<details class="plan-done-group" id="todoDoneToday" data-keep-open><summary>Done (${done.length})</summary><ul>${done.map(row).join("")}</ul></details>` : ""}
+    <p class="muted todo-private">Today's plan is private to you. The lists below are your household's, from Notes.</p>
+  </section>`;
+}
+
+function renderTodo() {
+  if (!privateData) return "";
+  const lists = todoLists();
+  const planned = new Set(privateData.plans.tasks.filter((task) => task.source?.kind === "note").map((task) => `${task.source.noteId}:${task.source.itemId}`));
+  if (!lists.all.some((note) => note.id === todoAddList)) todoAddList = (lists.open[0] || lists.all[0])?.id || "";
+  return `<section class="todo-page">
+    <form id="todoAddForm" class="card todo-add">
+      <input name="text" placeholder="Add a to-do…" aria-label="Add a to-do" autocomplete="off" required>
+      <select name="list" aria-label="Which list">${lists.all.map((note) => `<option value="${escapeHtml(note.id)}" ${note.id === todoAddList ? "selected" : ""}>${escapeHtml(note.title || "Untitled list")}</option>`).join("")}<option value="" ${todoAddList ? "" : "selected"}>New list "To-do"</option></select>
+      <button type="submit">Add</button>
+    </form>
+    <div class="todo-board">
+      ${todoTodayHtml()}
+      ${lists.open.map((note) => todoListHtml(note, planned)).join("")}
+    </div>
+    ${lists.finished.length ? `<details class="plan-done-group todo-finished" id="todoFinishedLists" data-keep-open><summary>Finished lists (${lists.finished.length})</summary><div class="todo-board">${lists.finished.map((note) => todoListHtml(note, planned)).join("")}</div></details>` : ""}
+    ${lists.all.length ? "" : `<p class="muted todo-empty">No lists yet. Type something above to start one; it is saved in Notes.</p>`}
+  </section>`;
+}
+
+function todoNewList(title, checklist) {
+  return { id: uniqueId("note"), title, body: "", checklist, labels: [], reminder: "", reminderAt: "", color: "#ffffff", pinned: false, archived: false, trashed: false, showChecklist: true, createdAt: new Date().toISOString() };
+}
+
+function bindTodoEvents() {
+  if (currentView !== "todo") return;
+  const findNote = (id) => state.notes.entries.find((note) => note.id === id);
+  // A Plan task copied from this item follows it, when it was copied with "tick the item in Notes too".
+  const followInPlan = (noteId, itemIds, done) => {
+    const today = dateKey(new Date());
+    let changed = false;
+    privateData.plans.tasks.forEach((task) => {
+      if (task.source?.kind !== "note" || !task.source.syncDone || task.source.noteId !== noteId || !itemIds.includes(task.source.itemId) || task.bucket !== "daily") return;
+      if (isDailyTaskDoneOnDate(task, task.anchorDate) === done || task.anchorDate > today) return;
+      Object.assign(task, toggleDailyTaskDoneOnDate(task, task.anchorDate));
+      changed = true;
+    });
+    if (changed) autosavePlans();
+  };
+  $("#todoAddForm")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const text = String(data.get("text") || "").trim();
+    if (!text) return;
+    const note = findNote(String(data.get("list") || ""));
+    if (note) {
+      if (!addOrRestoreChecklistItem(note, text)) { announce(`"${text}" is already on that list.`); return; }
+      todoAddList = note.id;
+    } else {
+      const created = todoNewList("To-do", [{ id: uniqueId("item"), text, done: false }]);
+      state.notes.entries.unshift(created);
+      todoAddList = created.id;
+    }
+    autosaveState();
+    render();
+    $("#todoAddForm input[name='text']")?.focus();
+  });
+  $("#todoAddForm select")?.addEventListener("change", (event) => { todoAddList = event.currentTarget.value; });
+  document.querySelectorAll("[data-todo-item-add]").forEach((form) => form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const noteId = form.dataset.todoItemAdd;
+    const text = String(new FormData(form).get("text") || "").trim();
+    if (!text || !addOrRestoreChecklistItem(findNote(noteId), text)) return;
+    autosaveState();
+    render();
+    document.querySelector(`[data-todo-item-add="${noteId}"] input`)?.focus();
+  }));
+  document.querySelectorAll("[data-todo-check]").forEach((input) => input.addEventListener("change", () => {
+    const [noteId, itemId] = input.dataset.todoCheck.split(":");
+    const note = findNote(noteId);
+    if (!note) return;
+    const before = new Map(note.checklist.map((item) => [item.id, Boolean(item.done)]));
+    note.checklist = applyChecklistToggle(note.checklist, itemId, input.checked);
+    followInPlan(noteId, note.checklist.filter((item) => before.get(item.id) !== Boolean(item.done)).map((item) => item.id), input.checked);
+    autosaveState();
+    render();
+  }));
+  document.querySelectorAll("[data-todo-task]").forEach((input) => input.addEventListener("change", () => {
+    const task = privateData.plans.tasks.find((item) => item.id === input.dataset.todoTask);
+    if (!task) return;
+    Object.assign(task, toggleDailyTaskDoneOnDate(task, dateKey(new Date())));
+    const done = isDailyTaskDoneOnDate(task, task.anchorDate);
+    if (applyPlanDoneToCalendar(state.calendar, task.source, done, sessionUser?.email || "")) autosaveState();
+    if (applyPlanDoneToNote(state.notes?.entries, task.source, done)) autosaveState();
+    autosavePlans();
+    render();
+  }));
+  document.querySelectorAll("[data-todo-plan]").forEach((button) => button.addEventListener("click", () => {
+    const item = planNoteItems(state.notes.entries, privateData.plans.tasks).find((entry) => entry.key === button.dataset.todoPlan);
+    if (!item) return;
+    const task = planTaskFromNoteItem(item, uniqueId("plan"), dateKey(new Date()), new Date().toISOString(), { syncDone: true });
+    privateData.plans.tasks.push(task);
+    autosavePlans();
+    render();
+    offerUndo(`"${item.text}" is on today's Plan.`, () => { privateData.plans.tasks = privateData.plans.tasks.filter((entry) => entry.id !== task.id); }, autosavePlans);
+  }));
+  document.querySelectorAll("[data-todo-open]").forEach((button) => button.addEventListener("click", () => {
+    state.notes.activeView = "notes";
+    state.notes.activeLabel = "";
+    pendingNoteFocus = { noteId: button.dataset.todoOpen };
+    currentView = "notes";
+    render();
+  }));
+}
+
 function renderPlanFromNotes() {
   const items = planNoteItems(state.notes?.entries || [], privateData.plans.tasks);
   if (!items.length && !planNotesOpen) return "";
@@ -8142,7 +8302,7 @@ function renderPlanFromNotes() {
   items.forEach((item) => byNote.set(item.noteId, { title: item.noteTitle, list: [...(byNote.get(item.noteId)?.list || []), item] }));
   const dayWord = planSelectedDate === dateKey(new Date()) ? "today" : "this day";
   return `<details class="plan-from-calendar plan-from-notes" id="planFromNotes" data-keep-open ${planNotesOpen ? "open" : ""}>
-    <summary>+ From your to-do lists <span class="muted">${items.length ? `${items.length} open item${items.length === 1 ? "" : "s"} in Notes` : "nothing open in Notes"}</span></summary>
+    <summary>+ From your to-do lists <span class="muted">${items.length ? `${items.length} open` : "none open"}</span></summary>
     ${items.length ? `<label class="plan-sync-done"><input type="checkbox" id="planNoteSync" ${planNoteSyncChecked ? "checked" : ""}> <span>Also tick the item in Notes when I tick it here</span></label>` : ""}
     ${[...byNote.entries()].map(([noteId, group]) => `<div class="plan-from-calendar-day">
       <div class="plan-from-calendar-head"><b>${escapeHtml(group.title)}</b><button type="button" class="pill-button" data-plan-add-note-all="${escapeHtml(noteId)}">Add all ${group.list.length} to ${dayWord}</button></div>
@@ -8153,6 +8313,7 @@ function renderPlanFromNotes() {
       </div>`).join("")}
     </div>`).join("")}
     ${items.length ? "" : `<p class="muted">Items on your Notes checklists that are not done yet show up here, so you can pick the ones you want to do on this day.</p>`}
+    <button type="button" class="plan-link-button" data-view-tab="todo">Open all lists in To-do</button>
   </details>`;
 }
 
@@ -8264,8 +8425,8 @@ function renderDailyPlan() {
           ${renderPlanNextTaskBanner(scheduled)}
           ${planTab === "list" ? `<section class="card plan-todo-card" role="tabpanel" aria-labelledby="planTabList">
             ${renderPlanQuickAdd({ editingTask, dayLabel, formDuration, formEndTime })}
-            ${renderPlanFromCalendar()}
-            ${renderPlanFromNotes()}
+            <div class="plan-sources">${renderPlanFromCalendar()}
+            ${renderPlanFromNotes()}</div>
             ${planUnfinished.length ? `<div class="plan-rollover" role="status"><span><b>${planUnfinished.length} unfinished</b> from earlier days: ${escapeHtml(planUnfinished.slice(0, 3).map((task) => task.title).join(", "))}${planUnfinished.length > 3 ? "…" : ""}</span><button type="button" class="pill-button" data-plan-roll-over>Move to today</button></div>` : ""}
             ${planTodoRows.length ? renderPlanTaskGroups(planTodoRows) : `<div class="plan-first-use"><p class="muted">Nothing planned for this day yet. Add a task above${planSuggest && (planSuggest.yesterday.length || planSuggest.note) ? ", or start from:" : "."}</p>${planSuggest && planSuggest.yesterday.length ? `<button type="button" class="ghost" data-plan-copy-yesterday>Repeat yesterday's ${planSuggest.yesterday.length} task${planSuggest.yesterday.length === 1 ? "" : "s"}</button>` : ""}${planSuggest && planSuggest.note ? `<button type="button" class="ghost" data-plan-from-note="${escapeHtml(planSuggest.note.id)}">Add the ${planSuggest.note.items.length} open item${planSuggest.note.items.length === 1 ? "" : "s"} from "${escapeHtml(planSuggest.note.title)}"</button>` : ""}</div>`}
           </section>
@@ -12938,6 +13099,13 @@ function renderHelp() {
         "Browse past entries by date to see patterns over time."
       ],
       tips: ["This is private to you — never shared with other household members, even ones with full access to everything else."] },
+    { icon: "✅", title: "To-do", id: "todo",
+      steps: [
+        "Open Plan and choose the To-do tab: today's plan first, then every checklist in Notes with something still open.",
+        "Tick things off where they are, add an item under any list, or type in the box at the top and choose the list.",
+        "Press Today beside an item to put it on today's Plan; ticking it there ticks it in Notes too."
+      ],
+      tips: ["The lists are the household's, so everyone sees what is ticked. Today's plan is private to you."] },
     { icon: "◫", title: "Plan", id: "plan",
       steps: [
         "Add a task with a start time and duration on the daily timeline.",
@@ -14752,6 +14920,7 @@ function bindViewEvents() {
   bindCalculatorEvents();
   bindForecastEvents();
   bindMoneyAheadEvents();
+  bindTodoEvents();
   if (googleMapsApiKey) attachLocationAutocomplete();
   updateLocationDirectionsPreview();
   $("#calendarQuickAdd [name='location']")?.addEventListener("input", updateLocationDirectionsPreview);

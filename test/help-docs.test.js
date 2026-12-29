@@ -11,6 +11,7 @@ const welcome = read("welcome.html");
 // Which Help guide explains each page in the sidebar. A page added to the app without a line here (and a guide) fails this test, so the documentation
 // cannot silently fall behind the product again.
 const HELP_GUIDE_FOR_VIEW = {
+  todo: "todo",
   budget: "budget", bills: "bills", transactions: "transactions", paychecks: "paycheck", calendar: "calendar", notes: "notes", journal: "journal",
   plan: "plan", documents: "documents", decisions: "decisions", ious: "shared-expenses", partners: "partners", meals: "meals", recipes: "meals",
   goals: "goals", calculators: "calculators", wealth: "wealth", investments: "investments", prices: "prices", forecast: "forecast", sharing: "sharing", reports: "reports"
