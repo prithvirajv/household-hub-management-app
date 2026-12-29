@@ -2327,6 +2327,12 @@ html[data-theme="dark"] .compact-row.overdue {
   align-items: end;
 }
 
+/* Paycheck and Subcategory names are long: half the row each, amount and button under them. */
+.paycheck-builder {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+}
+
 .invite-form label {
   min-width: 0;
 }
@@ -9152,6 +9158,33 @@ html[data-theme="dark"] .note-check-delete {
 .toast-success {
   background: var(--green);
 }
+
+/* Shown while something has not reached the server; see noteSaveFailed. */
+.save-status {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 0.5rem);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: max-content;
+  max-width: calc(100vw - 1rem);
+  padding: 0.6rem 0.9rem;
+  border: 2px solid var(--coral);
+  border-radius: 8px;
+  background: var(--navy);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.85rem;
+  box-shadow: var(--shadow);
+}
+.save-status[hidden] { display: none; }
+body.save-failing { padding-top: calc(env(safe-area-inset-top, 0px) + 4.75rem); }
+.save-status button { flex: none; min-height: 30px; padding: 0 0.7rem; border: 1px solid rgba(255, 255, 255, 0.6); border-radius: 6px; background: transparent; color: #fff; font-weight: 800; font-size: 0.8rem; cursor: pointer; }
+.save-status button:hover, .save-status button:focus-visible { background: rgba(255, 255, 255, 0.18); }
+@media print { .save-status { display: none; } }
 
 /* --- Confirm dialog (replacing window.confirm) --- */
 

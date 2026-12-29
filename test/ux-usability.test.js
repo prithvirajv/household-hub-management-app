@@ -33,7 +33,7 @@ test("Wealth offers the accounts a household usually has as one-tap chips, and P
 });
 
 test("deleting a ledger transaction, a single pay date or a payslip contribution can be undone from the toast", () => {
-  assert.ok(app.includes("Deleted ${String(removed.payee || \"the transaction\").slice(0, 40)}.") && app.includes("state.removedRowSignatures = signaturesBefore;"));
+  assert.ok(app.includes("Deleted ${String(removed.payee || \"the transaction\").slice(0, 40)}.") && app.includes("state.removedRowSignatures.splice(noted, 1);"));
   assert.ok(app.includes("Skipped the ${formatShortDate(removedOccurrence.date)} pay date."));
   assert.ok(app.includes('offerUndo("Removed the payslip contribution."'));
 });

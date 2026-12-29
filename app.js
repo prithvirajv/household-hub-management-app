@@ -76,6 +76,10 @@ let autosaveTimer = null;
 // since nothing else ever flushes it. See the pagehide/visibilitychange
 // listeners below.
 let autosavePending = false;
+// Saves that did not reach the server: "household", "journal" or "plans" -> why. See noteSaveFailed.
+const unsavedSaves = new Map();
+let saveRetryTimer = null;
+let saveRetryCount = 0;
 let inviteEmailStatus = "";
 let googleSignInInitialized = false;
 let googleMapsApiKey = "";
@@ -447,6 +451,7 @@ function initialsFromName(name) {
 }
 
 async function handleAuthExpired() {
+  forgetUnsaved();
   state = null;
   sessionUser = null;
   adminData = null;
@@ -479,7 +484,7 @@ function api(path, options = {}) {
     if (response.status === 401 && !path.startsWith("/api/auth/")) {
       await handleAuthExpired();
     }
-    if (!response.ok) throw new Error(body.error || body || "Request failed");
+    if (!response.ok) throw Object.assign(new Error(body.error || body || "Request failed"), { status: response.status });
     return body;
   });
 }
@@ -552,33 +557,40 @@ function allowLedgerRemoval() { allowLedgerRemovalUntil = Date.now() + 10000; }
 function putState(householdId, { keepalive = false, allowShrink = false } = {}) {
   const send = () => {
     stateSavesInFlight += 1;
+    const body = JSON.stringify(state); // read as it is sent: a queued save must not send what has since been reloaded
     return api("/api/state", {
       method: "PUT",
       headers: { "X-Household-Id": householdId || "", ...(stateVersion !== null ? { "X-Base-Version": String(stateVersion) } : {}), ...(allowShrink || Date.now() < allowLedgerRemovalUntil ? { "X-Allow-Shrink": "1" } : {}) },
-      body: JSON.stringify(state),
-      keepalive
+      body,
+      // Browsers refuse a keepalive request over 64KB outright; a household that size goes as an ordinary one.
+      keepalive: keepalive && new Blob([body]).size < 60000
     }).then((result) => {
       // The server laid a shared-note change over this save: fetch it onto this screen shortly, once the person is not typing.
       if (result?.merged) setTimeout(checkStateVersion, 2000);
+      if (householdId === currentHouseholdId()) noteSaved("household");
       return result;
+    }, (error) => {
+      // Refused as out of date: the latest is fetched at once, unless changes here are already waiting to be saved - those stay on screen.
+      if (isOutdatedSave(error) && !unsavedSaves.has("household")) void refreshStateFromServer(true);
+      else if (householdId === currentHouseholdId()) noteSaveFailed("household", error);
+      throw error;
     }).finally(() => { stateSavesInFlight -= 1; });
   };
   if (keepalive) return send();
   const result = stateSaveChain.then(send, send);
   stateSaveChain = result.catch(() => {});
-  return result.catch((error) => {
-    if (/updated elsewhere/i.test(String(error?.message))) void refreshStateFromServer(true);
-    throw error;
-  });
+  return result;
 }
 
-async function refreshStateFromServer(announce) {
+async function refreshStateFromServer(announce, { discardUnsaved = false } = {}) {
   if (householdSwitchInProgress || !sessionUser) return;
+  if (unsavedSaves.has("household") && !discardUnsaved) return; // never over changes still waiting to be saved
   const householdId = currentHouseholdId();
   try {
     const fresh = await api("/api/state");
     if (currentHouseholdId() !== householdId) return;
     state = fresh;
+    forgetUnsaved("household");
     autosavePending = false;
     clearTimeout(autosaveTimer);
     resetNotesBaseline();
@@ -597,7 +609,7 @@ function sharedNoteRevTotal() {
 // An open app notices a write from elsewhere within a minute (or when its tab comes back to the front) and reloads, unless it has changes
 // of its own still on their way to the server or the person is in the middle of typing.
 async function checkStateVersion() {
-  if (!sessionUser || stateVersion === null || householdSwitchInProgress || autosavePending || stateSavesInFlight) return;
+  if (!sessionUser || stateVersion === null || householdSwitchInProgress || autosavePending || stateSavesInFlight || unsavedSaves.has("household")) return;
   if (document.activeElement?.matches?.("input, textarea, select, [contenteditable]")) return;
   try {
     const { version, guest } = await api("/api/state/version");
@@ -687,6 +699,75 @@ async function saveStateNow({ allowShrink = false } = {}) {
   await putState(householdIdAtCall, { allowShrink });
 }
 
+// ---- A save that does not reach the server says so, keeps trying, and is not overwritten meanwhile ----
+const isOutdatedSave = (error) => /updated elsewhere/i.test(String(error?.message));
+const isRetryableSave = (error) => !error?.status || error.status >= 500 || error.status === 408 || error.status === 429;
+
+function showSaveStatus() {
+  const bar = $("#saveStatus");
+  if (!bar) return;
+  bar.hidden = !unsavedSaves.size;
+  document.body.classList.toggle("save-failing", unsavedSaves.size > 0); // the page moves down to make room, so no control is covered
+  if (!unsavedSaves.size) return;
+  const errors = [...unsavedSaves.values()];
+  const outdated = errors.some(isOutdatedSave);
+  const refused = errors.find((error) => !isRetryableSave(error));
+  $("#saveStatusText").textContent = outdated ? "Not saved: the household changed elsewhere, such as new bank transactions. Copy anything you need, then load the latest."
+    : refused ? `Not saved: ${refused.message}`
+    : navigator.onLine === false ? "Not saved yet: you're offline. It will save when you're back."
+    : "Not saved yet: can't reach FamilyLoop. Trying again.";
+  const button = $("#saveStatusRetry");
+  button.textContent = outdated ? "Load latest" : "Try now";
+  button.disabled = false;
+}
+
+function noteSaveFailed(key, error) {
+  if (!sessionUser) return; // signed out: there is nothing left to save
+  unsavedSaves.set(key, error);
+  showSaveStatus();
+  if (saveRetryTimer || ![...unsavedSaves.values()].some(isRetryableSave)) return;
+  const seconds = [3, 6, 12, 30, 60][Math.min(saveRetryCount, 4)];
+  saveRetryCount += 1;
+  saveRetryTimer = setTimeout(retryUnsaved, seconds * 1000);
+}
+
+function forgetUnsaved(key) {
+  if (key) unsavedSaves.delete(key); else unsavedSaves.clear();
+  if (!unsavedSaves.size) { clearTimeout(saveRetryTimer); saveRetryTimer = null; saveRetryCount = 0; }
+  showSaveStatus();
+}
+
+function noteSaved(key) {
+  if (!unsavedSaves.has(key)) return;
+  forgetUnsaved(key);
+  if (!unsavedSaves.size) showToast("All changes saved.", { type: "success", duration: 3000 });
+}
+
+async function retryUnsaved() {
+  clearTimeout(saveRetryTimer);
+  saveRetryTimer = null;
+  for (const [key, error] of [...unsavedSaves]) {
+    if (isOutdatedSave(error)) continue;
+    try { await (key === "household" ? saveStateNow() : putPrivate(key)); } catch (_error) { /* noteSaveFailed has it */ }
+  }
+}
+
+$("#saveStatusRetry")?.addEventListener("click", async (event) => {
+  event.currentTarget.disabled = true;
+  event.currentTarget.textContent = "Saving…";
+  if ([...unsavedSaves.values()].some(isOutdatedSave)) await refreshStateFromServer(false, { discardUnsaved: true });
+  else await retryUnsaved();
+  showSaveStatus();
+});
+window.addEventListener("online", () => { saveRetryCount = 0; void retryUnsaved(); });
+window.addEventListener("offline", showSaveStatus);
+// Closing or reloading the page would lose what is still waiting, so the browser asks first.
+window.addEventListener("beforeunload", (event) => {
+  if (!unsavedSaves.size) return;
+  event.preventDefault();
+  event.returnValue = "";
+});
+
 function showToast(message, { type = "error", actionLabel = "", onAction = null, duration = 6000 } = {}) {
   const container = $("#toastContainer");
   if (!container) return;
@@ -710,9 +791,20 @@ function showToast(message, { type = "error", actionLabel = "", onAction = null,
     toast.appendChild(action);
   }
   toast.addEventListener("click", dismiss);
+  // Two at most, so they never bury the page. A plain message makes way first; one with a button (Undo) is kept as long as possible.
+  const showing = [...container.children];
+  const drop = (item) => { item.remove(); showing.splice(showing.indexOf(item), 1); };
+  const repeat = !actionLabel && showing.find((item) => !item.querySelector(".toast-action") && item.firstChild?.textContent === message);
+  if (repeat) drop(repeat);
+  while (showing.length >= 2) drop(showing.find((item) => !item.querySelector(".toast-action")) || showing[0]);
   container.appendChild(toast);
   requestAnimationFrame(() => toast.classList.add("toast-visible"));
   setTimeout(dismiss, duration);
+}
+
+// The budget lines of one month, wherever that month is now: the one on screen or in history.
+function categoriesOfMonth(month) {
+  return (state.budget.month === month ? state.budget : (state.budgetHistory || []).find((budget) => budget.month === month))?.categories || [];
 }
 
 // A delete that can be taken back: the change has already happened (and been saved); the toast's Undo runs `restore`, saves and redraws.
@@ -744,11 +836,16 @@ function showConfirm(message, { title = "Confirm", confirmLabel = "Confirm", can
   });
 }
 
+function putPrivate(key) {
+  return api(`/api/private-data/${key}`, { method: "PUT", body: JSON.stringify(privateData[key]) })
+    .then(() => noteSaved(key), (error) => { noteSaveFailed(key, error); throw error; });
+}
+
 function autosaveJournal() {
   if (!privateData) return;
   clearTimeout(journalTimer);
   journalTimer = setTimeout(() => {
-    api("/api/private-data/journal", { method: "PUT", body: JSON.stringify(privateData.journal) }).catch((error) => {
+    putPrivate("journal").catch((error) => {
       console.warn("Journal autosave failed", error);
     });
   }, 350);
@@ -758,7 +855,7 @@ function autosavePlans() {
   if (!privateData) return;
   clearTimeout(planTimer);
   planTimer = setTimeout(() => {
-    api("/api/private-data/plans", { method: "PUT", body: JSON.stringify(privateData.plans) }).catch((error) => {
+    putPrivate("plans").catch((error) => {
       console.warn("Plan autosave failed", error);
     });
   }, 350);
@@ -3079,7 +3176,7 @@ function maybeOpenCurrentMonth() {
       }
       autosaveState();
       render();
-      if (rows.length) offerUndo(`${monthLabel()} was missing ${rows.length} line${rows.length === 1 ? "" : "s"} from the plan (${rows.slice(0, 3).map((row) => row.name).join(", ")}${rows.length > 3 ? ", …" : ""}), so they were planned the same as before.`, () => rows.forEach((row) => state.budget.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id) line.planned = 0; }))), autosaveState);
+      if (rows.length) offerUndo(`${monthLabel()} was missing ${rows.length} line${rows.length === 1 ? "" : "s"} from the plan (${rows.slice(0, 3).map((row) => row.name).join(", ")}${rows.length > 3 ? ", …" : ""}), so they were planned the same as before.`, () => revertPlannedLines(categoriesOfMonth(month), rows.map((row) => ({ id: row.id, set: row.planned, before: 0 }))), autosaveState);
     }, 0);
     return;
   }
@@ -3460,10 +3557,21 @@ function confirmAssistantPlan() {
   assistantUi = { ...assistantUi, status: "done", done: `Done - ${result.applied.length} change${result.applied.length === 1 ? "" : "s"} made.${skipped}`, undo: result.undo, actions: [] };
   render();
   renderAssistantDialog();
+  assistantUi.after = assistantPieces(result.undo);
+}
+
+function assistantPieces(undo) {
+  return JSON.stringify(Object.keys(undo).map((key) => state[key]));
 }
 
 function undoAssistantChange() {
   if (!assistantUi.undo) return;
+  // Undo puts whole pieces of the household back, so it only runs while they are still as the change left them.
+  if (assistantPieces(assistantUi.undo) !== assistantUi.after) {
+    assistantUi = { ...assistantUi, done: "Not undone: something changed since, and undoing now would lose it. Change it back by hand.", undo: null };
+    renderAssistantDialog();
+    return;
+  }
   Object.assign(state, assistantUi.undo);
   state.household.activity.unshift("Ask FamilyLoop: undid the last change");
   autosaveState();
@@ -4168,8 +4276,8 @@ function bindMoneyAheadEvents() {
     offerUndo(`${row.lineName} is now a bill, due around the ${ordinalDay(row.dueDay)}.`, () => {
       const target = state.budget.categories.flatMap((category) => category.lines).find((item) => item.id === row.lineId);
       if (!target) return;
-      target.dueDay = before.dueDay;
-      target.planned = before.planned;
+      if (target.dueDay === row.dueDay) target.dueDay = before.dueDay;
+      if (!(Number(before.planned) > 0)) revertPlannedLines(state.budget.categories, [{ id: row.lineId, set: Math.round(row.amount), before: before.planned }]);
       if (before.notABill) target.notABill = true;
     }, autosaveState);
   }));
@@ -4183,7 +4291,7 @@ function bindMoneyAheadEvents() {
     render();
     offerUndo(`${row.name} is now planned at ${exactMoney.format(row.suggested)}.`, () => {
       const target = state.budget.categories.flatMap((category) => category.lines).find((item) => item.id === row.lineId);
-      if (target) target.planned = before;
+      if (target && Number(target.planned) === Number(row.suggested)) target.planned = before;
     }, autosaveState);
   }));
   document.querySelectorAll("[data-drift-no]").forEach((button) => button.addEventListener("click", () => {
@@ -4799,8 +4907,9 @@ function receiptsLinkWaiting() {
   const taxTagged = receiptsAutoTax(linked);
   if (taxTagged.length) {
     const label = [...new Set(taxTagged.map((entry) => entry.tag))].join(" and ");
+    const taggedRows = taxTagged.map(({ index, tag }) => ({ tagged: state.transactions[index], tag }));
     offerUndo(`${taxTagged.length === 1 ? "A receipt was" : `${taxTagged.length} receipts were`} tagged ${label} for your Tax sheet.`, () => {
-      taxTagged.forEach(({ index, tag }) => { const row = state.transactions[index]; if (!row) return; row.tags = (row.tags || []).filter((item) => taxTagOf(item) !== tag); if (row.autoTax) { row.autoTax.tags = row.autoTax.tags.filter((item) => item !== tag); if (!row.autoTax.tags.length) delete row.autoTax; } });
+      taggedRows.forEach(({ tagged, tag }) => { const row = findLedgerRow(state.transactions, tagged); if (!row) return; row.tags = (row.tags || []).filter((item) => taxTagOf(item) !== tag); if (row.autoTax) { row.autoTax.tags = row.autoTax.tags.filter((item) => item !== tag); if (!row.autoTax.tags.length) delete row.autoTax; } });
     }, autosaveState);
   }
   autosaveState();
@@ -6719,7 +6828,10 @@ function removeNoteChecklistItem(noteId, itemId) {
   note.checklist.forEach((item) => { if (item.parentId === itemId) item.parentId = ""; });
   autosaveState();
   render();
-  offerUndo(text ? `Deleted "${text.slice(0, 40)}".` : "Deleted the checklist item.", () => { note.checklist = before; }, autosaveState);
+  offerUndo(text ? `Deleted "${text.slice(0, 40)}".` : "Deleted the checklist item.", () => {
+    const current = state.notes.entries.find((entry) => entry.id === noteId);
+    if (current) current.checklist = restoreChecklistItems(current.checklist, before, [itemId]);
+  }, autosaveState);
 }
 
 function planNoteChecklistItem(noteId, itemId) {
@@ -6770,6 +6882,9 @@ function moveNoteChecklistItem(fromNoteId, itemId, toNote, targetItemId, insertA
   const before = { from: from.checklist.map((item) => ({ ...item })), to: (toNote.checklist || []).map((item) => ({ ...item })), shown: toNote.showChecklist, added: !state.notes.entries.includes(toNote) };
   const travelling = checklistBlock(from.checklist, itemId).map((item) => item.id);
   const moved = moveChecklistItemToNote(from.checklist, toNote.checklist || [], itemId, targetItemId, insertAfter, () => uniqueId("item"));
+  // The ids the block arrived under (renamed if the other note already used one), in the same order as `travelling`.
+  const arrived = moved.destination.filter((item) => !before.to.some((entry) => entry.id === item.id)).map((item) => item.id);
+  const reopened = moved.destination.filter((item) => !item.done && before.to.find((entry) => entry.id === item.id)?.done).map((item) => item.id);
   if (before.added) state.notes.entries.unshift(toNote);
   from.checklist = moved.source;
   toNote.checklist = moved.destination;
@@ -6780,11 +6895,21 @@ function moveNoteChecklistItem(fromNoteId, itemId, toNote, targetItemId, insertA
   render();
   const text = (found.item.text || "item").trim().slice(0, 30);
   offerUndo(`Moved "${text}"${travelling.length > 1 ? ` and ${travelling.length - 1} sub-item${travelling.length > 2 ? "s" : ""}` : ""} to ${noteMoveTargetName(toNote).slice(0, 30)}.`, () => {
-    from.checklist = before.from;
-    toNote.checklist = before.to;
-    toNote.showChecklist = before.shown;
-    if (before.added) state.notes.entries = state.notes.entries.filter((note) => note !== toNote);
-    retargetPlanNoteSources(travelling, toNote.id, from);
+    const source = state.notes.entries.find((note) => note.id === fromNoteId);
+    const target = state.notes.entries.find((note) => note.id === toNote.id);
+    if (!source || !target) return;
+    // What is still there goes back, with any tick or rewording made since; anything deleted after the move stays deleted.
+    const latest = new Map();
+    travelling.forEach((id, index) => { const now = target.checklist.find((item) => item.id === arrived[index]); if (now) latest.set(id, { text: now.text, done: now.done }); });
+    const back = [...latest.keys()];
+    if (!back.length) return;
+    source.checklist = restoreChecklistItems(source.checklist, before.from, back, latest);
+    target.checklist = target.checklist.filter((item) => !arrived.includes(item.id))
+      .map((item) => (arrived.includes(item.parentId) ? { ...item, parentId: "" } : item))
+      .map((item) => (reopened.includes(item.id) ? { ...item, done: true } : item));
+    if (target.checklist.length === before.to.length) target.showChecklist = before.shown;
+    if (before.added && !target.checklist.length && !String(target.body || "").trim()) state.notes.entries = state.notes.entries.filter((note) => note !== target);
+    retargetPlanNoteSources(back, target.id, source);
   }, autosaveState);
 }
 
@@ -14611,9 +14736,10 @@ function bindViewEvents() {
     if (!rows.length) return;
     rows.forEach((row) => state.budget.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id) line.planned = row.planned; })));
     state.household.activity.unshift(`Planned ${rows.length} line${rows.length === 1 ? "" : "s"} the same as before in ${monthLabel()}`);
+    const month = state.budget.month;
     autosaveState();
     render();
-    offerUndo(`Planned ${rows.length} line${rows.length === 1 ? "" : "s"} for ${monthLabel()}.`, () => rows.forEach((row) => state.budget.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id) line.planned = 0; }))), autosaveState);
+    offerUndo(`Planned ${rows.length} line${rows.length === 1 ? "" : "s"} for ${monthLabel()}.`, () => revertPlannedLines(categoriesOfMonth(month), rows.map((row) => ({ id: row.id, set: row.planned, before: 0 }))), autosaveState);
   };
   document.querySelectorAll("[data-watch-dismiss]").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(`watch:${button.dataset.watchDismiss}`)));
   document.querySelectorAll("[data-fix-history]").forEach((button) => button.addEventListener("click", () => {
@@ -14622,13 +14748,13 @@ function bindViewEvents() {
     const changed = [];
     row.months.forEach((item) => {
       const snapshot = (state.budgetHistory || []).find((budget) => budget.month === item.month);
-      snapshot?.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id && !(Number(line.planned) > 0)) { line.planned = item.spent; changed.push({ month: item.month }); } }));
+      snapshot?.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id && !(Number(line.planned) > 0)) { line.planned = item.spent; changed.push({ month: item.month, set: item.spent }); } }));
     });
     if (!changed.length) return;
     state.household.activity.unshift(`Planned ${row.name} as paid in ${changed.length} earlier month${changed.length === 1 ? "" : "s"}`);
     autosaveState();
     render();
-    offerUndo(`${row.name} planned as paid in ${changed.length} earlier month${changed.length === 1 ? "" : "s"}.`, () => changed.forEach(({ month }) => (state.budgetHistory || []).find((budget) => budget.month === month)?.categories.forEach((category) => category.lines.forEach((line) => { if (line.id === row.id) line.planned = 0; }))), autosaveState);
+    offerUndo(`${row.name} planned as paid in ${changed.length} earlier month${changed.length === 1 ? "" : "s"}.`, () => changed.forEach(({ month, set }) => revertPlannedLines(categoriesOfMonth(month), [{ id: row.id, set, before: 0 }])), autosaveState);
   }));
   document.querySelectorAll("[data-fix-history-skip]").forEach((button) => button.addEventListener("click", () => {
     state.budget.historyFixDismissed = [...new Set([...(state.budget.historyFixDismissed || []), button.dataset.fixHistorySkip])];
@@ -14746,7 +14872,7 @@ function bindViewEvents() {
     const done = indexes.map((index) => {
       const transaction = state.transactions[index];
       if (!transaction || !transaction.autoTax) return null;
-      const snapshot = { index, tags: [...(transaction.tags || [])], autoTax: JSON.parse(JSON.stringify(transaction.autoTax)) };
+      const snapshot = { transaction, tags: [...(transaction.tags || [])], autoTax: JSON.parse(JSON.stringify(transaction.autoTax)) };
       const { dismissKeys } = taxAutoUndo(transaction);
       return { ...snapshot, dismissKeys };
     }).filter(Boolean);
@@ -14754,7 +14880,7 @@ function bindViewEvents() {
     state.goals.dismissedTaxTags = [...new Set([...(state.goals.dismissedTaxTags || []), ...done.flatMap((entry) => entry.dismissKeys)])];
     autosaveState();
     offerUndo(`${done.length === 1 ? "The tax tag was" : `${done.length} tax tags were`} removed. Those payees will not be tagged automatically again.`, () => {
-      done.forEach((entry) => { const row = state.transactions[entry.index]; if (row) { row.tags = entry.tags; row.autoTax = entry.autoTax; } });
+      done.forEach((entry) => { const row = findLedgerRow(state.transactions, entry.transaction); if (row) { row.tags = [...new Set([...(row.tags || []), ...entry.tags])]; row.autoTax ||= entry.autoTax; } });
       const restored = new Set(done.flatMap((entry) => entry.dismissKeys));
       state.goals.dismissedTaxTags = (state.goals.dismissedTaxTags || []).filter((key) => !restored.has(key));
     }, autosaveState);
@@ -17487,11 +17613,11 @@ function bindViewEvents() {
     const scope = currentReportsScope();
     const row = taxTagSuggestions(state.transactions, scope.year, state.goals.dismissedTaxTags || []).find((item) => item.key === button.dataset.taxSuggestAdd);
     if (!row) return;
-    const before = row.indexes.map((index) => [index, [...(state.transactions[index].tags || [])]]);
+    const taggedRows = row.indexes.map((index) => state.transactions[index]);
     row.indexes.forEach((index) => { const tx = state.transactions[index]; tx.tags = [...(tx.tags || []), row.tag]; });
     autosaveState();
     render();
-    offerUndo(`Tagged ${row.count} ${row.payee} charge${row.count === 1 ? "" : "s"} as ${row.tag}.`, () => { before.forEach(([index, tags]) => { if (state.transactions[index]) state.transactions[index].tags = tags; }); }, autosaveState);
+    offerUndo(`Tagged ${row.count} ${row.payee} charge${row.count === 1 ? "" : "s"} as ${row.tag}.`, () => { taggedRows.forEach((tagged) => { const tx = findLedgerRow(state.transactions, tagged); if (tx) tx.tags = (tx.tags || []).filter((tag) => tag !== row.tag); }); }, autosaveState);
   }));
   document.querySelectorAll("[data-tax-suggest-no]").forEach((button) => button.addEventListener("click", () => {
     const key = button.dataset.taxSuggestNo;
@@ -17504,11 +17630,11 @@ function bindViewEvents() {
     const from = $("#taxMergeFrom").value;
     const to = $("#taxMergeTo").value;
     if (!from || !to || taxTagOf(from) === taxTagOf(to)) { showToast("Pick two different tags to merge.", { type: "info" }); return; }
-    const changed = taxMergeTags(state.transactions, from, to);
+    const changed = taxMergeTags(state.transactions, from, to).map((entry) => ({ ...entry, merged: state.transactions[entry.index] }));
     if (!changed.length) return;
     autosaveState();
     offerUndo(`Moved ${changed.length} charge${changed.length === 1 ? "" : "s"} from "${from}" to "${to}".`, () => {
-      changed.forEach((entry) => { const row = state.transactions[entry.index]; if (!row) return; row.tags = entry.tags; if (row.autoTax && entry.autoTags) row.autoTax.tags = entry.autoTags; });
+      changed.forEach((entry) => { const row = findLedgerRow(state.transactions, entry.merged); if (!row) return; row.tags = taxUnmergeTags(row.tags, entry.tags, from, to); if (row.autoTax && entry.autoTags) row.autoTax.tags = entry.autoTags; });
     }, autosaveState);
     render();
   });
@@ -18265,8 +18391,8 @@ function bindViewEvents() {
   document.querySelectorAll("[data-delete-paycheck]").forEach((button) => {
     button.addEventListener("click", () => {
       const paycheckIndex = Number(button.dataset.deletePaycheck);
-      const occurrencesBefore = (state.paycheckOccurrences || []).map((occurrence) => ({ ...occurrence }));
       const [paycheck] = state.paychecks.splice(paycheckIndex, 1);
+      const removedOccurrences = paycheck?.id ? (state.paycheckOccurrences || []).filter((occurrence) => occurrence.seriesId === paycheck.id) : [];
       if (paycheck?.id) {
         state.paycheckOccurrences = (state.paycheckOccurrences || []).filter((occurrence) => occurrence.seriesId !== paycheck.id);
       }
@@ -18275,7 +18401,8 @@ function bindViewEvents() {
       render();
       if (paycheck) offerUndo(`Deleted ${paycheck.name || "the paycheck"}.`, () => {
         state.paychecks.splice(Math.min(paycheckIndex, state.paychecks.length), 0, paycheck);
-        state.paycheckOccurrences = occurrencesBefore;
+        const present = new Set((state.paycheckOccurrences || []).map((occurrence) => occurrence.id));
+        state.paycheckOccurrences = [...(state.paycheckOccurrences || []), ...removedOccurrences.filter((occurrence) => !present.has(occurrence.id))];
         state.budget.income = budgetIncomeFromPaychecks();
       }, autosaveState);
     });
@@ -19179,14 +19306,16 @@ function bindViewEvents() {
   document.querySelectorAll("[data-delete-debt]").forEach((button) => {
     button.addEventListener("click", () => {
       const debtIndex = Number(button.dataset.deleteDebt);
-      const liabilitiesBefore = state.goals.netWorth.liabilities.map((liability) => ({ ...liability }));
       const [debt] = state.goals.debts.splice(debtIndex, 1);
+      const removedLiabilities = state.goals.netWorth.liabilities.map((liability, index) => ({ liability, index })).filter(({ liability }) => liability.id === debt?.id);
       if (debt) state.goals.netWorth.liabilities = state.goals.netWorth.liabilities.filter((liability) => liability.id !== debt.id);
       autosaveState();
       render();
       if (debt) offerUndo(`Deleted ${debt.name || "the debt"}.`, () => {
         state.goals.debts.splice(Math.min(debtIndex, state.goals.debts.length), 0, debt);
-        state.goals.netWorth.liabilities = liabilitiesBefore;
+        removedLiabilities.forEach(({ liability, index }) => {
+          if (!state.goals.netWorth.liabilities.some((item) => item.id === liability.id)) state.goals.netWorth.liabilities.splice(Math.min(index, state.goals.netWorth.liabilities.length), 0, liability);
+        });
       }, autosaveState);
     });
   });
@@ -21853,17 +21982,18 @@ view.addEventListener("click", (event) => {
   if (deleteTransactionButton) {
     allowLedgerRemoval();
     const removedIndex = Number(deleteTransactionButton.dataset.deleteTransaction);
-    const signaturesBefore = [...(state.removedRowSignatures || [])];
     const [removed] = state.transactions.splice(Number(deleteTransactionButton.dataset.deleteTransaction), 1);
     rememberRemovedRow(state, removed);
     autosaveState();
     render();
     void offerPaycheckLearning(removed);
     // Taking it back also forgets the "do not bring this bank row in again" note made by deleting it.
+    const signature = removedRowSignature(removed);
     if (removed) offerUndo(`Deleted ${String(removed.payee || "the transaction").slice(0, 40)}.`, () => {
       allowLedgerRemoval();
       state.transactions.splice(Math.min(removedIndex, state.transactions.length), 0, removed);
-      state.removedRowSignatures = signaturesBefore;
+      const noted = signature ? state.removedRowSignatures.lastIndexOf(signature) : -1;
+      if (noted >= 0) state.removedRowSignatures.splice(noted, 1);
     }, autosaveState);
     return;
   }
@@ -23175,7 +23305,9 @@ $("#signupForm").addEventListener("submit", async (event) => {
 });
 
 $("#signOutButton").addEventListener("click", async () => {
+  if (unsavedSaves.size && !await showConfirm("Some changes are not saved yet. If you sign out now they are lost.", { title: "Not saved yet", confirmLabel: "Sign out anyway" })) return;
   await api("/api/auth/signout", { method: "POST", body: "{}" });
+  forgetUnsaved();
   state = null;
   sessionUser = null;
   adminData = null;
@@ -23340,10 +23472,11 @@ document.addEventListener("click", (event) => {
   const byId = new Map(rows.map((row) => [row.lineId, row]));
   state.budget.categories.forEach((category) => category.lines.forEach((line) => { const row = byId.get(line.id); if (row) line.planned = row.planned; }));
   const total = rows.reduce((sum, row) => sum + row.planned, 0);
+  const month = state.budget.month;
   autosaveState();
   render();
   offerUndo(`Filled ${rows.length} empty line${rows.length === 1 ? "" : "s"} from last month's spending (${money.format(total)} planned in all).`,
-    () => state.budget.categories.forEach((category) => category.lines.forEach((line) => { if (byId.has(line.id)) line.planned = byId.get(line.id).before; })),
+    () => revertPlannedLines(categoriesOfMonth(month), rows.map((row) => ({ id: row.lineId, set: row.planned, before: row.before }))),
     () => autosaveState());
 });
 
@@ -24859,6 +24992,7 @@ $("#removeHouseholdForm").addEventListener("submit", async (event) => {
   $("#removeHouseholdDialogMessage").textContent = "";
   try {
     await api(`/api/households/${selected.id}`, { method: "DELETE" });
+    forgetUnsaved("household");
     $("#removeHouseholdDialog").close();
     await reloadSelectedHousehold();
   } catch (error) {
@@ -25084,10 +25218,12 @@ async function reloadSelectedHousehold() {
   sessionUser = session.user;
   // privateData is scoped to the user, not the household, so it stays the same across
   // this reload — refetched here anyway for simplicity, since it's cheap and correct.
+  // Journal or Plan changes still waiting to be saved are kept: the server's copy does not have them yet.
+  const unsent = Object.fromEntries(["journal", "plans"].filter((key) => unsavedSaves.has(key)).map((key) => [key, privateData[key]]));
   [households, state, privateData] = await Promise.all([
     api("/api/households"),
     api("/api/state"),
-    api("/api/private-data")
+    api("/api/private-data").then((fresh) => ({ ...fresh, ...unsent }))
   ]);
   resetNotesBaseline();
   pullUiPrefs();
@@ -26090,24 +26226,28 @@ document.addEventListener("change", async (event) => {
   const parts = [count(plan.transactions.length, "transaction", "transactions"), count(plan.budgetLines.length, "budget line", "budget lines"), count(plan.ious.length, "shared expense", "shared expenses"), count(plan.notes.length, "note", "notes"), count(plan.recipes.length, "recipe", "recipes"), count(plan.assets.length, "asset or debt", "assets and debts"), count(journalFresh.length, "journal entry", "journal entries")].filter(Boolean);
   const ok = await showConfirm(`This backup has ${parts.join(", ")} that are not here yet. Add them? Nothing already here is changed or removed.${plan.unplaced ? ` ${plan.unplaced} transaction${plan.unplaced === 1 ? "" : "s"} will need a category.` : ""}`, { title: "Add from backup", confirmLabel: "Add them", danger: false });
   if (!ok) return;
-  const before = JSON.parse(JSON.stringify({ categories: state.budget.categories, transactions: state.transactions, ious: state.ious || [], notes: state.notes, meals: state.meals, netWorth: state.goals && state.goals.netWorth }));
+  const had = new Set(Object.values(restorableLists(state)).flat());
   const added = applyBackupRestore(state, plan, (seed) => uniqueId(seed));
-  const journalBefore = privateData ? privateData.journal.entries.length : 0;
+  const restored = addedSince(had, state);
+  const journalIds = [];
   if (journalFresh.length) {
     const now = new Date().toISOString();
     const mimeOf = (name) => ({ jpg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", heic: "image/heic" }[name.split(".").pop().toLowerCase()] || "image/jpeg");
     journalFresh.forEach((entry) => {
       const { photoFiles = [], ...rest } = entry;
       const photos = photoFiles.map((name) => `journal/${name}`).filter((name) => zip.has(name)).slice(0, 8).map((name) => ({ id: uniqueId("photo"), dataUrl: bytesToDataUrl(zip.get(name), mimeOf(name)), createdAt: now }));
-      privateData.journal.entries.push({ id: uniqueId("journal"), ...rest, photos, createdAt: now, updatedAt: now });
+      const id = uniqueId("journal");
+      journalIds.push(id);
+      privateData.journal.entries.push({ ...rest, id, photos, createdAt: now, updatedAt: now });
     });
     autosaveJournal();
   }
   autosaveState();
   const words = [count(added.transactions, "transaction", "transactions"), count(added.budgetLines, "budget line", "budget lines"), count(added.ious, "shared expense", "shared expenses"), count(added.notes, "note", "notes"), count(added.recipes, "recipe", "recipes"), count(added.assets, "asset or debt", "assets and debts"), count(journalFresh.length, "journal entry", "journal entries")].filter(Boolean);
   offerUndo(`Added ${words.join(", ")} from the backup.`, () => {
-    state.budget.categories = before.categories; state.transactions = before.transactions; state.ious = before.ious; state.notes = before.notes; state.meals = before.meals; if (state.goals) state.goals.netWorth = before.netWorth;
-    if (journalFresh.length && privateData) { privateData.journal.entries.length = journalBefore; autosaveJournal(); }
+    allowLedgerRemoval();
+    removeAdded(state, restored);
+    if (journalIds.length && privateData) { privateData.journal.entries = privateData.journal.entries.filter((entry) => !journalIds.includes(entry.id)); autosaveJournal(); }
   }, autosaveState);
   render();
 });

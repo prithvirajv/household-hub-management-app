@@ -121,6 +121,10 @@ The Budget link shows the number of unpaid bills, and the Bills tab shows it too
 
 With a mouse or keyboard, pointing at a button, icon or chart says what it is straight away. Touch screens have no hover, so nothing pops up there.
 
+**If a change cannot be saved**, a bar at the top says **Not saved yet**. FamilyLoop keeps trying, or press **Try now**; it confirms with "All changes saved." Keep the page open until then: closing it or signing out asks first. If bank transactions arrived while you were offline, the bar offers **Load latest**. Your changes stay on screen until you press it, so copy anything you need first.
+
+**Undo takes back only its own action.** Anything you did after it stays. At most two pop-up messages show at once, so after several deletes in a row only the latest two can still be undone.
+
 ## Budget
 
 **Lines paid the same every month are planned for you.** A bill such as a mortgage EMI that was paid the same amount (within 5%) in each of the last three months, but sits at $0 this month, is planned at that amount (the "still at $0" card on Home says "paid every month lately"). If earlier months were saved with such a bill at $0 although you paid it, a card at the top of Budget, **"N bills were paid but planned at $0"**, offers **Plan N months as paid**; it fills those months at what you paid, with an **Undo**.
