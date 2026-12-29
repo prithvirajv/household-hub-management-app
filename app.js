@@ -6687,18 +6687,262 @@ document.addEventListener("toggle", (event) => {
   if (details && details.matches && details.matches("details.note-completed") && details.open) autoGrowNoteCheckTexts(details.querySelectorAll("[data-note-check-text]"));
 }, true);
 
+// A checklist row's actions live in one ⋮ menu, so the item's text gets the width of the card. The same actions work on every row, and
+// "Move to another note" is how an item (with its sub-items) changes checklist on a touch screen, where dragging is not available.
+const NOTE_ITEM_DRAG_TYPE = "application/x-familyloop-item";
+let noteItemMenu = null; // { element, button, noteId, itemId }
+
+function noteChecklistEntry(noteId, itemId) {
+  const note = state.notes.entries.find((entry) => entry.id === noteId);
+  const item = note?.checklist.find((entry) => entry.id === itemId);
+  return item ? { note, item } : null;
+}
+
+function noteMoveTargetName(note) {
+  return note.title || note.checklist?.[0]?.text || String(note.body || "").slice(0, 40) || "Untitled note";
+}
+
+// A Plan task made from a note item keeps pointing at it when the item changes note, so ticking either one still ticks the other.
+function retargetPlanNoteSources(itemIds, fromNoteId, toNote) {
+  const tasks = (privateData?.plans?.tasks || []).filter((task) => task.source?.kind === "note" && task.source.noteId === fromNoteId && itemIds.includes(task.source.itemId));
+  tasks.forEach((task) => { task.source = { ...task.source, noteId: toNote.id, label: toNote.title || "Untitled note" }; });
+  if (tasks.length) autosavePlans();
+}
+
+function removeNoteChecklistItem(noteId, itemId) {
+  const found = noteChecklistEntry(noteId, itemId);
+  if (!found) return;
+  const { note } = found;
+  const before = note.checklist.map((item) => ({ ...item }));
+  const text = (found.item.text || "").trim();
+  note.checklist = note.checklist.filter((item) => item.id !== itemId);
+  note.checklist.forEach((item) => { if (item.parentId === itemId) item.parentId = ""; });
+  autosaveState();
+  render();
+  offerUndo(text ? `Deleted "${text.slice(0, 40)}".` : "Deleted the checklist item.", () => { note.checklist = before; }, autosaveState);
+}
+
+function planNoteChecklistItem(noteId, itemId) {
+  const found = noteChecklistEntry(noteId, itemId);
+  if (!found || !privateData) return;
+  privateData.plans ||= { tasks: [] };
+  privateData.plans.tasks ||= [];
+  // Kept as a copy of the note item (so Plan does not offer it twice, and ticking it can tick the note).
+  const already = privateData.plans.tasks.some((task) => task.source?.kind === "note" && task.source.noteId === noteId && task.source.itemId === itemId);
+  if (!already) privateData.plans.tasks.push(planTaskFromNoteItem({ noteId, noteTitle: found.note.title || "Untitled note", itemId, text: found.item.text }, uniqueId("plan"), dateKey(new Date()), new Date().toISOString()));
+  autosavePlans();
+  showToast(already ? "It is already in Plan." : "Added to today's Plan.", { type: "success", duration: 2500 });
+}
+
+function indentNoteChecklistItem(noteId, itemId) {
+  const found = noteChecklistEntry(noteId, itemId);
+  if (!found) return;
+  const next = toggleChecklistIndent(found.note.checklist, itemId);
+  if (next === found.note.checklist) { showToast("There is no item above to put it under.", { type: "info", duration: 2500 }); return; }
+  found.note.checklist = next;
+  autosaveState();
+  render();
+}
+
+function stepNoteChecklistItem(noteId, itemId, direction) {
+  const found = noteChecklistEntry(noteId, itemId);
+  if (!found) return;
+  const next = stepChecklistItem(found.note.checklist, itemId, direction);
+  if (next === found.note.checklist) { showToast(direction < 0 ? "It is already first." : "It is already last.", { type: "info", duration: 2500 }); return; }
+  found.note.checklist = next;
+  autosaveState();
+  render();
+}
+
+// Moves an item and its sub-items, within a note or into another one. `toNote` may be a note that is not in the list yet ("New note").
+function moveNoteChecklistItem(fromNoteId, itemId, toNote, targetItemId, insertAfter) {
+  const found = noteChecklistEntry(fromNoteId, itemId);
+  if (!found || !toNote) return;
+  const from = found.note;
+  if (from === toNote) {
+    const next = moveChecklistItem(from.checklist, itemId, targetItemId, insertAfter);
+    if (next === from.checklist) return;
+    from.checklist = next;
+    autosaveState();
+    render();
+    return;
+  }
+  const before = { from: from.checklist.map((item) => ({ ...item })), to: (toNote.checklist || []).map((item) => ({ ...item })), shown: toNote.showChecklist, added: !state.notes.entries.includes(toNote) };
+  const travelling = checklistBlock(from.checklist, itemId).map((item) => item.id);
+  const moved = moveChecklistItemToNote(from.checklist, toNote.checklist || [], itemId, targetItemId, insertAfter, () => uniqueId("item"));
+  if (before.added) state.notes.entries.unshift(toNote);
+  from.checklist = moved.source;
+  toNote.checklist = moved.destination;
+  toNote.showChecklist = true;
+  noteItemsExpanded.add(toNote.id); // or the arrival could land under "Show more"
+  retargetPlanNoteSources(travelling, fromNoteId, toNote);
+  autosaveState();
+  render();
+  const text = (found.item.text || "item").trim().slice(0, 30);
+  offerUndo(`Moved "${text}"${travelling.length > 1 ? ` and ${travelling.length - 1} sub-item${travelling.length > 2 ? "s" : ""}` : ""} to ${noteMoveTargetName(toNote).slice(0, 30)}.`, () => {
+    from.checklist = before.from;
+    toNote.checklist = before.to;
+    toNote.showChecklist = before.shown;
+    if (before.added) state.notes.entries = state.notes.entries.filter((note) => note !== toNote);
+    retargetPlanNoteSources(travelling, toNote.id, from);
+  }, autosaveState);
+}
+
+function closeNoteItemMenu(returnFocus) {
+  if (!noteItemMenu) return;
+  const { element, button } = noteItemMenu;
+  noteItemMenu = null;
+  element.remove();
+  button.setAttribute("aria-expanded", "false");
+  if (returnFocus && button.isConnected) button.focus();
+}
+
+function placeNoteItemMenu() {
+  const { element, button } = noteItemMenu;
+  if (window.innerWidth <= 760) return; // a sheet along the bottom, placed by CSS
+  const anchor = button.getBoundingClientRect();
+  const height = element.offsetHeight;
+  const below = anchor.bottom + 4;
+  element.style.top = `${Math.max(8, below + height > window.innerHeight - 8 ? anchor.top - height - 4 : below)}px`;
+  element.style.left = `${Math.max(8, Math.min(anchor.right - element.offsetWidth, window.innerWidth - element.offsetWidth - 8))}px`;
+}
+
+function showNoteItemMenu(entries, label) {
+  const { element } = noteItemMenu;
+  element.setAttribute("aria-label", label);
+  element.replaceChildren(...entries.map(({ text, run, danger, keepOpen }) => {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.setAttribute("role", "menuitem");
+    option.textContent = text;
+    if (danger) option.className = "danger-button";
+    option.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (!keepOpen) closeNoteItemMenu();
+      run();
+    });
+    return option;
+  }));
+  placeNoteItemMenu();
+  element.querySelector("button")?.focus({ preventScroll: true });
+}
+
+function showNoteItemMoveTargets() {
+  const { noteId, itemId } = noteItemMenu;
+  const current = state.notes.entries.find((note) => note.id === noteId);
+  const others = state.notes.entries.filter((note) => note.id !== noteId && !note.trashed && Boolean(note.archived) === Boolean(current?.archived));
+  showNoteItemMenu([
+    ...others.map((note) => ({ text: noteMoveTargetName(note).slice(0, 48), run: () => moveNoteChecklistItem(noteId, itemId, note) })),
+    { text: "+ New note", run: () => {
+      const now = new Date().toISOString();
+      moveNoteChecklistItem(noteId, itemId, { id: uniqueId("note"), title: "", body: "", checklist: [], labels: [], reminder: "", reminderAt: "", color: "#ffffff", pinned: false, archived: Boolean(current?.archived), trashed: false, showChecklist: true, createdAt: now, updatedAt: now });
+    } }
+  ], "Move to which note?");
+}
+
+function openNoteItemMenu(button) {
+  const [noteId, itemId] = button.dataset.noteItemMenu.split(":");
+  const reopening = noteItemMenu?.button === button;
+  closeNoteItemMenu();
+  const found = noteChecklistEntry(noteId, itemId);
+  if (reopening || !found) return;
+  const element = document.createElement("div");
+  element.className = "note-item-menu";
+  element.setAttribute("role", "menu");
+  document.body.append(element);
+  noteItemMenu = { element, button, noteId, itemId };
+  button.setAttribute("aria-expanded", "true");
+  const subItems = checklistBlock(found.note.checklist, itemId).length - 1;
+  showNoteItemMenu([
+    { text: found.item.parentId ? "← Move to top level" : "→ Make sub-item", run: () => indentNoteChecklistItem(noteId, itemId) },
+    { text: "↑ Move up", run: () => stepNoteChecklistItem(noteId, itemId, -1) },
+    { text: "↓ Move down", run: () => stepNoteChecklistItem(noteId, itemId, 1) },
+    ...(found.note.trashed ? [] : [{ text: subItems ? `⇄ Move with sub-items to…` : "⇄ Move to another note…", run: showNoteItemMoveTargets, keepOpen: true }]),
+    ...(privateData ? [{ text: "◫ Add to today's Plan", run: () => planNoteChecklistItem(noteId, itemId) }] : []),
+    { text: "× Delete item", run: () => removeNoteChecklistItem(noteId, itemId), danger: true }
+  ], "Item actions");
+}
+
+document.addEventListener("pointerdown", (event) => {
+  if (noteItemMenu && !noteItemMenu.element.contains(event.target) && !noteItemMenu.button.contains(event.target)) closeNoteItemMenu();
+});
+document.addEventListener("keydown", (event) => {
+  if (!noteItemMenu) return;
+  if (event.key === "Escape") { event.preventDefault(); closeNoteItemMenu(true); return; }
+  if (event.key === "Tab") { closeNoteItemMenu(true); return; }
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  event.preventDefault();
+  const options = [...noteItemMenu.element.querySelectorAll("button")];
+  const at = options.indexOf(document.activeElement);
+  options[(at + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length]?.focus();
+});
+window.addEventListener("resize", () => closeNoteItemMenu());
+window.addEventListener("scroll", (event) => {
+  if (noteItemMenu && window.innerWidth > 760 && !noteItemMenu.element.contains(event.target)) closeNoteItemMenu();
+}, true);
+
+// The browser's own title tooltip waits about a second, and that cannot be changed. On a note card the same words are shown almost at once.
+const NOTE_TIP_DELAY_MS = 80;
+let noteTip = null; // { target, element, timer }
+
+function hideNoteTip() {
+  if (!noteTip) return;
+  clearTimeout(noteTip.timer);
+  noteTip.element?.remove();
+  noteTip = null;
+}
+
+function noteTipTarget(node) {
+  return node?.closest?.(".note-card [title]:not([title='']), .note-card [data-tip]") || null;
+}
+
+function showNoteTip(target) {
+  // The title is taken off so the slow one does not appear on top; anything that sets it again (folding a note) is picked up next time.
+  if (target.title) {
+    target.dataset.tip = target.title;
+    if (target.matches("button, summary") && !target.hasAttribute("aria-label")) target.setAttribute("aria-label", target.title);
+    target.removeAttribute("title");
+  }
+  noteTip = { target, element: null, timer: setTimeout(() => {
+    if (!noteTip || !target.isConnected) return;
+    const element = document.createElement("div");
+    element.className = "fast-tip";
+    element.setAttribute("aria-hidden", "true"); // the control already has its name
+    element.textContent = target.dataset.tip;
+    document.body.append(element);
+    const anchor = target.getBoundingClientRect();
+    const above = anchor.top - element.offsetHeight - 6;
+    element.style.top = `${above < 4 ? anchor.bottom + 6 : above}px`;
+    element.style.left = `${Math.max(4, Math.min(anchor.left + (anchor.width - element.offsetWidth) / 2, window.innerWidth - element.offsetWidth - 4))}px`;
+    noteTip.element = element;
+  }, NOTE_TIP_DELAY_MS) };
+}
+
+function updateNoteTip(node) {
+  const target = noteTipTarget(node);
+  if (target && target === noteTip?.target) return;
+  hideNoteTip();
+  if (target) showNoteTip(target);
+}
+
+document.addEventListener("pointerover", (event) => { if (event.pointerType !== "touch") updateNoteTip(event.target); });
+document.addEventListener("focusin", (event) => { if (event.target.matches?.(":focus-visible")) updateNoteTip(event.target); });
+document.addEventListener("focusout", hideNoteTip);
+document.addEventListener("pointerdown", hideNoteTip);
+document.addEventListener("keydown", hideNoteTip);
+document.documentElement.addEventListener("mouseleave", hideNoteTip);
+window.addEventListener("scroll", hideNoteTip, true);
+
 function renderNoteCard(note) {
   const { open, completed } = bucketChecklistItems(note.checklist);
   const checklistRow = (item) => `<div class="note-check-row ${item.done ? "done" : ""} ${item.parentId ? "child-item" : ""}" draggable="true" data-drag-checklist-item="${note.id}:${item.id}">
-    <span class="note-check-drag-handle" aria-hidden="true" data-tooltip="Drag to reorder">⠿</span>
+    <span class="note-check-drag-handle" aria-hidden="true" title="Drag to move, onto this note or another">⠿</span>
     <input data-note-check="${note.id}:${item.id}" type="checkbox" aria-label="Complete ${escapeHtml(item.text)}" ${item.done ? "checked" : ""}>
     <div class="note-check-combobox">
       <textarea class="note-check-text" data-note-check-text="${note.id}:${item.id}" placeholder="Checklist item" aria-label="Checklist item" aria-autocomplete="list" autocomplete="off" rows="1">${escapeHtml(item.text)}</textarea>
       <div class="note-item-suggestions" data-note-check-suggestions="${note.id}:${item.id}" role="listbox" hidden></div>
     </div>
-    <button class="note-check-level" data-indent-note-item="${note.id}:${item.id}" type="button" aria-label="${item.parentId ? "Move checklist item to top level" : "Make checklist item a sub-item"}" data-tooltip="${item.parentId ? "Move to top level" : "Make sub-item"}">${item.parentId ? "←" : "→"}</button>
-    <button class="note-check-plan" data-add-checklist-to-plan="${note.id}:${item.id}" type="button" aria-label="Add to today's Plan" data-tooltip="Add to today's Plan">◫</button>
-    <button class="note-check-delete" data-delete-note-item="${note.id}:${item.id}" type="button" aria-label="Delete checklist item">×</button>
+    <button class="note-check-menu" data-note-item-menu="${note.id}:${item.id}" type="button" aria-label="Actions for ${escapeHtml(item.text || "this item")}" aria-haspopup="menu" aria-expanded="false" title="Item actions">⋮</button>
   </div>`;
   const folded = !note.trashed && notesFoldedIds().includes(note.id);
   const foldSummary = note.showChecklist && (open.length || completed.length) ? `${open.length} open · ${completed.length} done` : String(note.body || (note.checklist || [])[0]?.text || "Empty note").replace(/\s+/g, " ").slice(0, 80);
@@ -15001,111 +15245,96 @@ function bindViewEvents() {
     });
   });
 
-  document.querySelectorAll("[data-delete-note-item]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const [noteId, itemId] = button.dataset.deleteNoteItem.split(":");
-      const note = state.notes.entries.find((item) => item.id === noteId);
-      if (!note) return;
-      const checklistBefore = note.checklist.map((item) => ({ ...item }));
-      const removedText = (note.checklist.find((item) => item.id === itemId)?.text || "").trim();
-      note.checklist = note.checklist.filter((item) => item.id !== itemId);
-      note.checklist.forEach((item) => {
-        if (item.parentId === itemId) item.parentId = "";
-      });
-      autosaveState();
-      render();
-      offerUndo(removedText ? `Deleted "${removedText.slice(0, 40)}".` : "Deleted the checklist item.", () => { note.checklist = checklistBefore; }, autosaveState);
-    });
+  closeNoteItemMenu(); // the rows it belonged to have just been redrawn
+  hideNoteTip();
+  document.querySelectorAll("[data-note-item-menu]").forEach((button) => {
+    button.addEventListener("click", () => openNoteItemMenu(button));
   });
 
-  document.querySelectorAll("[data-add-checklist-to-plan]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const [noteId, itemId] = button.dataset.addChecklistToPlan.split(":");
-      const note = state.notes.entries.find((item) => item.id === noteId);
-      const checklistItem = note?.checklist.find((item) => item.id === itemId);
-      if (!checklistItem || !privateData) return;
-      privateData.plans ||= { tasks: [] };
-      privateData.plans.tasks ||= [];
-      // Kept as a copy of the note item (so Plan does not offer it twice, and ticking it can tick the note).
-      const alreadyIn = privateData.plans.tasks.some((task) => task.source?.kind === "note" && task.source.noteId === noteId && task.source.itemId === itemId);
-      if (!alreadyIn) privateData.plans.tasks.push(planTaskFromNoteItem({ noteId, noteTitle: note.title || "Untitled note", itemId, text: checklistItem.text }, uniqueId("plan"), dateKey(new Date()), new Date().toISOString(), { syncDone: true }));
-      autosavePlans();
-      const originalLabel = button.textContent;
-      button.textContent = "✓";
-      button.disabled = true;
-      setTimeout(() => {
-        button.textContent = originalLabel;
-        button.disabled = false;
-      }, 1400);
-    });
-  });
-
-  document.querySelectorAll("[data-indent-note-item]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const [noteId, itemId] = button.dataset.indentNoteItem.split(":");
-      const note = state.notes.entries.find((item) => item.id === noteId);
-      const index = note?.checklist.findIndex((item) => item.id === itemId) ?? -1;
-      if (!note || index < 0) return;
-      const item = note.checklist[index];
-      if (item.parentId) {
-        item.parentId = "";
-      } else {
-        const parent = [...note.checklist.slice(0, index)].reverse().find((candidate) => !candidate.parentId);
-        if (!parent) return;
-        item.parentId = parent.id;
-      }
-      autosaveState();
-      render();
-    });
-  });
-
-  // Drag-to-reorder for note checklist items. draggedChecklistItem is local
-  // to this one bindViewEvents pass (rebound fresh on every render, like
-  // every other delegated listener here) - dragstart on one row and drop on
-  // another both close over the same variable, so it only needs to survive
-  // for the duration of a single drag gesture.
+  // Dragging a checklist item carries its sub-items, within a note or onto another one. draggedChecklistItem is local to this one
+  // bindViewEvents pass: dragstart and drop happen on the same drawn screen.
   let draggedChecklistItem = null;
   const clearChecklistDragOverClasses = () => {
-    document.querySelectorAll(".note-check-row-drag-over-top, .note-check-row-drag-over-bottom").forEach((row) => {
-      row.classList.remove("note-check-row-drag-over-top", "note-check-row-drag-over-bottom");
+    document.querySelectorAll(".note-check-row-drag-over-top, .note-check-row-drag-over-bottom, .note-check-row-drag-over-child, .note-card-item-drop").forEach((element) => {
+      element.classList.remove("note-check-row-drag-over-top", "note-check-row-drag-over-bottom", "note-check-row-drag-over-child", "note-card-item-drop");
     });
+  };
+  const rowsOf = (noteId, itemIds) => itemIds.map((itemId) => document.querySelector(`[data-drag-checklist-item="${noteId}:${itemId}"]`)).filter(Boolean);
+  const dropTarget = (event, row) => {
+    const [noteId, itemId] = row.dataset.dragChecklistItem.split(":");
+    const box = row.getBoundingClientRect();
+    return { note: state.notes.entries.find((entry) => entry.id === noteId), itemId, after: event.clientY - box.top > box.height / 2 };
+  };
+  // What the drop would do, so the line can be indented when the item would become a sub-item.
+  const previewParent = (target) => {
+    const from = state.notes.entries.find((entry) => entry.id === draggedChecklistItem.noteId);
+    const next = from === target.note
+      ? moveChecklistItem(from.checklist, draggedChecklistItem.itemId, target.itemId, target.after)
+      : moveChecklistItemToNote(from.checklist, target.note.checklist, draggedChecklistItem.itemId, target.itemId, target.after).destination;
+    return next === from.checklist ? null : next.find((item) => item.id === draggedChecklistItem.itemId)?.parentId || "";
   };
   document.querySelectorAll("[data-drag-checklist-item]").forEach((row) => {
     row.addEventListener("dragstart", (event) => {
       const [noteId, itemId] = row.dataset.dragChecklistItem.split(":");
       draggedChecklistItem = { noteId, itemId };
+      const note = state.notes.entries.find((entry) => entry.id === noteId);
+      draggedChecklistItem.ids = checklistBlock(note?.checklist || [], itemId).map((item) => item.id);
       event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", itemId);
-      row.classList.add("dragging");
+      event.dataTransfer.setData(NOTE_ITEM_DRAG_TYPE, itemId);
+      closeNoteItemMenu();
+      rowsOf(noteId, draggedChecklistItem.ids).forEach((each) => each.classList.add("dragging"));
     });
     row.addEventListener("dragend", () => {
-      row.classList.remove("dragging");
+      document.querySelectorAll(".note-check-row.dragging").forEach((each) => each.classList.remove("dragging"));
       clearChecklistDragOverClasses();
       draggedChecklistItem = null;
     });
     row.addEventListener("dragover", (event) => {
-      if (!draggedChecklistItem || row.dataset.dragChecklistItem.split(":")[0] !== draggedChecklistItem.noteId) return;
+      if (!draggedChecklistItem) return;
+      const target = dropTarget(event, row);
+      if (!target.note) return;
+      const parentId = previewParent(target);
+      clearChecklistDragOverClasses();
+      if (parentId === null) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "move";
-      const isAfter = event.clientY - row.getBoundingClientRect().top > row.getBoundingClientRect().height / 2;
-      row.classList.toggle("note-check-row-drag-over-bottom", isAfter);
-      row.classList.toggle("note-check-row-drag-over-top", !isAfter);
+      row.classList.add(target.after ? "note-check-row-drag-over-bottom" : "note-check-row-drag-over-top");
+      if (parentId) row.classList.add("note-check-row-drag-over-child");
     });
     row.addEventListener("dragleave", () => {
-      row.classList.remove("note-check-row-drag-over-top", "note-check-row-drag-over-bottom");
+      row.classList.remove("note-check-row-drag-over-top", "note-check-row-drag-over-bottom", "note-check-row-drag-over-child");
     });
     row.addEventListener("drop", (event) => {
+      if (!draggedChecklistItem) return;
+      event.preventDefault();
+      event.stopPropagation();
+      clearChecklistDragOverClasses();
+      const target = dropTarget(event, row);
+      const { noteId, itemId } = draggedChecklistItem;
+      draggedChecklistItem = null;
+      moveNoteChecklistItem(noteId, itemId, target.note, target.itemId, target.after);
+    });
+  });
+  // Anywhere else on another note's card: the item goes to the end of its list (this is how a note with no checklist, or a folded one, takes it).
+  document.querySelectorAll(".note-card[data-note-id]").forEach((card) => {
+    const accepts = () => draggedChecklistItem && card.dataset.noteId !== draggedChecklistItem.noteId
+      && !state.notes.entries.find((entry) => entry.id === card.dataset.noteId)?.trashed;
+    card.addEventListener("dragover", (event) => {
+      if (!accepts() || event.target.closest?.("[data-drag-checklist-item]")) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      card.classList.add("note-card-item-drop");
+    });
+    card.addEventListener("dragleave", (event) => {
+      if (!card.contains(event.relatedTarget)) card.classList.remove("note-card-item-drop");
+    });
+    card.addEventListener("drop", (event) => {
+      if (!accepts()) return;
       event.preventDefault();
       clearChecklistDragOverClasses();
-      if (!draggedChecklistItem) return;
-      const [noteId, targetItemId] = row.dataset.dragChecklistItem.split(":");
-      if (noteId !== draggedChecklistItem.noteId || targetItemId === draggedChecklistItem.itemId) return;
-      const note = state.notes.entries.find((item) => item.id === noteId);
-      if (!note) return;
-      const insertAfter = event.clientY - row.getBoundingClientRect().top > row.getBoundingClientRect().height / 2;
-      note.checklist = moveChecklistItem(note.checklist, draggedChecklistItem.itemId, targetItemId, insertAfter);
-      autosaveState();
-      render();
+      const { noteId, itemId } = draggedChecklistItem;
+      draggedChecklistItem = null;
+      moveNoteChecklistItem(noteId, itemId, state.notes.entries.find((entry) => entry.id === card.dataset.noteId));
     });
   });
 

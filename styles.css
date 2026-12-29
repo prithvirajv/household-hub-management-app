@@ -6404,8 +6404,6 @@ html[data-theme="dark"] .note-color-coral { background: color-mix(in srgb, #fff0
   flex: 0 0 auto;
 }
 
-.note-check-level,
-.note-check-plan,
 .note-check-delete {
   flex: 0 0 22px;
   width: 22px;
@@ -6442,48 +6440,8 @@ html[data-theme="dark"] .note-color-coral { background: color-mix(in srgb, #fff0
   border-left: 2px solid var(--border);
 }
 
-/* The browser's own title-attribute tooltip has a fixed ~1s show delay
-   that no CSS/HTML can shorten - these three icons shrank down to 22px
-   (see .note-check-level/.note-check-plan above) specifically to leave
-   room for the checklist text, so a quick label on hover matters more
-   here than usual. Swapped title -> data-tooltip so this CSS tooltip is
-   the only one that fires (title's native tooltip would otherwise still
-   show up too, after its own delay, once the pointer lingers). */
-.note-check-drag-handle,
-.note-check-level,
-.note-check-plan {
+.note-check-drag-handle {
   position: relative;
-}
-
-.note-check-drag-handle[data-tooltip]::after,
-.note-check-level[data-tooltip]::after,
-.note-check-plan[data-tooltip]::after {
-  content: attr(data-tooltip);
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--text);
-  color: var(--panel);
-  font-size: 0.68rem;
-  font-weight: 700;
-  white-space: nowrap;
-  padding: 0.25rem 0.5rem;
-  border-radius: 6px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.1s ease;
-  transition-delay: 0.15s;
-  z-index: 30;
-}
-
-.note-check-drag-handle[data-tooltip]:hover::after,
-.note-check-drag-handle[data-tooltip]:focus-visible::after,
-.note-check-level[data-tooltip]:hover::after,
-.note-check-level[data-tooltip]:focus-visible::after,
-.note-check-plan[data-tooltip]:hover::after,
-.note-check-plan[data-tooltip]:focus-visible::after {
-  opacity: 1;
 }
 
 .note-check-drag-handle {
@@ -6528,14 +6486,6 @@ html[data-theme="dark"] .note-color-coral { background: color-mix(in srgb, #fff0
   bottom: -3px;
 }
 
-.note-check-level {
-  min-height: 30px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-}
-
 .note-check-combobox {
   position: relative;
 }
@@ -6565,14 +6515,6 @@ html[data-theme="dark"] .note-color-coral { background: color-mix(in srgb, #fff0
 
 html[data-theme="dark"] .note-check-delete {
   color: color-mix(in srgb, var(--coral) 65%, white);
-}
-
-.note-check-plan {
-  min-height: 30px;
-  padding: 0;
-  border: 0;
-  background: var(--green-soft);
-  color: var(--green);
 }
 
 .note-add-item-form {
@@ -10122,7 +10064,7 @@ body {
   .event-recurring-badge, .meal-day-date, .plan-week-day-label, .plan-timeline-hour, .home-week-day-label { font-size: max(0.72rem, 11.5px); }
   .pill-button, .link-button, .ledger-payback-line .small-button, button.small-button { min-height: 36px; padding-inline: 0.8rem; }
   summary { min-height: 36px; }
-  .note-check-level, .note-check-plan, .note-check-delete { min-width: 36px; min-height: 36px; }
+  .note-check-delete { min-width: 36px; min-height: 36px; }
   .reports-theme-swatch { min-width: 36px; min-height: 36px; }
 }
 
@@ -10489,7 +10431,7 @@ span.budget-cell { display: block; }
 .tag-chip-remove { flex: 0 0 auto; min-width: 22px; width: 22px; height: 22px; min-height: 22px; }
 @media (pointer: coarse) { .tag-chip-remove { min-width: 30px; width: 30px; height: 30px; min-height: 30px; } }
 .transactions-grid .ledger-entry-row .tag-chip { min-width: 0; }
-.note-check-level, .note-check-plan, .note-check-delete { min-width: 28px; }
+.note-check-delete { min-width: 28px; }
 .pill-button, .small-button { min-height: 28px; }
 .tag-chip-remove { min-width: 24px; width: 24px; height: 24px; min-height: 24px; }
 details > summary { min-height: 28px; }
@@ -10506,7 +10448,7 @@ button.ghost { min-height: 26px; }
   .transactions-grid .ledger-card > .ledger-filter-row select { min-width: 0; width: 100%; }
 }
 #view .stock-market-value small, #view .gain-loss { font-size: 12px; }
-@media (pointer: coarse) { .note-check-level, .note-check-plan, .note-check-delete { min-width: 36px; } }
+@media (pointer: coarse) { .note-check-delete { min-width: 36px; } }
 @media (max-width: 760px) { #view button.ghost, #view .live-price-pill { min-height: 34px; } }
 
 /* Dark mode: the darker light-mode green (for white button text) is too dim as text on the dark green tints (about 2.9:1). Elements that show green text on a tint get the lighter green for their own text only. */
@@ -10589,9 +10531,9 @@ html[data-theme="dark"] :is(.pill, .pill-button, .stock-chip, .event, .event-rec
 .note-card-toolbar { border-top-color: transparent; opacity: 0.55; }
 .note-card:hover .note-card-toolbar, .note-card:focus-within .note-card-toolbar { border-top-color: var(--line); }
 @media (hover: hover) {
-  .note-check-row .note-check-level, .note-check-row .note-check-plan, .note-check-row .note-check-delete { opacity: 0; transition: opacity 120ms ease; }
-  .note-check-row:hover .note-check-level, .note-check-row:hover .note-check-plan, .note-check-row:hover .note-check-delete,
-  .note-check-row:focus-within .note-check-level, .note-check-row:focus-within .note-check-plan, .note-check-row:focus-within .note-check-delete { opacity: 1; }
+  .note-check-row .note-check-delete { opacity: 0; transition: opacity 120ms ease; }
+  .note-check-row:hover .note-check-delete,
+  .note-check-row:focus-within .note-check-delete { opacity: 1; }
   .note-check-row .note-check-drag-handle { opacity: 0.35; }
 }
 @media (max-width: 760px) {
@@ -11023,8 +10965,6 @@ html[data-theme="dark"] .tx-tool-label { color: var(--text); }
 .note-add-sub-toggle { flex: 0 0 auto; width: 32px; min-width: 32px; min-height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); font-size: 1rem; cursor: pointer; }
 .note-add-sub-toggle.active { background: var(--green); border-color: var(--green); color: #fff; }
 .note-add-item-form.adding-sub .note-item-combobox { margin-left: 1.4rem; }
-.note-check-level { min-width: 30px; font-size: 1rem; font-weight: 800; color: var(--text); opacity: 0.75; }
-.note-check-level:hover, .note-check-level:focus-visible { opacity: 1; background: var(--soft-blue); border-radius: 6px; }
 
 /* Partners: the transaction list is one readable line per row (date, description, amount, how it is counted); ✎ opens the editing controls. */
 .partners-entries-table { min-width: 0 !important; }
@@ -11203,7 +11143,6 @@ html[data-theme="dark"] .journal-cal-day.active { color: #06241a; }
 .journal-private-row .ghost { min-height: 36px; padding: 0 0.8rem; font-size: 0.85rem; }
 .reports-toolbar .section-head .ghost { min-height: 36px; }
 .home-email-receipts .button-row { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
-
 
 /* Journal: focus mode, entry menu, photo viewer, tag links, search marks, date chips */
 .journal-date-chips { display: inline-flex; gap: 0.35rem; align-self: end; padding-bottom: 0.2rem; }
@@ -11553,8 +11492,16 @@ html[data-theme="dark"] .home-safe-short .home-safe-amount { color: #ff9b94; }
 /* Touch screens: a finger needs about 40px (the layout check's touch runs flag anything smaller). Mouse and trackpad layouts are untouched. */
 @media (hover: none) {
   #view button, #view summary, #view .pill-button { min-height: 40px !important; }
-  #view .icon-button, #view .note-icon-button, #view .note-check-delete, #view .note-check-level, #view .note-check-plan,
-  #view .mini-tag-remove, #view .note-add-sub-toggle, #view .note-card-toolbar :is(button, summary), #view .journal-cal-day, #view .note-toolbar-popover > summary, #view .plan-week-day, #view .journal-tag-chip { min-width: 40px !important; }
+  #view .icon-button,
+  #view .note-icon-button,
+  #view .note-check-delete,
+  #view .mini-tag-remove,
+  #view .note-add-sub-toggle,
+  #view .note-card-toolbar :is(button, summary),
+  #view .journal-cal-day,
+  #view .note-toolbar-popover > summary,
+  #view .plan-week-day,
+  #view .journal-tag-chip { min-width: 40px !important; }
 }
 
 /* Budget: a thin spent-against-planned bar under each category header, shown when the category is folded (the numbers are in the header already). */
@@ -11586,3 +11533,39 @@ html[data-theme="dark"] .home-safe-short .home-safe-amount { color: #ff9b94; }
 .note-card-head .note-fold { font-size: 1.05rem; color: var(--text); }
 .note-card-head .note-title-input { cursor: text; }
 @media (hover: none) { .note-card-head .note-fold { font-size: 1.15rem; } }
+
+/* Notes checklist rows: the text takes the width of the card. One ⋮ holds the row's actions, the grip sits in the card's own margin, and
+   sub-items hang from a line under their item. */
+.note-check-row { gap: 0.45rem; }
+.note-check-row .note-check-drag-handle { position: absolute; left: -0.85rem; top: 0; width: 0.8rem; min-height: 34px; font-size: 0.8rem; }
+.note-check-row .note-check-menu { flex: 0 0 24px; width: 24px; min-width: 24px; min-height: 30px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 1rem; font-weight: 800; }
+.note-check-row .note-check-menu:hover, .note-check-row .note-check-menu[aria-expanded="true"] { background: var(--soft-blue); color: var(--text); }
+.note-check-row.child-item { margin-left: 0.5rem; padding-left: 0.8rem; border-left: 2px solid var(--line); }
+.note-check-row.child-item + .note-check-row.child-item { margin-top: -0.2rem; padding-top: 0.2rem; }
+.note-check-row.child-item .note-check-drag-handle { left: -1.45rem; }
+.note-check-row.note-check-row-drag-over-child::before, .note-check-row.note-check-row-drag-over-child::after { left: 1.7rem; }
+.note-check-row.child-item.note-check-row-drag-over-child::before, .note-check-row.child-item.note-check-row-drag-over-child::after { left: 0.8rem; }
+.note-card-item-drop { outline: 2px dashed var(--blue); outline-offset: 2px; }
+@media (hover: hover) {
+  .note-check-row .note-check-menu { opacity: 0; transition: opacity 120ms ease; }
+  .note-check-row:hover .note-check-menu, .note-check-row:focus-within .note-check-menu, .note-check-row .note-check-menu[aria-expanded="true"] { opacity: 1; }
+}
+/* No dragging on a touch screen (Move up / down / to another note are in the menu), so no grip either. */
+@media (hover: none) {
+  .note-check-row .note-check-drag-handle { display: none; }
+  .note-check-row .note-check-menu { flex-basis: 40px; width: 40px; min-width: 40px; min-height: 40px; margin-right: -0.5rem; font-size: 1.15rem; }
+}
+.note-item-menu { position: fixed; z-index: 90; display: grid; gap: 2px; width: 15rem; max-height: min(22rem, 70vh); overflow-y: auto; padding: 0.35rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 12px 32px rgba(40, 30, 15, 0.22); }
+.note-item-menu button { justify-content: start; min-height: 34px; padding: 0.35rem 0.6rem; border: 0; border-radius: 6px; background: transparent; color: var(--text); font-weight: 600; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.note-item-menu button:hover, .note-item-menu button:focus-visible { background: var(--soft-blue); }
+.note-item-menu button.danger-button { color: var(--coral); }
+html[data-theme="dark"] .note-item-menu button.danger-button { color: #ff9a9a; }
+@media (max-width: 760px) {
+  .note-item-menu { left: 0.5rem; right: 0.5rem; bottom: calc(4.6rem + env(safe-area-inset-bottom)); width: auto; max-height: 60vh; }
+  .note-item-menu button { min-height: 44px; }
+}
+
+/* The bill button borrows the label picker's list but sits in the toolbar as an icon: centred, level with the others. */
+.note-card-toolbar .note-bill-link-picker { margin: 0; }
+.note-card-toolbar .note-bill-link-picker summary { justify-content: center; }
+.fast-tip { position: fixed; z-index: 95; max-width: 15rem; padding: 0.3rem 0.55rem; border-radius: 6px; background: var(--text); color: var(--panel); font-size: 0.75rem; font-weight: 700; line-height: 1.3; pointer-events: none; }

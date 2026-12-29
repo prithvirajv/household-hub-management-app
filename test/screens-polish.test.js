@@ -153,8 +153,8 @@ test("Notes: filters are a row of pills, the board is a masonry, row actions sho
   assert.match(notes, /\.notes-column \{ flex: 1 1 0; min-width: 0;/);
   assert.ok(!/column-width|column-count/.test(css.slice(css.indexOf("Notes redesign:"))), "never a CSS multi-column board: it made Notes take 2-15 seconds to draw");
   assert.match(notes, /\.notes-search, \.note-composer, \.note-composer-compact \{ max-width: 680px; margin-inline: auto; \}/);
-  assert.match(notes, /@media \(hover: hover\) \{\s*\.note-check-row \.note-check-level/);
-  assert.match(notes, /:focus-within \.note-check-delete/, "keyboard users see the row actions too");
+  assert.match(notes, /@media \(hover: hover\) \{\s*\.note-check-row \.note-check-menu \{ opacity: 0;/);
+  assert.match(notes, /:focus-within \.note-check-menu/, "keyboard users see the row actions too");
   assert.ok(app.includes('title="${note.pinned ? "Unpin note" : "Pin note"}" aria-pressed='));
 });
 

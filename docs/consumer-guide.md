@@ -588,7 +588,7 @@ Drag a card by its ⠿ handle onto another card to put it just before that one (
 
 The search box shows how many notes match, and starts empty each time you open Notes.
 
-Notes are a board of cards that pack by height, with your views and labels as a row of pills above it. A card's colour, reminder, labels, photo and archive buttons, and a checklist row's sub-item, add-to-Plan and delete buttons, appear when you point at it or tab into it. A checklist note has no empty text line above its list (open **⋮, Add text above the list** to write a description there), and a lone pinned note is as wide as the others instead of stretching across the page. The row of icons at the bottom of a card sits together at the left: 🎨 colour, 🔔 reminder, 🏷️ labels, 🧾 link to a bill, 📷 photo, 📥 archive and ⋮ more; the grip dots for dragging appear when you point at a note.
+Notes are a board of cards that pack by height, with your views and labels as a row of pills above it. A card's colour, reminder, labels, photo and archive buttons, and a checklist row's **⋮**, appear when you point at it or tab into it; pointing at a button says what it does straight away. A checklist note has no empty text line above its list (open **⋮, Add text above the list** to write a description there), and a lone pinned note is as wide as the others instead of stretching across the page. The row of icons at the bottom of a card sits together at the left: 🎨 colour, 🔔 reminder, 🏷️ labels, 🧾 link to a bill, 📷 photo, 📥 archive and ⋮ more; the grip dots for dragging appear when you point at a note.
 
 
 1. Create a note, give it a label and color, and add a checklist if it
@@ -600,8 +600,25 @@ Notes are a board of cards that pack by height, with your views and labels as a 
 5. Deleted notes move to Trash and are permanently removed after 7 days —
    recover one before then if needed.
 
+### Checklist items and their sub-items
+
+Each row's **⋮** holds everything you can do with it: **Make sub-item** or **Move to top level**, **Move up** / **Move down**,
+**Move to another note…** (or to a new one), **Add to today's Plan** and **Delete item**.
+
+An item and its sub-items stay together. Moving the item, up and down or to another note, takes its sub-items with it, and so does making it a
+sub-item itself (they line up beside it; there is only one level). After a move to another note, **Undo** puts everything back.
+
+With a mouse you can also drag a row by its ⠿ grip:
+
+- **Onto another note**: drop it between two items, or anywhere else on the card to put it at the end.
+- **Among sub-items**: a single item dropped there becomes a sub-item. An item that has its own sub-items lands after that group instead.
+- **Out again**: drop a sub-item between top-level items.
+
+The line that shows where it will land is indented when it will become a sub-item. Dragging is not available on a touch screen; use
+**⋮, Move to another note…** there.
+
 **Get the most out of it**
-- Drag checklist items to reorder them — handy for turning a note into a
+- Reorder checklist items by dragging, or with **Move up** / **Move down** — handy for turning a note into a
   step-by-step list.
 - Select the 🧾 icon on a note's toolbar to link it to a bill (any budget
   line with a due day) — handy for keeping a note like "call the insurance
