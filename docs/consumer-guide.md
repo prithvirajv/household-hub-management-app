@@ -1754,3 +1754,5 @@ access — safe to explore the whole app without setting anything up first.
 **Bank problems** on Home now have an **Open Wealth** button when the fix is to sign in again or look at the account there.
 
 *Journal redesign: a dated page to write on, with the last seven days across the top. Moods are one tap, chosen photos show before you save (and stay if the page redraws), past entries read as a timeline by day, and an empty page is not saved. A half-written entry is cleared when you sign out.*
+
+*Shorter Home: **To do** shows five rows (overdue and soonest first) with the rest under "N more to do". Prompt cards such as the sorting review or budget warnings show two at a time, most pressing first, with the rest under "N more follow-ups". Click any panel's heading to fold it; the choice is remembered. The line under the greeting now counts only what is due within a week.*

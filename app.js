@@ -1183,6 +1183,10 @@ function unassignedTransactionSummary() {
   return { count: items.length + uncategorized.length, payees: [...items, ...uncategorized].map((item) => item.payee) };
 }
 
+const HOME_TODO_SHOWN = 5; // rows of "To do" before the rest fold away
+const HOME_FOLLOWUPS_SHOWN = 2; // prompt cards open on Home before the rest fold away
+const homeFoldsOpen = new Set(); // which of those "more" folds the person opened, kept across redraws
+
 function billAndGoalReminders() {
   const dismissed = state.budget.dismissedReminders?.[state.budget.month] || [];
   const billReminders = allLines()
@@ -1190,8 +1194,10 @@ function billAndGoalReminders() {
     .map((line) => ({
       id: `bill:${line.id}`,
       title: `${line.name} due`,
-      detail: `Due day ${line.dueDay} · ${money.format(Number(line.planned || 0) - spentByLine(line.id))} left`
-    }));
+      detail: `Due day ${line.dueDay} · ${money.format(Number(line.planned || 0) - spentByLine(line.id))} left`,
+      dueDay: Number(line.dueDay)
+    }))
+    .sort((a, b) => a.dueDay - b.dueDay);
   const goalReminders = (state.goals?.sinkingFunds || [])
     .filter((fund) => Number(fund.saved || 0) < Number(fund.target || 0))
     .map((fund, index) => ({
@@ -2392,9 +2398,11 @@ function renderShell() {
     $("#viewTitle").textContent = `Good ${timeOfDay}, ${firstName}`;
     const pastDue = homeActionItems().filter((item) => item.overdue).length;
     const dueToday = homeActionItems().length - pastDue;
-    const openBillsAndGoals = billAndGoalReminders().length;
-    const totalOpen = pastDue + dueToday + openBillsAndGoals;
-    $("#homeStatusLine").textContent = totalOpen === 0 ? "You're all caught up — nothing needs attention today." : `${totalOpen} thing${totalOpen === 1 ? "" : "s"} need your attention today.`;
+    // The headline counts what is pressing: not every bill of the month, and not goals saved towards over a long time.
+    const soon = new Date().getDate() + 7;
+    const billsSoon = billAndGoalReminders().filter((reminder) => reminder.id.startsWith("card:") || (reminder.id.startsWith("bill:") && reminder.dueDay <= soon)).length;
+    const totalOpen = pastDue + dueToday + billsSoon;
+    $("#homeStatusLine").textContent = totalOpen === 0 ? "You're all caught up — nothing is due this week." : `${totalOpen} thing${totalOpen === 1 ? "" : "s"} to look at this week.`;
   }
   $("#userName").textContent = sessionUser?.name || "Demo User";
   $("#userEmail").textContent = sessionUser?.email || "demo@familyloop.net";
@@ -2755,19 +2763,31 @@ document.addEventListener("click", (event) => {
   if (bar && !foldClickIgnored(event)) bar.querySelector("[data-category-fold]")?.click();
 });
 
+// Only the first couple of prompt cards stay open on Home; the others wait under one line.
+function limitHomeFollowups(view) {
+  const box = view.querySelector(".home-followups");
+  if (!box) return;
+  const cards = [...box.children].filter((card) => !card.hidden);
+  if (cards.length <= HOME_FOLLOWUPS_SHOWN) return;
+  const rest = cards.slice(HOME_FOLLOWUPS_SHOWN);
+  const fold = document.createElement("details");
+  fold.className = "home-followups-more";
+  fold.dataset.keepOpen = "";
+  fold.dataset.homeFold = "followups";
+  fold.open = homeFoldsOpen.has("followups");
+  const summary = document.createElement("summary");
+  summary.textContent = `${rest.length} more follow-up${rest.length === 1 ? "" : "s"}`;
+  fold.append(summary, ...rest);
+  box.appendChild(fold);
+}
+
 function enhanceCollapsibleCards(view) {
   // A report filtered down to one card shows that card open: it is the one asked for.
   const singleReport = currentView === "reports" && reportsCardFilter !== "all";
   const stored = readCardCollapse();
   const simpleView = readPageMode() === "simple";
   const controls = []; // { key, apply } for every card on this page, so "Collapse all" / "Expand all" can drive them
-  COLLAPSIBLE_CARDS.filter((entry) => entry.view === currentView).forEach((entry) => {
-    const card = [...view.querySelectorAll("section.card, details.card, article.card")].find((item) => {
-      const heading = item.querySelector("h2, h3");
-      return heading && entry.title.test(heading.textContent.trim()) && !item.closest(".collapsible-card");
-    });
-    if (!card) return;
-    const heading = card.querySelector("h2, h3");
+  const fold = (card, heading, entry) => {
     let head = heading;
     while (head.parentElement !== card) head = head.parentElement;
     if (head === card) return;
@@ -2800,6 +2820,23 @@ function enhanceCollapsibleCards(view) {
       pushUiPrefs();
     });
     card.appendChild(button);
+  };
+  COLLAPSIBLE_CARDS.filter((entry) => entry.view === currentView).forEach((entry) => {
+    const card = [...view.querySelectorAll("section.card, details.card, article.card")].find((item) => {
+      const heading = item.querySelector("h2, h3");
+      return heading && entry.title.test(heading.textContent.trim()) && !item.closest(".collapsible-card");
+    });
+    if (card) fold(card, card.querySelector("h2, h3"), entry);
+  });
+  // Every other panel on Home folds too, including the prompts that come and go; each is remembered by what it is called.
+  if (currentView === "home") view.querySelectorAll("section.card").forEach((card) => {
+    if (card.matches(".collapsible-card, .quick-add-card, .home-next-up, .home-side-panel")) return;
+    const label = card.querySelector(":scope > .card-label, :scope > .section-head .card-label");
+    const heading = card.querySelector(":scope > h3, :scope > .section-head h3") || label;
+    if (!heading) return;
+    const kind = [...card.classList].filter((name) => name !== "card").join(".");
+    const key = `home.${kind}.${(label || heading).textContent.trim().toLowerCase().replace(/[^a-z]+/g, "-").slice(0, 24)}`;
+    fold(card, heading, { key, collapsed: false });
   });
   // Two or more foldable cards on a page: one row to fold or open them all (the choice is remembered like each card's own).
   if (controls.length >= 2 && !singleReport) {
@@ -2887,6 +2924,12 @@ function render() {
   if (currentView === "transactions" && receiptInbox) receiptsLinkWaiting();
   view.innerHTML = viewTabsHtml() + (renderers[currentView] || renderers.budget)();
   enhanceCollapsibleCards(view);
+  if (currentView === "home") {
+    limitHomeFollowups(view);
+    view.querySelectorAll("[data-home-fold]").forEach((fold) => fold.addEventListener("toggle", () => {
+      if (fold.open) homeFoldsOpen.add(fold.dataset.homeFold); else homeFoldsOpen.delete(fold.dataset.homeFold);
+    }));
+  }
   keepLedgerRowHeights(view, rowHeights);
   if (pageScroll !== null) window.scrollTo(0, pageScroll);
   innerScroll.forEach(([selector, top]) => { const el = top ? view.querySelector(selector) : null; if (el) el.scrollTop = top; });
@@ -3633,6 +3676,22 @@ function renderHomeCalculatorsCard() {
   </section>`;
 }
 
+// Past due and due today first, then note reminders, then bills by day and goals: one list, so its length can be held.
+function homeTodoRowsHtml(items, noteReminders, billsAndGoals) {
+  const actionRow = (item) => `
+            <div class="compact-row ${item.overdue ? "overdue" : ""}">
+              <span class="compact-row-icon ${item.overdue ? "overdue" : "due-today"}">${HOME_ACTION_KIND_ICON[item.kind] || "•"}</span>
+              <div><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.kind)} · ${item.overdue ? "Past due" : "Due today"} · ${escapeHtml(item.detail)}</small></div>
+              <div class="chore-complete-group">${item.completion}</div>
+              <button class="icon-button" data-home-edit-item="${item.reference}:${item.month}" type="button" aria-label="Edit ${escapeHtml(item.title)} in Calendar">✎</button>
+            </div>`;
+  const noteRow = (note) => `<div class="compact-row ${note.overdue ? "overdue" : ""}"><span class="compact-row-icon ${note.overdue ? "overdue" : "due-today"}">📝</span><div><strong>${escapeHtml(note.title)}</strong><small>Note · ${note.overdue ? "Past due" : "Due today"} · ${escapeHtml(note.detail)}</small></div><button class="pill-button" data-goto-view="notes" type="button">Open</button></div>`;
+  const billRow = (reminder) => `<div class="compact-row"><span class="compact-row-icon ${reminder.kind === "goal" ? "" : "due-today"}">${reminder.kind === "goal" ? "🎯" : "💵"}</span><div><strong>${escapeHtml(reminder.title)}</strong><small>${escapeHtml(reminder.detail)}</small></div><button class="pill-button" data-dismiss-reminder="${escapeHtml(reminder.id)}" type="button">Done</button></div>`;
+  const rows = [...items.map(actionRow), ...noteReminders.map(noteRow), ...billsAndGoals.map(billRow)];
+  const more = rows.length - HOME_TODO_SHOWN;
+  return rows.slice(0, HOME_TODO_SHOWN).join("") + (more > 0 ? `<details class="home-more" data-keep-open data-home-fold="todo" ${homeFoldsOpen.has("todo") ? "open" : ""}><summary>${more} more to do</summary>${rows.slice(HOME_TODO_SHOWN).join("")}</details>` : "");
+}
+
 function renderHome() {
   if (canvasFeedList().length && !canvasLoading && (!canvasData.loadedAt || Date.now() - canvasData.loadedAt > 15 * 60 * 1000)) setTimeout(() => { void loadCanvasItems(); }, 0);
   const items = homeActionItems();
@@ -3647,8 +3706,6 @@ function renderHome() {
         ${homeSetupChecklistHtml()}
         ${homeDoNextHtml()}
         ${homeSafeToSpendHtml()}
-        ${homeMonthEndHtml()}
-        ${homeExpiringHtml()}
         ${renderBankSyncOkLine()}
         ${renderHomeBriefingCard()}
         ${(() => {
@@ -3662,38 +3719,30 @@ function renderHome() {
             const overdue = homeOverdueSummary(items);
             return overdue.length ? `<p class="home-overdue-summary" role="status"><b>Overdue:</b> ${overdue.map((part) => `<button type="button" class="pill-button" data-goto-view="${part.view}">${escapeHtml(part.label)}</button>`).join(" ")}</p>` : "";
           })()}
-          ${items.length ? items.map((item) => `
-            <div class="compact-row ${item.overdue ? "overdue" : ""}">
-              <span class="compact-row-icon ${item.overdue ? "overdue" : "due-today"}">${HOME_ACTION_KIND_ICON[item.kind] || "•"}</span>
-              <div><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.kind)} · ${item.overdue ? "Past due" : "Due today"} · ${escapeHtml(item.detail)}</small></div>
-              <div class="chore-complete-group">${item.completion}</div>
-              <button class="icon-button" data-home-edit-item="${item.reference}:${item.month}" type="button" aria-label="Edit ${escapeHtml(item.title)} in Calendar">✎</button>
-            </div>`).join("") : ""}
-          ${billsAndGoals.length ? (() => {
-            const row = (reminder) => `<div class="compact-row"><span class="compact-row-icon ${reminder.kind === "goal" ? "" : "due-today"}">${reminder.kind === "goal" ? "🎯" : "💵"}</span><div><strong>${escapeHtml(reminder.title)}</strong><small>${escapeHtml(reminder.detail)}</small></div><button class="pill-button" data-dismiss-reminder="${escapeHtml(reminder.id)}" type="button">Done</button></div>`;
-            // The first five show; a longer list folds the rest under one line instead of running down the page.
-            return billsAndGoals.slice(0, 5).map(row).join("") + (billsAndGoals.length > 5 ? `<details class="home-more"><summary>${billsAndGoals.length - 5} more bills and goals</summary>${billsAndGoals.slice(5).map(row).join("")}</details>` : "");
-          })() : ""}
-          ${noteReminders.map((note) => `<div class="compact-row ${note.overdue ? "overdue" : ""}"><span class="compact-row-icon ${note.overdue ? "overdue" : "due-today"}">📝</span><div><strong>${escapeHtml(note.title)}</strong><small>Note · ${note.overdue ? "Past due" : "Due today"} · ${escapeHtml(note.detail)}</small></div><button class="pill-button" data-goto-view="notes" type="button">Open</button></div>`).join("")}
+          ${homeTodoRowsHtml(items, noteReminders, billsAndGoals)}
           ${items.length || billsAndGoals.length || noteReminders.length ? "" : `<div class="empty-inline">Nothing past due or due today — you're all caught up.</div>`}
         </section>
-        ${homeSinceLastHtml()}
-        ${homeAiReviewHtml()}
-        ${homeTaxAutoReviewHtml()}
-        ${homeOddChargesHtml()}
-        ${renderHomeEmailReceiptsCard()}
-        ${renderHomeSchoolCard()}
-        ${renderBankSyncHealthCard()}
-        ${renderDataSizeCard()}
-        ${renderTemplateReminderCard()}
-        ${renderFoundRepaymentsCard()}
-        ${renderAutoLinkedPaybackCard()}
-        ${renderHistoryGapCard()}
-        ${renderStatementGapCard()}
-        ${renderDetectedSalaryCard()}
-        ${renderMissingPlanCard()}
-        ${renderBudgetWatchCard()}
-        ${renderPlanSuggestionsCard()}
+        <div class="home-followups">
+          ${renderBankSyncHealthCard()}
+          ${renderHistoryGapCard()}
+          ${renderDataSizeCard()}
+          ${homeMonthEndHtml()}
+          ${homeSinceLastHtml()}
+          ${homeAiReviewHtml()}
+          ${homeTaxAutoReviewHtml()}
+          ${renderDetectedSalaryCard()}
+          ${renderAutoLinkedPaybackCard()}
+          ${renderFoundRepaymentsCard()}
+          ${homeExpiringHtml()}
+          ${homeOddChargesHtml()}
+          ${renderBudgetWatchCard()}
+          ${renderMissingPlanCard()}
+          ${renderPlanSuggestionsCard()}
+          ${renderStatementGapCard()}
+          ${renderHomeEmailReceiptsCard()}
+          ${renderHomeSchoolCard()}
+          ${renderTemplateReminderCard()}
+        </div>
         <section class="card quick-add-card">
           <div class="quick-add-row">
             <span class="card-label">Quick add</span>
@@ -15149,6 +15198,10 @@ function bindViewEvents() {
   withData("data-do-next-dismiss").forEach((button) => button.addEventListener("click", () => dismissBudgetReminder(button.dataset.doNextDismiss)));
   withData("data-do-next-scroll").forEach((button) => button.addEventListener("click", () => {
     const target = document.getElementById(button.dataset.doNextScroll);
+    // what it points at may be folded away
+    const hiddenIn = target?.closest("details");
+    if (hiddenIn) hiddenIn.open = true;
+    if (target?.classList.contains("is-collapsed")) target.querySelector(":scope > .collapse-toggle")?.click();
     if (!target) return;
     target.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
     target.querySelector("select, button")?.focus({ preventScroll: true });

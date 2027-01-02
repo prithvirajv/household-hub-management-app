@@ -35,3 +35,10 @@ test("Journal: photos survive a redraw, an empty page is not saved, and a half-w
   assert.ok(app.includes("Write a line, pick a mood or add a photo first."));
   assert.ok(app.includes("function captureJournalComposerDraft()"));
 });
+
+test("Home: only a couple of prompt cards stay open, and every panel folds", () => {
+  assert.ok(app.includes("const HOME_FOLLOWUPS_SHOWN = 2;") && app.includes('<div class="home-followups">'));
+  assert.match(app, /function limitHomeFollowups\(view\)/);
+  assert.ok(app.includes('if (currentView === "home") view.querySelectorAll("section.card")'));
+  assert.ok(app.includes("if (hiddenIn) hiddenIn.open = true;"), "Do next can still jump to a folded prompt");
+});

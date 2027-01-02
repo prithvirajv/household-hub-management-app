@@ -6,11 +6,11 @@ const path = require("node:path");
 const app = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
 const css = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8");
 
-test("Home: Quick add is one row of buttons (same ids), and a long Bills & goals list folds after five", () => {
+test("Home: Quick add is one row of buttons (same ids), and a long To do list folds after five rows", () => {
   assert.ok(app.includes('<section class="card quick-add-card">') && app.includes('<div class="quick-add-row">'));
   ["homeAddChoreButton", "homeAddReminderButton", "homeAddBirthdayButton", "homeAddAnniversaryButton", "homeAddTransactionButton", "homeAddIncomeButton"].forEach((id) => assert.ok(app.includes(`id="${id}"`), id));
   assert.ok(!app.includes("Jump straight to adding something"));
-  assert.ok(app.includes("billsAndGoals.slice(0, 5).map(row)") && app.includes('<details class="home-more">'));
+  assert.ok(app.includes("const HOME_TODO_SHOWN = 5;") && app.includes("rows.slice(0, HOME_TODO_SHOWN)") && app.includes('<details class="home-more" data-keep-open'));
 });
 
 test("padded payees are shown with single spaces in the ledger and Bank stream, and stored values are untouched", () => {
@@ -459,7 +459,7 @@ test("Home: Action needed comes right after Next up and What's new moves to the 
   const home = app.slice(app.indexOf("function renderHome() {"), app.indexOf('<div class="side-stack">', app.indexOf("function renderHome() {")));
   assert.ok(home.indexOf("Past due and due today") < home.indexOf("renderHomeSchoolCard()"));
   // One to-do list: calendar items, bills and goals, and note reminders share the card; the side column keeps only Recent activity.
-  assert.ok(home.includes('<section class="card home-todo">') && home.includes("billsAndGoals.slice(0, 5).map(row)") && home.includes("noteReminders.map((note)"));
+  assert.ok(home.includes('<section class="card home-todo">') && home.includes("homeTodoRowsHtml(items, noteReminders, billsAndGoals)"));
   assert.ok(!app.includes("Needs funding or payment") && !app.includes("homeOpenNoteRemindersButton\" class"));
   assert.ok(home.lastIndexOf("renderWhatsNewCard()") > home.indexOf("renderPlanSuggestionsCard()"));
   assert.ok(!home.slice(0, home.indexOf("renderHomeBriefingCard()")).includes("renderWhatsNewCard()"));

@@ -11793,3 +11793,11 @@ html[data-theme="dark"] :is(.journal-filter-more > summary, .journal-prompt-link
 }
 .journal-composer :is(.journal-title-input, .journal-compose-body), .journal-entry.card :is(.journal-title-input, .journal-body-input, .journal-gratitude-input, .journal-tags-input) { color: var(--text); }
 @media (pointer: coarse) { .journal-prompt-link { min-width: 40px; min-height: 40px; } }
+
+/* Home: prompts past the first two wait under one line */
+.home-followups { display: grid; gap: var(--home-gap, 0.8rem); min-width: 0; }
+.home-followups:empty { display: none; }
+.home-followups > *, .home-followups-more > * { margin: 0; min-width: 0; }
+.home-followups-more > summary { cursor: pointer; min-height: 40px; display: list-item; align-content: center; padding: 0 0.9rem; border: 1px dashed var(--line); border-radius: 12px; font-weight: 800; color: var(--green); }
+.home-followups-more[open] { display: grid; gap: var(--home-gap, 0.8rem); }
+html[data-theme="dark"] .home-followups-more > summary { color: #6ee5be; }
