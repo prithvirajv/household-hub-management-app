@@ -26,3 +26,12 @@ test("Journal: the day's mood is in view, not folded away", () => {
   assert.ok(journal.indexOf('class="journal-mood-row"') < journal.indexOf('class="journal-composer-more"'));
   assert.ok(journal.indexOf('class="journal-title-input"') < journal.indexOf('class="journal-compose-body"'));
 });
+
+test("Journal: photos survive a redraw, an empty page is not saved, and a half-written entry never follows to another account", () => {
+  const journal = app.slice(app.indexOf("function renderJournal() {"), app.indexOf("function renderJournalEntryCard("));
+  assert.ok(journal.includes("journalDraftPhotosHtml()"), "chosen photos are drawn from the draft, not the file input");
+  assert.ok(journal.includes("journalDraftOwner !== owner") && journal.includes("forgetJournalDraft()"));
+  assert.ok(app.includes("forgetUnsaved();\n  forgetJournalDraft();"), "sign-out clears it");
+  assert.ok(app.includes("Write a line, pick a mood or add a photo first."));
+  assert.ok(app.includes("function captureJournalComposerDraft()"));
+});

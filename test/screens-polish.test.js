@@ -638,7 +638,7 @@ test("Linked accounts (Wealth): a status chip per connection, the bank's warning
 });
 
 test("Journal: write-first composer (fold for mood/gratitude/tags/photos, prompts, word count, Ctrl/Cmd+Enter, draft kept as typed) in a layout with a rail", () => {
-  for (const part of ['class="journal-compose-body"', 'class="journal-composer-more" data-keep-open', 'id="journalPromptButton"', "const JOURNAL_PROMPTS = [", "function journalWordCountText(text)", 'event.key === "Enter" && (event.metaKey || event.ctrlKey)', 'journalForm.addEventListener("input", () => {', '<aside class="journal-rail"']) assert.ok(app.includes(part), part);
+  for (const part of ['class="journal-compose-body"', 'class="journal-composer-more" data-keep-open', 'id="journalPromptNext"', "const JOURNAL_PROMPTS = [", "function journalWordCountText(text)", 'event.key === "Enter" && (event.metaKey || event.ctrlKey)', 'journalForm.addEventListener("input", () => {', '<aside class="journal-rail"']) assert.ok(app.includes(part), part);
   assert.ok(!app.includes("Your private journal</h3>") && !app.includes("Capture today"), "no second heading above the form");
   assert.match(css, /\.journal-layout-grid \{ grid-template-columns: minmax\(0, 1fr\) 280px;/);
 });

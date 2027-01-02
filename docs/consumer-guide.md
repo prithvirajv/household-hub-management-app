@@ -653,21 +653,26 @@ say), add items and delete them.
 
 ## Journal
 
-1. Open Journal (Plan, then the **Journal** tab). Pick how the day was with
-   one tap, give it a title if you like, and write; the date (with **Today**
-   and **Yesterday**) sits under the writing box. **Add gratitude, tags or
-   photos** holds the rest. Everything is optional.
-2. Use the AI reflection option for a short prompt back on what you wrote,
-   if you'd find that helpful.
-3. Browse past entries by date to see patterns over time.
+1. Open Journal (Plan, then the **Journal** tab). The page is headed with the
+   date. Tap **Today**, **Yesterday** or the date box to write for another day.
+2. Pick how the day was with one tap, then write. A title is optional. A
+   question sits above the page if you want somewhere to start: **Answer this**
+   puts it on the page, **↻** shows another.
+3. Under the page: **📷 Photo** (up to 8, shown before you save, and each can
+   be taken out), **Gratitude & tags**, **✨ Reflect** for a short AI prompt on
+   your day, and **Focus** to fill the screen. **Save entry**, or Ctrl+Enter
+   (⌘+Enter on a Mac).
+4. Read back below. Each entry shows its day and mood on the left; **★** stars
+   it, **✎** edits it, and **⋯** copies, shares or prints it.
 
 **Get the most out of it**
 - This is private to you — never shared with other household members, even
   ones with full access to everything else.
-- The mood-trend strip and writing streak at the top track your last dozen
-  entries automatically — no setup needed, just keep writing.
-- Search or filter by tag to find a past entry instead of scrolling
-  through every month.
+- The row of seven days across the top shows what you wrote this week. Tap a
+  written day to see just that day, or an empty one to write for it.
+- Search, **★ Starred**, or **Filter by tag or mood** to find a past entry.
+- The calendar, "On this day" and the mood chart sit beside your entries (below
+  them on a phone).
 
 ## To-do
 
@@ -1748,3 +1753,4 @@ access — safe to explore the whole app without setting anything up first.
 
 **Bank problems** on Home now have an **Open Wealth** button when the fix is to sign in again or look at the account there.
 
+*Journal redesign: a dated page to write on, with the last seven days across the top. Moods are one tap, chosen photos show before you save (and stay if the page redraws), past entries read as a timeline by day, and an empty page is not saved. A half-written entry is cleared when you sign out.*

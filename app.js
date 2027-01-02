@@ -7343,6 +7343,22 @@ let journalFocusMode = false; // the composer filling the screen for distraction
 let journalComposerMoreOpen = false; // the composer's "mood, gratitude, tags or photos" fold
 let journalSearchQuery = "";
 let journalActiveTagFilter = "";
+let journalFiltersOpen = false; // the tag and mood filters, folded behind "Filter"
+let journalDraftPhotos = []; // chosen for the entry being written, not yet saved: kept here so a redraw does not lose them
+let journalPhotosReading = Promise.resolve(); // photos still being resized; Save waits for them
+let journalDraftOwner = null; // whose half-written entry this is: never shown to whoever signs in next
+let journalPromptIndex = -1;
+
+// Everything half-written or searched for in the Journal belongs to the person who typed it.
+function forgetJournalDraft() {
+  journalComposerDraft = null;
+  journalDraftPhotos = [];
+  journalReflection = null;
+  journalEditingEntryId = null;
+  journalSearchQuery = journalActiveTagFilter = journalMoodFilter = journalDayFilter = "";
+  journalStarredOnly = journalComposerMoreOpen = journalFiltersOpen = false;
+  journalExpandedEntries.clear();
+}
 
 // The add/edit recipe form is collapsed by default (see recipeAddFormOpen)
 // - editing an existing recipe (state.meals.editingRecipeId) also reveals
@@ -7387,7 +7403,7 @@ function journalEntryDateLabel(entryDate) {
 
 function moodPickerChips({ selected, namePrefix, compact }) {
   return journalMoods.map((mood) => `
-    <button type="button" class="mood-chip ${compact ? "mood-chip-compact" : ""} ${selected === mood ? "active" : ""}" data-mood-choice="${namePrefix}:${mood}" style="--mood-color:${journalMoodColor[mood]}" aria-pressed="${selected === mood}" title="${mood}">
+    <button type="button" class="mood-chip ${compact ? "mood-chip-compact" : ""} ${selected === mood ? "active" : ""}" data-mood-choice="${namePrefix}:${mood}" style="--mood-color:${journalMoodColor[mood]}" aria-pressed="${selected === mood}" aria-label="${mood}" title="${mood}">
       <span class="mood-emoji">${journalMoodEmoji[mood]}</span>${compact ? "" : `<small>${mood}</small>`}
     </button>`).join("");
 }
@@ -7411,11 +7427,6 @@ function journalWritingStreak(entries) {
     cursor.setDate(cursor.getDate() - 1);
   }
   return streak;
-}
-
-function journalEntriesThisYear(entries) {
-  const year = String(new Date().getFullYear());
-  return entries.filter((entry) => (entry.entryDate || "").startsWith(year)).length;
 }
 
 function journalAllTags(entries) {
@@ -7472,13 +7483,27 @@ function journalEntryPlainText(entry) {
     .map((line, index) => (index === 0 ? line.replace(/^## /, "") : line)).join("\n").trim();
 }
 
-function renderJournalStats(entries) {
-  return `<section class="card journal-stats-card">
-    <div class="journal-stats-row">
-      <div><strong>${journalWritingStreak(entries)}</strong><span>day streak</span></div>
-      <div><strong>${journalEntriesThisYear(entries)}</strong><span>entries this year</span></div>
-    </div>
-  </section>`;
+// The last seven days across the top: what was written, how each day was, and one tap to write for a day that was missed.
+function renderJournalWeek(entries) {
+  const byDate = new Map();
+  entries.forEach((entry) => { if (entry.entryDate) byDate.set(entry.entryDate, [...(byDate.get(entry.entryDate) || []), entry]); });
+  const days = [6, 5, 4, 3, 2, 1, 0].map((back) => { const day = new Date(); day.setDate(day.getDate() - back); return day; });
+  const today = dateKey(days[6]);
+  // A run of days only counts while it is still going: written today or yesterday.
+  const streak = byDate.has(today) || byDate.has(dateKey(days[5])) ? journalWritingStreak(entries.filter((entry) => entry.entryDate <= today)) : 0;
+  const cells = days.map((day) => {
+    const key = dateKey(day);
+    const here = byDate.get(key) || [];
+    const mood = here.find((entry) => entry.mood)?.mood || "";
+    const label = `${journalEntryFullDateLabel(key)}, ${here.length ? `${here.length} entr${here.length === 1 ? "y" : "ies"}` : "no entry yet"}`;
+    return `<button type="button" class="journal-week-day ${here.length ? "has-entry" : ""} ${key === today ? "is-today" : ""} ${journalDayFilter === key ? "active" : ""}" data-journal-cal-day="${key}" style="--mood-color:${journalMoodColor[mood] || "var(--green)"}" aria-label="${escapeHtml(label)}" title="${here.length ? "Show this day" : "Write for this day"}">
+      <small>${day.toLocaleDateString("en-US", { weekday: "short" })}</small><b>${day.getDate()}</b><span aria-hidden="true">${mood ? journalMoodEmoji[mood] : here.length ? "✓" : "+"}</span>
+    </button>`;
+  }).join("");
+  return `<div class="journal-week">
+    <div class="journal-week-days" role="group" aria-label="The last seven days">${cells}</div>
+    <p class="journal-week-sum"><b>${streak ? `🔥 ${streak} day${streak === 1 ? "" : "s"} in a row` : entries.length ? "Pick it up again today" : "Start today"}</b><span class="muted">${entries.length} entr${entries.length === 1 ? "y" : "ies"} so far</span></p>
+  </div>`;
 }
 
 function renderJournalMoodTrend(entries) {
@@ -7490,7 +7515,7 @@ function renderJournalMoodTrend(entries) {
       const valence = journalMoodValence[entry.mood] || 0;
       const heightPct = valence ? Math.round((valence / 5) * 100) : 10;
       const color = entry.mood ? journalMoodColor[entry.mood] : "var(--line)";
-      return `<span class="journal-mood-trend-bar" style="height:${heightPct}%; background:${color}" title="${escapeHtml(journalEntryDateLabel(entry.entryDate))}${entry.mood ? ` · ${entry.mood}` : ""}"></span>`;
+      return `<span class="journal-mood-trend-col" title="${escapeHtml(journalEntryDateLabel(entry.entryDate))}${entry.mood ? ` · ${entry.mood}` : ""}"><span class="journal-mood-trend-track"><span class="journal-mood-trend-bar" style="height:${heightPct}%; background:${color}"></span></span><i aria-hidden="true">${journalMoodEmoji[entry.mood] || "·"}</i></span>`;
     }).join("")}</div>
   </section>`;
 }
@@ -7505,13 +7530,16 @@ function renderJournalFilters(entries) {
       <button type="button" class="journal-tag-chip ${journalStarredOnly ? "active" : ""}" data-journal-starred-filter aria-pressed="${journalStarredOnly ? "true" : "false"}" title="Only entries you starred">★ Starred</button>
       <button type="button" class="ghost page-export-source" data-journal-export title="Download ${journalFiltersActive() ? "the entries shown" : "every entry"} as a text file, or as a zip with the photos when entries have photos">⬇ Export</button>
     </div>
-    ${tags.length ? `<div class="journal-tag-filter-chips">
-      <button type="button" class="journal-tag-chip ${journalActiveTagFilter === "" ? "active" : ""}" data-journal-tag-filter="">All</button>
-      ${tags.map((tag) => `<button type="button" class="journal-tag-chip ${journalActiveTagFilter === tag ? "active" : ""}" data-journal-tag-filter="${escapeHtml(tag)}">#${escapeHtml(tag)}</button>`).join("")}
-    </div>` : ""}
-    ${moods.length ? `<div class="journal-tag-filter-chips journal-mood-filter" aria-label="Filter by mood">
-      ${moods.map((mood) => `<button type="button" class="journal-tag-chip ${journalMoodFilter === mood ? "active" : ""}" data-journal-mood-filter="${mood}" aria-pressed="${journalMoodFilter === mood ? "true" : "false"}" title="${mood}">${journalMoodEmoji[mood]} ${mood}</button>`).join("")}
-    </div>` : ""}
+    ${tags.length || moods.length ? `<details class="journal-filter-more" id="journalFilterMore" data-keep-open ${journalFiltersOpen || journalActiveTagFilter || journalMoodFilter ? "open" : ""}>
+      <summary>Filter by tag or mood</summary>
+      ${tags.length ? `<div class="journal-tag-filter-chips">
+        <button type="button" class="journal-tag-chip ${journalActiveTagFilter === "" ? "active" : ""}" data-journal-tag-filter="">All</button>
+        ${tags.map((tag) => `<button type="button" class="journal-tag-chip ${journalActiveTagFilter === tag ? "active" : ""}" data-journal-tag-filter="${escapeHtml(tag)}">#${escapeHtml(tag)}</button>`).join("")}
+      </div>` : ""}
+      ${moods.length ? `<div class="journal-tag-filter-chips journal-mood-filter" aria-label="Filter by mood">
+        ${moods.map((mood) => `<button type="button" class="journal-tag-chip ${journalMoodFilter === mood ? "active" : ""}" data-journal-mood-filter="${mood}" aria-pressed="${journalMoodFilter === mood ? "true" : "false"}" title="${mood}">${journalMoodEmoji[mood]} ${mood}</button>`).join("")}
+      </div>` : ""}
+    </details>` : ""}
     ${journalFiltersActive() ? `<p class="journal-filter-status muted" role="status">${shown} of ${entries.length} entr${entries.length === 1 ? "y" : "ies"}${journalDayFilter ? ` · ${escapeHtml(journalEntryFullDateLabel(journalDayFilter))}` : ""} <button type="button" class="ghost" data-journal-clear-filters>Clear filters</button></p>` : ""}
   </div>`;
 }
@@ -7626,49 +7654,64 @@ function journalWordCountText(text) {
   return `${words} word${words === 1 ? "" : "s"} · ${/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "") ? "⌘" : "Ctrl"}+Enter saves`;
 }
 
+function journalPageDateLabel(key) {
+  const day = new Date(`${key}T00:00:00`);
+  if (Number.isNaN(day.getTime())) return "New entry";
+  return day.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", ...(day.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+}
+
+function journalDraftPhotosHtml() {
+  return journalDraftPhotos.map((photo, index) => `<span class="journal-draft-photo"><img src="${photo.dataUrl}" alt="Chosen photo ${index + 1}"><button type="button" data-journal-draft-photo-remove="${photo.id}" aria-label="Remove photo ${index + 1}" title="Remove">×</button></span>`).join("");
+}
+
 function renderJournal() {
   if (!privateData) return "";
   ensureJournalData();
+  const owner = sessionUser?.email || "";
+  if (journalDraftOwner !== owner) { if (journalDraftOwner !== null) forgetJournalDraft(); journalDraftOwner = owner; }
   const allEntries = sortedJournalEntries();
   const groups = journalEntriesByMonth(journalFilteredEntries(allEntries));
   const draft = journalComposerDraft || {};
   const moreOpen = journalComposerMoreOpen || Boolean(draft.gratitude || draft.tags);
+  const entryDate = draft.entryDate || dateKey(new Date());
+  if (journalPromptIndex < 0) journalPromptIndex = Math.floor(Date.now() / 86400000) % JOURNAL_PROMPTS.length;
   return `
     <section class="journal-layout journal-layout-wide">
-      <div class="journal-private-row"><p class="private-note journal-private">🔒 Private to you — never shared with other household members.</p><button type="button" class="ghost" data-journal-import title="Add entries from a file made by Export, a .txt or a .zip with photos (entries already in your journal are skipped)">⬆ Import entries</button><input type="file" id="journalImportInput" accept=".txt,.md,.zip,text/plain,application/zip" hidden></div>
+      <div class="journal-private-row"><p class="private-note journal-private">🔒 Private to you<span class="journal-private-more"> — never shared with other household members.</span></p><button type="button" class="ghost" data-journal-import title="Add entries from a file made by Export, a .txt or a .zip with photos (entries already in your journal are skipped)">⬆ Import entries</button><input type="file" id="journalImportInput" accept=".txt,.md,.zip,text/plain,application/zip" hidden></div>
+      ${renderJournalWeek(allEntries)}
       <div class="journal-layout-grid">
         <form id="journalComposer" class="journal-composer card ${journalFocusMode ? "journal-composer-focus" : ""}">
-          <div class="journal-prompt-row">
-            <button type="button" class="ghost" id="journalPromptButton">💡 Need an idea?</button>
-            <span class="journal-prompt" id="journalPromptText" hidden></span>
-            <button type="button" class="ghost" id="journalPromptUse" hidden>Use it</button>
-            <button type="button" class="ghost" id="journalPromptNext" hidden>Another</button>
+          <div class="journal-page-head">
+            <h2 class="journal-page-date" id="journalPageDate">${escapeHtml(journalPageDateLabel(entryDate))}</h2>
+            <span class="journal-date-chips"><button type="button" class="journal-tag-chip" data-journal-date-chip="0">Today</button><button type="button" class="journal-tag-chip" data-journal-date-chip="-1">Yesterday</button><input name="entryDate" type="date" aria-label="Date of this entry" value="${entryDate}" required></span>
           </div>
           <div class="journal-mood-row">
             <span class="journal-field-label">How was the day?</span>
             <div class="mood-picker">${moodPickerChips({ selected: draft.mood || "", namePrefix: "composer" })}</div>
             <input type="hidden" name="mood" id="journalComposerMoodValue" value="${escapeHtml(draft.mood || "")}">
           </div>
-          <input name="title" class="journal-title-input" aria-label="Title (optional)" placeholder="Title (optional)" value="${escapeHtml(draft.title || "")}">
-          <textarea name="body" rows="6" class="journal-compose-body" placeholder="What's on your mind today? What happened, how are you feeling…" aria-label="Journal entry">${escapeHtml(draft.body || "")}</textarea>
+          <div class="journal-prompt-row">
+            <span class="journal-prompt" id="journalPromptText">${escapeHtml(JOURNAL_PROMPTS[journalPromptIndex])}</span>
+            <button type="button" class="journal-prompt-link" id="journalPromptUse">Answer this</button>
+            <button type="button" class="journal-prompt-link" id="journalPromptNext" aria-label="Another question" title="Another question">↻</button>
+          </div>
+          <input name="title" class="journal-title-input" aria-label="Title (optional)" placeholder="Title (optional)" value="${escapeHtml(draft.title || "")}" autocomplete="off">
+          <textarea name="body" rows="5" class="journal-compose-body" placeholder="Start writing…" aria-label="Journal entry">${escapeHtml(draft.body || "")}</textarea>
+          <div class="journal-draft-photos" id="journalComposerPreviews">${journalDraftPhotosHtml()}</div>
+          <div class="journal-toolbar">
+            <label class="journal-tool journal-photo-picker" title="Add up to 8 photos">📷 Photo <span id="journalComposerPhotoCount">${journalDraftPhotos.length || ""}</span><input id="journalComposerPhotoInput" class="sr-only" type="file" accept="image/*" multiple></label>
+            <details class="journal-composer-more" data-keep-open ${moreOpen ? "open" : ""}>
+              <summary class="journal-tool">🙏 Gratitude &amp; tags</summary>
+              <div class="journal-composer-row">
+                <label>Grateful for<input name="gratitude" placeholder="One thing you're grateful for" value="${escapeHtml(draft.gratitude || "")}"></label>
+                <label>Tags<input name="tags" placeholder="travel, family, work" value="${escapeHtml(draft.tags || "")}"></label>
+              </div>
+            </details>
+            <button type="button" id="journalReflectionButton" class="journal-tool" title="Get a gentle reflection on your day" ${journalReflection?.loading ? "disabled" : ""}>${journalReflection?.loading ? "Thinking…" : "✨ Reflect"}</button>
+            <button type="button" class="journal-tool" id="journalFocusButton" aria-pressed="${journalFocusMode ? "true" : "false"}" title="Fill the screen with the page (Esc to leave)">${journalFocusMode ? "Leave focus" : "⤢ Focus"}</button>
+            <button type="submit" class="journal-save">Save entry</button>
+          </div>
           <small class="muted journal-wordcount"><span id="journalWordCount">${journalWordCountText(draft.body || "")}</span> <span id="journalDraftState" role="status">${draft.body ? "· Draft kept" : ""}</span></small>
-          <div class="journal-date-row">
-            <label>Date<input name="entryDate" type="date" value="${draft.entryDate || dateKey(new Date())}" required></label>
-            <span class="journal-date-chips"><button type="button" class="journal-tag-chip" data-journal-date-chip="0">Today</button><button type="button" class="journal-tag-chip" data-journal-date-chip="-1">Yesterday</button></span>
-          </div>
-          <details class="journal-composer-more" data-keep-open ${moreOpen ? "open" : ""}>
-            <summary>Add gratitude, tags or photos</summary>
-            <div class="journal-composer-row">
-              <label>🙏 Grateful for<input name="gratitude" placeholder="One thing you're grateful for" value="${escapeHtml(draft.gratitude || "")}"></label>
-              <label>Tags<input name="tags" placeholder="travel, family, work" value="${escapeHtml(draft.tags || "")}"></label>
-            </div>
-            <label class="journal-photo-picker">📷 Add photos (<span id="journalComposerPhotoCount">0</span>/8)<input id="journalComposerPhotoInput" name="photos" type="file" accept="image/*" multiple></label>
-          </details>
-          <div class="journal-composer-actions">
-            <button type="button" class="ghost" id="journalFocusButton" aria-pressed="${journalFocusMode ? "true" : "false"}" title="Fill the screen with the writing box (Esc to leave)">${journalFocusMode ? "Leave focus" : "⤢ Focus"}</button>
-            <button type="button" id="journalReflectionButton" class="ghost" ${journalReflection?.loading ? "disabled" : ""}>${journalReflection?.loading ? "Thinking…" : "✨ Get a gentle reflection"}</button>
-            <button type="submit">Save entry</button>
-          </div>
           ${journalReflection && !journalReflection.loading ? `
             <div class="journal-reflection-preview ${journalReflection.isError ? "is-error" : ""}">
               <p>${escapeHtml(journalReflection.text)}</p>
@@ -7678,7 +7721,6 @@ function renderJournal() {
           ` : ""}
         </form>
         <aside class="journal-rail" aria-label="Your journal at a glance">
-          ${renderJournalStats(allEntries)}
           ${renderJournalCalendar(allEntries)}
           ${renderJournalOnThisDay(allEntries)}
           ${renderJournalMoodTrend(allEntries)}
@@ -7686,7 +7728,7 @@ function renderJournal() {
         <div class="journal-timeline">
           ${allEntries.length ? renderJournalFilters(allEntries) : ""}
           ${!allEntries.length
-            ? `<div class="empty-inline journal-empty">📔 No journal entries yet — write your first one above.</div>`
+            ? `<div class="empty-inline journal-empty">📔 Your entries will collect here. One line is enough to start.</div>`
             : groups.length
               ? groups.map((group) => `<div class="journal-month-group"><h4>${escapeHtml(group.label)} <span class="journal-month-count">${group.items.length}</span></h4><div class="journal-entries">${group.items.map(renderJournalEntryCard).join("")}</div></div>`).join("")
               : `<div class="empty-inline">No entries match${journalFiltersActive() ? ` these filters. <button type="button" class="ghost" data-journal-clear-filters>Clear filters</button>` : "."}</div>`}
@@ -7703,23 +7745,33 @@ function renderJournal() {
 function renderJournalEntryCard(entry) {
   if (journalEditingEntryId === entry.id) return renderJournalEntryEditor(entry);
   const moodColor = journalMoodColor[entry.mood] || "var(--line)";
-  return `<article class="journal-entry-card card" style="--mood-color:${moodColor}">
-    <div class="journal-entry-card-head">
-      <i class="journal-mood-bar"></i>
-      <div class="journal-entry-card-heading">
-        <h3>${entry.title ? journalHighlight(entry.title) : "Untitled entry"}</h3>
-        <small>${escapeHtml(journalEntryFullDateLabel(entry.entryDate))}${entry.mood ? ` · ${journalMoodEmoji[entry.mood]} ${entry.mood}` : ""}</small>
-      </div>
-      <button class="journal-star ${entry.starred ? "on" : ""}" data-journal-star="${entry.id}" type="button" aria-pressed="${entry.starred ? "true" : "false"}" aria-label="${entry.starred ? "Remove the star from" : "Star"} ${escapeHtml(entry.title || "this entry")}" title="${entry.starred ? "Starred" : "Star this entry"}">${entry.starred ? "★" : "☆"}</button>
-      <button class="ghost" data-edit-journal-entry="${entry.id}" type="button">Edit</button>
-      <details class="journal-entry-menu"><summary class="ghost" aria-label="More for this entry" title="Copy, share or print this entry">⋯</summary>
-        <div class="journal-entry-menu-list"><button type="button" data-journal-entry-copy="${entry.id}">Copy as text</button><button type="button" data-journal-entry-share="${entry.id}">Share…</button><button type="button" data-journal-entry-print="${entry.id}">Print</button></div>
-      </details>
+  const fullDate = journalEntryFullDateLabel(entry.entryDate);
+  const day = entry.entryDate ? new Date(`${entry.entryDate}T00:00:00`) : null;
+  const name = entry.title || `the entry of ${fullDate}`;
+  return `<article class="journal-entry-card card ${entry.title ? "" : "untitled"}" style="--mood-color:${moodColor}">
+    <div class="journal-entry-date" title="${escapeHtml(fullDate)}${entry.mood ? ` · ${entry.mood}` : ""}" aria-hidden="true">
+      <b>${day ? day.getDate() : "?"}</b><span>${day ? day.toLocaleDateString("en-US", { weekday: "short" }) : ""}</span>
+      <i>${journalMoodEmoji[entry.mood] || ""}</i>
     </div>
-    ${entry.gratitude ? `<p class="journal-gratitude-callout">🙏 ${escapeHtml(entry.gratitude)}</p>` : ""}
-    ${entry.body ? (() => { const long = String(entry.body).length > 320 && !journalExpandedEntries.has(entry.id); return `<p class="journal-entry-body-text ${long ? "journal-clamped" : ""}">${journalHighlight(entry.body)}</p>${String(entry.body).length > 320 ? `<button type="button" class="journal-readmore" data-journal-expand="${entry.id}" aria-expanded="${long ? "false" : "true"}">${long ? "Read more" : "Show less"}</button>` : ""}`; })() : ""}
-    ${entry.photos?.length ? `<div class="journal-photos">${entry.photos.map((photo, index) => `<button type="button" class="journal-photo" data-journal-photo="${entry.id}:${index}" aria-label="Open photo ${index + 1} of ${entry.photos.length}"><img src="${photo.dataUrl}" alt="Journal photo"></button>`).join("")}</div>` : ""}
-    ${entry.tags?.length ? `<div class="journal-tags">${entry.tags.map((tag) => `<button type="button" class="journal-tag-link" data-journal-tag-filter="${escapeHtml(tag)}" title="Show only #${escapeHtml(tag)}">#${escapeHtml(tag)}</button>`).join("")}</div>` : ""}
+    <div class="journal-entry-content">
+      <div class="journal-entry-card-head">
+        <div class="journal-entry-card-heading">
+          <h3 ${entry.title ? "" : 'class="sr-only"'}>${entry.title ? journalHighlight(entry.title) : "Untitled entry"}</h3>
+          <small class="sr-only">${escapeHtml(fullDate)}${entry.mood ? ` · ${entry.mood}` : ""}</small>
+        </div>
+        <div class="journal-entry-actions">
+          <button class="journal-star ${entry.starred ? "on" : ""}" data-journal-star="${entry.id}" type="button" aria-pressed="${entry.starred ? "true" : "false"}" aria-label="${entry.starred ? "Remove the star from" : "Star"} ${escapeHtml(name)}" title="${entry.starred ? "Starred" : "Star this entry"}">${entry.starred ? "★" : "☆"}</button>
+          <button class="journal-edit" data-edit-journal-entry="${entry.id}" type="button" aria-label="Edit ${escapeHtml(name)}" title="Edit">✎</button>
+          <details class="journal-entry-menu"><summary aria-label="More for this entry" title="Copy, share or print this entry">⋯</summary>
+            <div class="journal-entry-menu-list"><button type="button" data-journal-entry-copy="${entry.id}">Copy as text</button><button type="button" data-journal-entry-share="${entry.id}">Share…</button><button type="button" data-journal-entry-print="${entry.id}">Print</button></div>
+          </details>
+        </div>
+      </div>
+      ${entry.body ? (() => { const long = String(entry.body).length > 320 && !journalExpandedEntries.has(entry.id); return `<p class="journal-entry-body-text ${long ? "journal-clamped" : ""}">${journalHighlight(entry.body)}</p>${String(entry.body).length > 320 ? `<button type="button" class="journal-readmore" data-journal-expand="${entry.id}" aria-expanded="${long ? "false" : "true"}">${long ? "Read more" : "Show less"}</button>` : ""}`; })() : ""}
+      ${entry.gratitude ? `<p class="journal-gratitude-callout">🙏 ${escapeHtml(entry.gratitude)}</p>` : ""}
+      ${entry.photos?.length ? `<div class="journal-photos">${entry.photos.map((photo, index) => `<button type="button" class="journal-photo" data-journal-photo="${entry.id}:${index}" aria-label="Open photo ${index + 1} of ${entry.photos.length}"><img src="${photo.dataUrl}" alt="Journal photo"></button>`).join("")}</div>` : ""}
+      ${entry.tags?.length ? `<div class="journal-tags">${entry.tags.map((tag) => `<button type="button" class="journal-tag-link" data-journal-tag-filter="${escapeHtml(tag)}" title="Show only #${escapeHtml(tag)}">#${escapeHtml(tag)}</button>`).join("")}</div>` : ""}
+    </div>
   </article>`;
 }
 
@@ -13094,9 +13146,9 @@ function renderHelp() {
       tips: ["Drag checklist items to reorder them — handy for turning a note into a step-by-step list."] },
     { icon: "✒", title: "Journal", id: "journal",
       steps: [
-        "Open Journal and add an entry for the day — mood, gratitude, tags, photos, and free text are all optional.",
-        "Use the AI reflection option for a short prompt back on what you wrote, if you'd find that helpful.",
-        "Browse past entries by date to see patterns over time."
+        "Open Journal, tap how the day was and write. A title, gratitude, tags and up to 8 photos are optional; use Yesterday or the date box for another day.",
+        "Want somewhere to start? Press Answer this under the date to put the question on your page, or Reflect for a short AI prompt on your day.",
+        "Read back below, or tap a day in the row of seven at the top. The star, pencil and ⋯ on each entry star, edit, copy, share or print it."
       ],
       tips: ["This is private to you — never shared with other household members, even ones with full access to everything else."] },
     { icon: "✅", title: "To-do", id: "todo",
@@ -16028,8 +16080,13 @@ function bindViewEvents() {
     event.preventDefault();
     const form = event.currentTarget;
     const data = Object.fromEntries(new FormData(form));
-    const fileInput = form.querySelector('input[name="photos"]');
-    const photos = await filesToJournalPhotos(fileInput?.files);
+    await journalPhotosReading;
+    const photos = [...journalDraftPhotos];
+    if (![data.title, data.body, data.mood, data.gratitude].some((value) => String(value || "").trim()) && !photos.length) {
+      showToast("Write a line, pick a mood or add a photo first.", { type: "info", duration: 2500 });
+      form.querySelector('textarea[name="body"]')?.focus();
+      return;
+    }
     const now = new Date().toISOString();
     privateData.journal.entries.push({
       id: uniqueId("journal"),
@@ -16044,23 +16101,40 @@ function bindViewEvents() {
       updatedAt: now
     });
     journalComposerDraft = null;
+    journalDraftPhotos = [];
     journalFocusMode = false; // saving leaves focus mode
     autosaveJournal();
     render();
     showToast("Entry saved.", { type: "info", duration: 2000 });
   });
 
-  // Deliberately not a render() - a file input's selected files can't be
-  // restored from JS/HTML after a re-render (browsers won't let script set
-  // .value on a file input), so re-rendering here would silently drop the
-  // user's already-chosen photos. A direct textContent update is enough to
-  // keep the N/8 counter honest without touching the input itself.
+  // The chosen photos are kept outside the form, so they show as thumbnails, can be taken out one by one, and survive a redraw.
   document.querySelector(".journal-composer-more")?.addEventListener("toggle", (event) => { journalComposerMoreOpen = event.currentTarget.open; });
-  $("#journalComposerPhotoInput")?.addEventListener("change", (event) => {
+  $("#journalFilterMore")?.addEventListener("toggle", (event) => { journalFiltersOpen = event.currentTarget.open; });
+  const showDraftPhotos = () => {
+    const strip = $("#journalComposerPreviews");
     const counter = $("#journalComposerPhotoCount");
-    if (counter) counter.textContent = Math.min(8, event.target.files?.length || 0);
+    if (strip) strip.innerHTML = journalDraftPhotosHtml();
+    if (counter) counter.textContent = journalDraftPhotos.length || "";
+  };
+  $("#journalComposerPhotoInput")?.addEventListener("change", (event) => {
+    const files = [...event.currentTarget.files];
+    event.currentTarget.value = ""; // choosing the same photo again after removing it must count
+    const room = 8 - journalDraftPhotos.length;
+    if (files.length > room) showToast("An entry holds up to 8 photos.", { type: "info", duration: 2500 });
+    const owner = journalDraftOwner;
+    journalPhotosReading = journalPhotosReading.then(() => filesToJournalPhotos(files.slice(0, Math.max(0, room)))).then((photos) => {
+      if (owner !== journalDraftOwner) return;
+      journalDraftPhotos = [...journalDraftPhotos, ...photos].slice(0, 8);
+      showDraftPhotos();
+    });
   });
-
+  $("#journalComposerPreviews")?.addEventListener("click", (event) => {
+    const remove = event.target.closest("[data-journal-draft-photo-remove]");
+    if (!remove) return;
+    journalDraftPhotos = journalDraftPhotos.filter((photo) => photo.id !== remove.dataset.journalDraftPhotoRemove);
+    showDraftPhotos();
+  });
   function captureJournalComposerDraft() {
     const composerForm = document.getElementById("journalComposer");
     if (composerForm) journalComposerDraft = Object.fromEntries(new FormData(composerForm));
@@ -16121,7 +16195,10 @@ function bindViewEvents() {
   });
 
   withData("data-journal-body").forEach((input) => {
+    const grow = () => { input.style.height = "auto"; input.style.height = `${input.scrollHeight + 2}px`; };
+    grow();
     input.addEventListener("input", () => {
+      grow();
       const entry = privateData.journal.entries.find((item) => item.id === input.dataset.journalBody);
       if (!entry) return;
       entry.body = input.value;
@@ -16254,7 +16331,12 @@ function bindViewEvents() {
   const journalForm = $("#journalComposer");
   if (journalForm) {
     const bodyBox = journalForm.querySelector('textarea[name="body"]');
-    const refreshWordCount = () => { const counter = $("#journalWordCount"); if (counter && bodyBox) counter.textContent = journalWordCountText(bodyBox.value); };
+    // the page grows with what is written instead of scrolling inside a small box
+    const grow = () => { if (!bodyBox || journalFocusMode) return; bodyBox.style.height = "auto"; bodyBox.style.height = `${bodyBox.scrollHeight + 2}px`; };
+    const refreshWordCount = () => { const counter = $("#journalWordCount"); if (counter && bodyBox) counter.textContent = journalWordCountText(bodyBox.value); grow(); };
+    const showPageDate = () => { const heading = $("#journalPageDate"); if (heading) heading.textContent = journalPageDateLabel(journalForm.querySelector('input[name="entryDate"]')?.value || ""); };
+    journalForm.querySelector('input[name="entryDate"]')?.addEventListener("input", showPageDate);
+    grow();
     let draftTimer = 0;
     journalForm.addEventListener("input", () => {
       captureJournalComposerDraft();
@@ -16269,6 +16351,7 @@ function bindViewEvents() {
       day.setDate(day.getDate() + Number(chip.dataset.journalDateChip));
       const dateBox = journalForm.querySelector('input[name="entryDate"]');
       if (dateBox) dateBox.value = dateKey(day);
+      showPageDate();
       captureJournalComposerDraft();
     }));
     $("#journalFocusButton")?.addEventListener("click", () => {
@@ -16278,6 +16361,8 @@ function bindViewEvents() {
       const button = $("#journalFocusButton");
       button.textContent = journalFocusMode ? "Leave focus" : "⤢ Focus";
       button.setAttribute("aria-pressed", journalFocusMode ? "true" : "false");
+      if (bodyBox) bodyBox.style.height = "";
+      grow();
       bodyBox?.focus();
     });
     document.body.classList.toggle("journal-focus-open", journalFocusMode);
@@ -16285,21 +16370,13 @@ function bindViewEvents() {
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); journalForm.requestSubmit(); }
       if (event.key === "Escape" && journalFocusMode) { event.preventDefault(); $("#journalFocusButton")?.click(); }
     });
-    let promptIndex = Math.floor((Date.now() / 86400000) % JOURNAL_PROMPTS.length);
-    const showPrompt = (next) => {
-      if (next) promptIndex = (promptIndex + 1 + Math.floor(Math.random() * (JOURNAL_PROMPTS.length - 1))) % JOURNAL_PROMPTS.length;
-      const text = $("#journalPromptText");
-      text.textContent = JOURNAL_PROMPTS[promptIndex];
-      [text, $("#journalPromptUse"), $("#journalPromptNext")].forEach((el) => { el.hidden = false; });
-      $("#journalPromptButton").hidden = true;
-    };
-    $("#journalPromptButton")?.addEventListener("click", () => showPrompt(false));
-    $("#journalPromptNext")?.addEventListener("click", () => showPrompt(true));
+    $("#journalPromptNext")?.addEventListener("click", () => {
+      journalPromptIndex = (journalPromptIndex + 1 + Math.floor(Math.random() * (JOURNAL_PROMPTS.length - 1))) % JOURNAL_PROMPTS.length;
+      $("#journalPromptText").textContent = JOURNAL_PROMPTS[journalPromptIndex];
+    });
     $("#journalPromptUse")?.addEventListener("click", () => {
       if (!bodyBox) return;
-      bodyBox.value = `${JOURNAL_PROMPTS[promptIndex]}\n\n${bodyBox.value}`.trimEnd() + "\n";
-      [$("#journalPromptText"), $("#journalPromptUse"), $("#journalPromptNext")].forEach((el) => { el.hidden = true; });
-      $("#journalPromptButton").hidden = false;
+      bodyBox.value = `${JOURNAL_PROMPTS[journalPromptIndex]}\n\n${bodyBox.value}`.trimEnd() + "\n";
       captureJournalComposerDraft();
       refreshWordCount();
       bodyBox.focus();
@@ -23583,6 +23660,7 @@ $("#signOutButton").addEventListener("click", async () => {
   if (unsavedSaves.size && !await showConfirm("Some changes are not saved yet. If you sign out now they are lost.", { title: "Not saved yet", confirmLabel: "Sign out anyway" })) return;
   await api("/api/auth/signout", { method: "POST", body: "{}" });
   forgetUnsaved();
+  forgetJournalDraft();
   state = null;
   sessionUser = null;
   adminData = null;
