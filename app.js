@@ -1706,7 +1706,7 @@ function ledgerAccountFilterMatches(row) {
 }
 // The month limit of Recent transactions and Bank stream; it is lifted only when an account is chosen and "All months" is ticked.
 const ledgerMonthMatches = (row) => ledgerNeedsCategoryOnly || (ledgerAccountFilter && ledgerAllMonths) || row.date?.slice(0, 7) === state.budget.month;
-const needsCategory = (row) => !row.lineId && !row.notSpending && !(row.splits || []).length;
+const needsCategory = (row) => !row.lineId && !row.notSpending && !(row.splits || []).length && !(row.friendShare && !Number(row.amount));
 // A search looks across every month; a row matches when every word is somewhere in its payee, note, subcategory, account name, date or amount.
 // Punctuation on its own is not a word, so "Utilities - Internet" (how a subcategory reads in the dropdowns) finds those rows.
 function ledgerSearchWords() { return String(ledgerSearch || "").toLowerCase().split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)); }
@@ -1722,7 +1722,8 @@ function ledgerSearchMatches(row) {
   const words = ledgerSearchWords();
   if (!words.length) return true;
   const amount = Math.abs(Number(row.amount) || 0);
-  const haystack = [row.payee, row.note, row.memo, ledgerSearchLabels(row), row.accountId ? accountName(row.accountId) : "", row.date, amount.toFixed(2), String(amount)].join(" ").toLowerCase();
+  const bill = row.friendShare ? Math.abs(bankAmountOf(row)) : 0;
+  const haystack = [row.payee, row.note, row.memo, ledgerSearchLabels(row), row.accountId ? accountName(row.accountId) : "", row.date, amount.toFixed(2), String(amount), bill ? bill.toFixed(2) : "", row.friendShare ? "shared" : ""].join(" ").toLowerCase();
   return words.every((word) => haystack.includes(word));
 }
 
@@ -3658,12 +3659,12 @@ function undoAssistantChange() {
 // ---- "What's new": a dismissible card at the top of Home after a release, once per device (see whatsNewVisible). To announce a release, change `id`,
 // `releasedAt` and `items` here; people who signed up after `releasedAt` never see it.
 const WHATS_NEW = {
-  id: "2027-01-02",
-  releasedAt: "2027-01-02T00:00:00",
+  id: "2027-01-02-2",
+  releasedAt: "2027-01-02T11:00:00",
   items: [
-    "<strong>A calmer Home.</strong> To do shows five rows and prompts show two at a time, with the rest one tap away. Click any panel's heading to fold it.",
-    "<strong>Journal, redrawn.</strong> A dated page to write on, your last seven days across the top, and past entries as a timeline.",
-    "<strong>Wealth at a glance.</strong> One net worth summary on top, your accounts right under it, and transfers folded until you need them."
+    "<strong>Partners: is next month covered?</strong> A forecast at the top of Partners shows the money expected in and out, whether the account runs short, and what each partner would send.",
+    "<strong>Shared bills stay in Transactions.</strong> A transaction says who it is shared with, the budget counts your share, the balance counts the whole bill, and each shared record names its transaction.",
+    "<strong>Tidier on a phone.</strong> One header row, Wealth rows a line each, and To do grouped into Overdue, This week and Later."
   ]
 };
 const WHATS_NEW_KEY = "familyloop-whats-new-seen";
@@ -5476,6 +5477,45 @@ function bindReceiptEvents() {
   $("#receiptAddItem")?.addEventListener("click", () => { receiptDraft.items.push({ name: "", qty: 1, unit: "each", unitPrice: 0, amount: 0, discount: 0 }); render(); });
 }
 
+// "Shared with Sam": the friends' part of a bill, on the transaction itself. The amount on the row is the household's own share.
+function sharedBillLineHtml(transaction) {
+  if (!transaction.billShareId) return "";
+  const records = (state.ious || []).filter((iou) => iou.billShareId === transaction.billShareId);
+  const friends = records.map((iou) => `${escapeHtml(iou.person)} ${exactMoney.format(iou.amount)}${iou.settled ? " (paid back)" : ""}`).join(", ");
+  const yours = Math.abs(Number(transaction.amount) || 0);
+  return `<span class="ledger-payback-line ledger-shared-line"><span class="pill pill-info" title="The bill was ${exactMoney.format(Math.abs(bankAmountOf(transaction)))}. Only your share counts in the budget.">👥 Shared${friends ? ` with ${friends}` : " with friends"}</span><small class="muted">Bill ${exactMoney.format(Math.abs(bankAmountOf(transaction)))} · your share ${exactMoney.format(yours)}</small><button type="button" class="ghost small-button" data-open-shared-expenses>Shared expenses</button></span>`;
+}
+
+// Under a Shared expenses record: the transaction it belongs to, or a way to choose it.
+function iouTransactionHtml(iou) {
+  const row = transactionForIou(iou, state.transactions);
+  if (row) return `<small class="iou-in-transactions">✓ In Transactions: <button type="button" class="link-button" data-show-shared-transaction="${escapeHtml(row.payee)}">${escapeHtml(payeeDisplay(row.payee))} · ${formatShortDate(row.date)} · bill ${exactMoney.format(Math.abs(bankAmountOf(row)))}</button></small>`;
+  if (iou.direction !== "owed_to_me") return "";
+  const friendTotal = billRecordsOf(iou).reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  const candidates = shareCandidates(state.transactions, { friendTotal, date: iou.date });
+  return `<small class="iou-in-transactions muted">Not in Transactions${candidates.length ? ` · <select data-iou-link="${iou.id}" aria-label="Which transaction was this, ${escapeHtml(iou.person)}"><option value="">Which transaction was it?</option>${candidates.map((item) => `<option value="${state.transactions.indexOf(item)}">${escapeHtml(payeeDisplay(item.payee))} · ${formatShortDate(item.date)} · ${exactMoney.format(Number(item.amount))}</option>`).join("")}</select>` : ""}</small>`;
+}
+
+// The records that are the same bill: everyone who owes their part of it (same wording and date, not yet tied to a transaction).
+function billRecordsOf(iou) {
+  return (state.ious || []).filter((item) => item === iou || (!item.billShareId && !iou.billShareId && item.direction === "owed_to_me" && iou.direction === "owed_to_me" && item.date === iou.date && item.reason === iou.reason && item.reason));
+}
+
+function linkBillToTransaction(records, transaction) {
+  const friendTotal = records.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  const billShareId = transaction.billShareId || uniqueId("bill");
+  if (!shareLedgerRow(transaction, friendTotal, billShareId)) return false;
+  records.forEach((item) => { item.billShareId = transaction.billShareId; });
+  return true;
+}
+
+// A record that is deleted or turned round stops being part of the bill: its amount counts as yours again.
+function releaseSharedBill(iou) {
+  const row = iou.billShareId ? state.transactions.find((item) => item.billShareId === iou.billShareId) : null;
+  if (row) unshareLedgerRow(row, iou.amount);
+  delete iou.billShareId;
+}
+
 function ledgerEntryRow(transaction, index, transferMatch, refundPair = null) {
   // Same placeholder as Bank Stream's own lineOptions - without it, a
   // genuinely-unassigned transaction (lineId: "") has no matching "selected"
@@ -5507,6 +5547,7 @@ function ledgerEntryRow(transaction, index, transferMatch, refundPair = null) {
       <button class="icon-button danger-button" data-delete-transaction="${index}" type="button" aria-label="Delete ${escapeHtml(transaction.payee)}">${rowIconHtml("close")}</button>
       <button class="icon-button ledger-row-more" data-ledger-row-more="${index}" type="button" aria-label="More options for ${escapeHtml(transaction.payee)}" aria-expanded="${ledgerExpandedRows.has(ledgerRowKey(transaction))}" title="Account, split, receipt, tags, delete">⋯</button>
       ${ledgerRefundPill(refundPair)}
+      ${sharedBillLineHtml(transaction)}
       ${paybackLineHtml(transaction, index)}
       ${transaction.notSpending && !transaction.lineId ? `<span class="pill pill-info ledger-movement-pill" title="Shares moving in or out, or a trade inside an investment account. It counts toward the account's balance but not as spending or income.">Investment movement, not spending</span>` : ""}
       ${needsCategory(transaction) ? `<span class="pill pill-warning ledger-needs-category" title="No subcategory yet - this counts toward your balance but not toward any budget line. Choose one on this row.">Needs a category</span>` : ""}
@@ -5850,7 +5891,7 @@ function renderTransactions() {
           ${transactionValidationFeedback ? `<p class="muted" role="status">${escapeHtml(transactionValidationFeedback)}</p>` : ""}
           ${(() => {
             const shared = findRowsAlreadyShared(state.transactions, state.ious);
-            return shared.length ? `<div class="empty-inline account-type-suggestion"><span>${shared.length} bank row${shared.length === 1 ? " is" : "s are"} already in Shared Expenses (split entirely with a friend), so ${shared.length === 1 ? "this is a second copy" : "these are second copies"} of the same bank transaction: ${shared.slice(0, 3).map((row) => `${escapeHtml(String(row.payee || "").slice(0, 28))} ${formatShortDate(row.date)}`).join("; ")}${shared.length > 3 ? "…" : ""}.</span> <button type="button" class="ghost" data-remove-shared-rows>Remove ${shared.length === 1 ? "it" : "them"} from the ledger</button></div>` : "";
+            return shared.length ? `<div class="empty-inline account-type-suggestion"><span>${shared.length} bank row${shared.length === 1 ? " is" : "s are"} for the same amount as a bill in Shared Expenses. Keep ${shared.length === 1 ? "it" : "them"} if ${shared.length === 1 ? "it is" : "they are"} your own share; remove ${shared.length === 1 ? "it if it is a second copy" : "them if they are second copies"} of a bill your friends owe you in full: ${shared.slice(0, 3).map((row) => `${escapeHtml(String(row.payee || "").slice(0, 28))} ${formatShortDate(row.date)}`).join("; ")}${shared.length > 3 ? "…" : ""}.</span> <button type="button" class="ghost" data-keep-shared-rows>Keep, it is my share</button><button type="button" class="ghost" data-remove-shared-rows>Remove ${shared.length === 1 ? "it" : "them"} from the ledger</button></div>` : "";
           })()}
           ${(() => {
             const twins = findCrossConnectionDuplicates(state.transactions);
@@ -9873,6 +9914,7 @@ function iouRow(iou) {
   return `<div class="compact-row">
     <div><strong>${escapeHtml(iou.person)}</strong><small>${iou.reason ? `${escapeHtml(iou.reason)} · ` : ""}${formatShortDate(iou.date)}</small></div>
     <b>${exactMoney.format(iou.amount)}</b>
+    ${iouTransactionHtml(iou)}
     <div class="compact-row-line">
       ${state.accounts.length ? `<select class="income-recurrence-select" data-iou-account="${iou.id}" aria-label="Account for ${escapeHtml(iou.person)}"><option value="">Not linked</option>${accountOptions(iou.accountId || "")}</select>` : ""}
       <div class="compact-row-actions">
@@ -10917,6 +10959,13 @@ function renderIOUs() {
           <label>What for<input name="reason" placeholder="Dinner" required></label>
           <label>Total bill (including your share)<input name="amount" type="number" step="0.01" min="0.01" placeholder="90" required></label>
           <label>Date<input name="date" type="date" value="${today}"></label>
+          <label class="form-row-full">Is this bill in Transactions?<select name="billRow" id="splitBillTransaction" required>
+            <option value="" disabled selected>Choose one…</option>
+            <option value="new">No, add it to Transactions</option>
+            <option value="none">No, only track what they owe me</option>
+            <optgroup label="Yes, it is this one">${shareCandidates(state.transactions, {}, 60).map((item) => `<option value="${state.transactions.indexOf(item)}" data-amount="${Number(item.amount)}" data-payee="${escapeHtml(payeeDisplay(item.payee))}" data-date="${item.date}">${escapeHtml(payeeDisplay(item.payee))} · ${formatShortDate(item.date)} · ${exactMoney.format(Number(item.amount))}</option>`).join("")}</optgroup>
+          </select></label>
+          <label class="form-row-full" id="splitBillLine" hidden>Subcategory for your share<select name="lineId"><option value="">Choose later</option>${allLines().map((line) => `<option value="${escapeHtml(line.id)}">${escapeHtml(line.category)} - ${escapeHtml(line.name)}</option>`).join("")}</select></label>
           <label>Split type<select id="splitBillType">
             <option value="equal" ${splitBillType === "equal" ? "selected" : ""}>Equal</option>
             <option value="exact" ${splitBillType === "exact" ? "selected" : ""}>Exact amounts</option>
@@ -20364,6 +20413,19 @@ function bindViewEvents() {
     });
   });
 
+  // "It is my share": tie each such row to its records, so it counts your part and the account counts the whole bill.
+  document.querySelector("[data-keep-shared-rows]")?.addEventListener("click", () => {
+    findRowsAlreadyShared(state.transactions, state.ious).forEach((row) => {
+      const records = state.ious.filter((iou) => !iou.billShareId && iou.direction === "owed_to_me" && transactionForIou(iou, [row]));
+      if (!records.length) return;
+      row.billShareId = uniqueId("bill");
+      row.friendShare = Math.round(records.reduce((sum, iou) => sum + Number(iou.amount || 0), 0) * 100) / 100;
+      records.forEach((iou) => { iou.billShareId = row.billShareId; });
+    });
+    autosaveState();
+    render();
+  });
+
   document.querySelector("[data-remove-shared-rows]")?.addEventListener("click", () => {
     const rows = new Set(findRowsAlreadyShared(state.transactions, state.ious));
     if (!rows.size) return;
@@ -21746,6 +21808,23 @@ function bindViewEvents() {
   }
 
   $("#splitExpenseForm")?.amount?.addEventListener("input", recomputeSplitBillRows);
+  // Typing a total that is already a transaction picks it; picking one fills in what it was, the total and the date.
+  $("#splitExpenseForm")?.amount?.addEventListener("change", (event) => {
+    const picker = $("#splitBillTransaction");
+    if (picker.value) return;
+    const match = [...picker.options].find((option) => Math.abs(Number(option.dataset.amount) - Number(event.currentTarget.value)) < 0.005);
+    if (match) picker.value = match.value;
+  });
+  $("#splitBillTransaction")?.addEventListener("change", (event) => {
+    const form = $("#splitExpenseForm");
+    const option = event.currentTarget.selectedOptions[0];
+    $("#splitBillLine").hidden = option.value !== "new";
+    if (!option.dataset.date) return;
+    form.elements.reason.value = option.dataset.payee;
+    form.elements.amount.value = option.dataset.amount;
+    form.elements.date.value = option.dataset.date;
+    recomputeSplitBillRows();
+  });
 
   $("#splitBillType")?.addEventListener("change", (event) => {
     splitBillType = event.currentTarget.value;
@@ -21775,10 +21854,23 @@ function bindViewEvents() {
       return;
     }
     const date = data.date || dateKey(new Date());
+    // The bill's place in Transactions: one that is already there, a new one, or none.
+    const friendTotal = result.friendAmounts.reduce((sum, value) => sum + value, 0);
+    let billRow = /^\d+$/.test(data.billRow) ? state.transactions[Number(data.billRow)] : null;
+    if (billRow && Number(billRow.amount) + 0.005 < friendTotal) {
+      $("#splitBillMessage").textContent = `That transaction is ${exactMoney.format(Number(billRow.amount))}, less than your friends' ${exactMoney.format(friendTotal)}. Choose another one.`;
+      return;
+    }
+    if (data.billRow === "new") {
+      billRow = makeTransaction({ date, payee: reason, amount: totalAmount, lineId: data.lineId || "", memo: "Shared bill", accountId: "" });
+      state.transactions.unshift(billRow);
+    }
     for (const friend of friends) {
       await inviteFriendIfNew(friend.person, friend.email);
     }
     state.ious ||= [];
+    const billShareId = billRow ? billRow.billShareId || uniqueId("bill") : "";
+    if (billRow) shareLedgerRow(billRow, friendTotal, billShareId);
     friends.forEach((friend, index) => {
       state.ious.push({
         id: uniqueId("iou"),
@@ -21787,6 +21879,7 @@ function bindViewEvents() {
         direction: "owed_to_me",
         reason,
         date,
+        ...(billRow ? { billShareId: billRow.billShareId } : {}),
         accountId: data.accountId || "",
         settled: false,
         settledDate: ""
@@ -21833,6 +21926,7 @@ function bindViewEvents() {
     button.addEventListener("click", () => {
       const iou = state.ious.find((item) => item.id === button.dataset.flipIouDirection);
       if (!iou) return;
+      releaseSharedBill(iou);
       iou.direction = iou.direction === "i_owe" ? "owed_to_me" : "i_owe";
       autosaveState();
       render();
@@ -21855,11 +21949,40 @@ function bindViewEvents() {
     button.addEventListener("click", () => {
       const index = state.ious.findIndex((item) => item.id === button.dataset.deleteIou);
       if (index === -1) return;
+      // A settled record is history (they paid); an open one taken away means that part was never theirs.
+      if (!state.ious[index].settled) releaseSharedBill(state.ious[index]);
       state.ious.splice(index, 1);
       autosaveState();
       render();
     });
   });
+
+  withData("data-iou-link").forEach((select) => {
+    select.addEventListener("change", () => {
+      const iou = state.ious.find((item) => item.id === select.dataset.iouLink);
+      const row = select.value === "" ? null : state.transactions[Number(select.value)];
+      if (!iou || !row) return;
+      if (!linkBillToTransaction(billRecordsOf(iou), row)) { showToast("That transaction cannot take this share.", { type: "info" }); return; }
+      autosaveState();
+      render();
+      showToast(`Linked. Your share of ${row.payee} is ${exactMoney.format(Number(row.amount))}.`, { type: "success" });
+    });
+  });
+
+  withData("data-show-shared-transaction").forEach((button) => button.addEventListener("click", () => {
+    ledgerSearch = button.dataset.showSharedTransaction;
+    ledgerAllMonths = true;
+    ledgerRowLimit = LEDGER_PAGE_SIZE;
+    currentView = "transactions";
+    render();
+    window.scrollTo({ top: 0 });
+  }));
+
+  withData("data-open-shared-expenses").forEach((button) => button.addEventListener("click", () => {
+    currentView = "ious";
+    render();
+    window.scrollTo({ top: 0 });
+  }));
 
   withData("data-settle-up-person").forEach((button) => {
     button.addEventListener("click", () => {
@@ -22539,6 +22662,7 @@ function postDraftToLedger(inboxItem) {
   const lineId = inboxItem.lineId || "";
   const memo = inboxItem.postMemo || (inboxItem.recurringId ? "Recurring bill" : "Accepted bank stream item");
   const posted = makeTransaction({ date: inboxItem.date, payee: inboxItem.payee, amount: Number(inboxItem.amount), lineId, memo, accountId: inboxItem.accountId || "", orderNumber: inboxItem.orderNumber || "", tags: inboxItem.tags || [] });
+  if (inboxItem.friendShare) { posted.friendShare = inboxItem.friendShare; posted.billShareId = inboxItem.billShareId; }
   if (inboxItem.externalId) {
     posted.externalId = inboxItem.externalId;
     // The account's balance was already matched to the bank (including this row), so posting it must not move the total.
@@ -25137,8 +25261,13 @@ $("#assignIouForm").addEventListener("submit", async (event) => {
   const fullySplit = rawYourShare <= 0.005;
   const yourShare = fullySplit ? 0 : rawYourShare;
 
+  // A bill you paid and friends owe you for stays in Transactions: the row keeps your share, and remembers theirs (see shareLedgerRow).
+  const direction = data.direction === "i_owe" ? "i_owe" : "owed_to_me";
+  const shared = direction === "owed_to_me" && originalAmount > 0;
+  const billShareId = shared ? (record.billShareId || uniqueId("bill")) : "";
+
   if (source.type === "draft") {
-    if (fullySplit) {
+    if (fullySplit && !shared) {
       state.transactionInboxDrafts = (state.transactionInboxDrafts || []).filter((item) => item.id !== source.id);
       state.transactionInboxDone ||= [];
       if (!state.transactionInboxDone.includes(source.id)) state.transactionInboxDone.push(source.id);
@@ -25147,7 +25276,9 @@ $("#assignIouForm").addEventListener("submit", async (event) => {
       // Only your remaining share (after everyone else's split) is accepted
       // as your own expense - mutate the draft's amount in place before
       // accepting so the real ledger transaction reflects just your portion.
-      record.amount = sign * yourShare;
+      const before = { amount: record.amount, friendShare: record.friendShare, billShareId: record.billShareId };
+      if (shared) shareLedgerRow(record, splitTotal, billShareId);
+      else record.amount = sign * yourShare;
       acceptImportTransaction({ dataset: { acceptImport: source.id } });
       const stillPending = (state.transactionInboxDrafts || []).some((item) => item.id === source.id);
       if (stillPending) {
@@ -25155,11 +25286,21 @@ $("#assignIouForm").addEventListener("submit", async (event) => {
         // closed as of this date) and already surfaced its own message above
         // the Ledger - restore the original amount and don't create an
         // orphan IOU for a transaction that was never actually accepted.
-        record.amount = originalAmount;
+        Object.assign(record, before);
         $("#assignIouMessage").textContent = "Could not accept this item - see the message above the Ledger, then try again.";
         return;
       }
     }
+  } else if (shared) {
+    // The same bank transaction can sit in the ledger twice (it came in through two connections of the bank); the twin leaves, this row stays.
+    const twins = fullySplit ? crossConnectionTwinsOf(record, state.transactions) : [];
+    if (twins.length) {
+      allowLedgerRemoval();
+      twins.forEach((twin) => rememberRemovedRow(state, twin));
+      state.transactions = state.transactions.filter((row) => !twins.includes(row));
+    }
+    shareLedgerRow(record, splitTotal, billShareId);
+    state.household.activity.unshift(`Shared ${record.payee} with ${splits.map((split) => split.person).join(", ")}: your share ${exactMoney.format(yourShare)}`);
   } else if (fullySplit) {
     const index = Number(source.id);
     allowLedgerRemoval();
@@ -25183,10 +25324,10 @@ $("#assignIouForm").addEventListener("submit", async (event) => {
   }
 
   state.ious ||= [];
-  const direction = data.direction === "i_owe" ? "i_owe" : "owed_to_me";
   splits.forEach((split) => {
     state.ious.push({
       id: uniqueId("iou"),
+      ...(billShareId ? { billShareId } : {}),
       person: split.person,
       amount: split.amount,
       direction,

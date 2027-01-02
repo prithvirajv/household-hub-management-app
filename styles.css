@@ -11935,3 +11935,9 @@ html[data-theme="dark"] .home-briefing-more > summary { color: #6ee5be; }
   .partners-forecast .partners-addrow { flex-wrap: wrap; max-width: none; }
   .partners-forecast .partners-addrow > * { flex: 1 1 8rem; }
 }
+
+/* A shared bill: who it is shared with, on the transaction; and the transaction, under the shared record. */
+.ledger-shared-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; }
+.ledger-shared-line .pill { white-space: normal; text-align: left; }
+.iou-in-transactions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; font-size: 0.78rem; grid-column: 1 / -1; min-width: 0; }
+.iou-in-transactions select { max-width: 100%; min-width: 0; min-height: 32px; font-size: 0.8rem; }

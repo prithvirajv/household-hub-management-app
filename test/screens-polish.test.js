@@ -46,7 +46,7 @@ test("Budget's 'N unassigned transactions' Assign opens Transactions showing onl
   assert.ok(app.includes('data-assign-unassigned type="button" title="Open Transactions showing only these">Assign</button>'));
   assert.ok(!app.includes('<button class="pill-button" data-goto-view="transactions" type="button">Assign</button>'), "it no longer just opens the page");
   assert.match(app, /const ledgerMonthMatches = \(row\) => ledgerNeedsCategoryOnly \|\| /, "every month while the filter is on");
-  assert.ok(app.includes("const needsCategory = (row) => !row.lineId && !row.notSpending && !(row.splits || []).length;"));
+  assert.ok(app.includes("const needsCategory = (row) => !row.lineId && !row.notSpending && !(row.splits || []).length && !(row.friendShare && !Number(row.amount));"));
   assert.ok(app.includes("(!ledgerNeedsCategoryOnly || needsCategory(transaction))"), "both the ledger and Bank stream are filtered");
   assert.ok(app.includes('id="ledgerNeedsCategoryButton"') && app.includes('id="ledgerNeedsCategoryClear"') && app.includes("Needs a category (${waiting})"));
   assert.match(app, /if \(currentView !== "transactions"\) ledgerNeedsCategoryOnly = false;/, "it lasts only while the person is on Transactions");

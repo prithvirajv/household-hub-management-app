@@ -319,9 +319,9 @@ split with a friend, move to Transfers, receipt, delete and tags.
   **Show other charges** brings the rest back. The charge needs a
   subcategory first; if you later change it, the linked deposits follow. If a
   deposit lands in a later month than the charge, it reduces that later
-  month's line. Prefer **Split with a friend** (👥) when you want the friends'
-  part removed from the ledger and tracked as an IOU in Shared Expenses
-  instead; use one or the other for a given charge, not both.
+  month's line. Prefer **Split with a friend** (👥) when you want to track what
+  each friend owes you under Shared Expenses instead; use one or the other for
+  a given charge, not both.
 - **Long lists show a page at a time.** The Ledger draws 200 rows, then
   **Show 200 more** (or **Show all**) under the list; it starts over at 200
   whenever you change the month, the account or the sort. **Select all** ticks
@@ -779,15 +779,26 @@ The people and what they owe come first. **+ Add a friend**, **Record a debt** a
 3. Use **Split a bill with friends** when you paid the whole thing yourself
    — enter the total bill (including your own share), pick a split type
    (equal, exact amounts, percentage, or shares), and only your friends'
-   portions get tracked as amounts owed to you.
+   portions get tracked as amounts owed to you. **Is this bill in
+   Transactions?** Pick the transaction it was (typing its total picks it for
+   you), add it to Transactions now, or only track what they owe.
 4. Select **Settle up** against a person's running balance once they've
    paid you back (or you've paid them), for the full amount or a partial
    one.
 
+**A shared bill stays in Transactions.** The row shows **Shared with** and each
+friend's part, the whole bill and your share. The amount on the row is your
+share, so the budget counts only what is yours, while the account balance still
+counts the whole bill that left it. A bill your friends cover in full stays as a
+row that costs you nothing. Each record under Shared Expenses says which
+transaction it belongs to; one that is not in Transactions offers **Which
+transaction was it?** so you can link it later, for example once your bank
+brings it in. Deleting an open record (or turning round who owes whom) gives
+that part back to your share.
+
 **Get the most out of it**
-- Assign a Ledger transaction directly to an IOU split (via the 👥 icon)
-  when you're entering the original purchase, instead of creating the
-  split separately afterward.
+- Share a transaction straight from its row (the 👥 icon) when it is already in
+  Transactions.
 - Attach a receipt photo or PDF to an IOU with the 📷 icon on its row — it's
   uploaded through the same Documents pipeline, so it's private to your
   household like any other file; select the 📎 icon afterward to view it.
@@ -1568,7 +1579,7 @@ access — safe to explore the whole app without setting anything up first.
 
 *Transactions: beside the ledger there are two cards. **Bank stream** (import a CSV/PDF; "⋯ More" holds Re-date from a CSV) and **Bank connection** (the linked-bank sync, what is still pending at your banks, and Check against the bank). Tags are a "Tag" filter above the ledger; **Manage subcategories** is on the Budget page; **Clean up old transactions** and the learned rules are in Profile.*
 
-*Receipts: a receipt links itself only to a row with exactly its total. If you split the bill with friends, the ledger keeps just your share, so open the receipt and use "Split with friends, or a different amount? Pick the transaction yourself": it lists nearby rows from the same shop (or smaller ones) and "Link" attaches the receipt to the one you choose. (A bill split entirely with friends leaves no ledger row; use Create a transaction there only if you want your own cost recorded.)*
+*Receipts: a receipt links itself only to a row with exactly its total; a bill you shared with friends still matches its whole total. For a row that holds only your share of a bill, open the receipt and use "Split with friends, or a different amount? Pick the transaction yourself": it lists nearby rows from the same shop (or smaller ones) and "Link" attaches the receipt to the one you choose.*
 
 *Plan: a birthday or anniversary you add from the Calendar takes 10 minutes (a quick wish) instead of the usual 30.*
 
