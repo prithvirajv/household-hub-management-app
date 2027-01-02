@@ -1,6 +1,6 @@
 // The read-only report a group's owner can share by link, for partners who have no login: a plain HTML page (no scripts) with the same figures as the
 // Partners page. It shows names, amounts and descriptions the owner chose to share, never e-mail addresses, rules or the household behind the group.
-const { buildPartnersStatement, partnersContributionPlan, partnersKindList, PARTNERS_POOL_ID } = require("../lib/partners-logic");
+const { buildPartnersStatement, partnersContributionPlan, partnersForecast, partnersKindList, PARTNERS_POOL_ID } = require("../lib/partners-logic");
 
 const PERIODS = [["all", "All time"], ["12", "Last 12 months"], ["3", "Last 3 months"], ["month", "This month"]];
 const MAX_TRANSACTION_ROWS = 500;
@@ -59,6 +59,27 @@ function renderPartnerReportHtml({ group, period = "all", showTransactions = fal
 <div class="scroll"><table><thead><tr><th></th><th>Sent since then</th><th>Should have sent</th><th class="left">Status</th></tr></thead><tbody>${plan.partners.map((row) => `<tr><th>${escapeHtml(row.name)}</th><td>${money(row.sent)}</td><td>${money(row.expected)}</td><td class="left">${planStatus(row)}</td></tr>`).join("")}</tbody></table></div>
 <div class="scroll"><table><thead><tr><th>Month</th>${plan.partners.map((row) => `<th>${escapeHtml(row.name)}</th>`).join("")}</tr></thead><tbody>${plan.months.slice().reverse().slice(0, 36).map((row) => `<tr><th>${escapeHtml(monthLabel(row.month))}</th>${plan.partners.map((partner) => planCell(row.cells[partner.id])).join("")}</tr>`).join("")}</tbody></table></div>
 <p class="muted">Counts money received as a partner contribution from that partner. Sending more than ${money(plan.amount)} once covers the next months too, and the current month is not late until it ends.</p>` : "";
+  // Is there enough for next month? The same forecast as the Partners page, whatever period is shown.
+  const forecast = partnersForecast({ ...setup, accountIds: [PARTNERS_POOL_ID] }, (group.rows || []).map((row) => ({ ...row, accountId: PARTNERS_POOL_ID })), { today, balance: group.poolBalance || null });
+  let forecastHtml = "";
+  if (forecast.enabled) {
+    const name = (month) => monthLabel(month).split(" ")[0];
+    const nextName = name(forecast.nextMonth);
+    const short = forecast.needed > 0.005;
+    const from = forecast.neededBy ? (forecast.neededBy <= today ? "starting today" : `starting ${shortDate(forecast.neededBy)}`) : "";
+    const verdict = !forecast.balance
+      ? (short ? `${nextName}'s costs are ${money(forecast.needed)} more than the money expected in (the bank balance is not known here).` : `The money expected in ${nextName} is more than its costs (the bank balance is not known here).`)
+      : !short ? `Yes, there is enough. The account should end ${nextName} with ${money(forecast.endNext)}.`
+        : forecast.endNext >= -0.005 ? `Not in time: ${nextName} ends with ${money(forecast.endNext)}, but the account runs ${money(forecast.needed)} short along the way, ${from}.`
+          : `No, there is not enough: short by ${money(forecast.needed)}, ${from}.`;
+    const rowsFor = (title, items) => (items.length ? `<tr><th colspan="3">${escapeHtml(title)}</th></tr>${items.map((item) => `<tr><td>${escapeHtml(shortDate(item.date))}</td><td class="left">${escapeHtml(item.label)}</td><td>${signed(item.direction === "in" ? item.amount : -item.amount)}</td></tr>`).join("")}` : "");
+    forecastHtml = `<h2>Forecast: is there enough for ${escapeHtml(monthLabel(forecast.nextMonth))}?</h2>
+<p class="verdict${short ? " short" : ""}">${escapeHtml(verdict)}</p>
+${forecast.split.length ? `<div class="scroll"><table><thead><tr><th>To cover it</th><th>Share</th><th>Send</th></tr></thead><tbody>${forecast.split.map((row) => `<tr><th>${escapeHtml(row.name)}</th><td>${row.pct.toFixed(0)}%</td><td><b>${money(row.amount)}</b></td></tr>`).join("")}</tbody></table></div>` : ""}
+${forecast.shortKeepingDeposits > forecast.needed + 0.005 ? `<p class="muted">The balance includes ${money(forecast.depositsHeld)} of tenant deposits. Leaving that money untouched, the account would be ${money(forecast.shortKeepingDeposits)} short.</p>` : ""}
+<div class="scroll"><table><thead><tr><th>Date</th><th class="left">Expected</th><th>Money in / out</th></tr></thead><tbody>${rowsFor(`Still to come in ${name(forecast.currentMonth)}`, forecast.current)}${rowsFor(nextName, forecast.next)}</tbody></table></div>
+<p class="muted">An estimate from earlier months and what the partners added. ${forecast.balance && forecast.balance.date ? `Starts from the bank balance of ${escapeHtml(shortDate(forecast.balance.date))}.` : ""}</p>`;
+  }
   const entryRows = showTransactions ? statement.entries.slice(0, MAX_TRANSACTION_ROWS).map((entry) => {
     const counted = entry.kind ? [kindLabel(entry.kind), propertyName(entry.propertyId), partnerName(entry.partnerId)].filter(Boolean).join(" · ") : "not yet sorted";
     return `<tr><td>${escapeHtml(shortDate(entry.date))}</td><td class="left">${escapeHtml(String(entry.payee || "").slice(0, 90))}</td><td>${signed(entry.money)}${entry.edited ? ` <small title="The bank's own figure was ${escapeHtml(money(entry.originalMoney))}">(corrected)</small>` : ""}</td><td class="left">${escapeHtml(counted)}</td></tr>`;
@@ -73,7 +94,7 @@ function renderPartnerReportHtml({ group, period = "all", showTransactions = fal
 @media (prefers-color-scheme: dark) { :root { --bg: #17201c; --ink: #eef2ee; --muted: #a3aca5; --line: #2c3a33; --green: #5cc9a1; --soft: #20322a; --red: #ef8d88; } }
 * { box-sizing: border-box; } body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; }
 main { max-width: 1000px; margin: 0 auto; padding: 24px 16px 48px; } h1 { margin: 0 0 4px; font-size: 1.6rem; } h2 { margin: 28px 0 8px; font-size: 1.05rem; }
-.muted { color: var(--muted); } .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 16px 0; }
+.muted { color: var(--muted); } .verdict { padding: 10px 14px; border-radius: 10px; border-left: 4px solid var(--green); background: var(--soft); font-weight: 700; } .verdict.short { border-left-color: var(--red); } .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 16px 0; }
 .tile { background: var(--soft); border-radius: 10px; padding: 12px 14px; display: grid; gap: 2px; } .tile span { font-size: 0.7rem; font-weight: 800; text-transform: uppercase; color: var(--muted); } .tile strong { font-size: 1.25rem; } .tile small { color: var(--muted); }
 .scroll { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 0.9rem; } th, td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 th:first-child, td:first-child, td.left { text-align: left; } td.left { white-space: normal; } thead th { font-size: 0.7rem; text-transform: uppercase; color: var(--muted); }
@@ -87,9 +108,10 @@ ${tile("Rent and income in", money(pool.income))}
 ${tile("Loans, HOA and repairs", money(pool.expenses))}
 ${tile(pool.net < 0 ? "Shortfall" : "Surplus", signed(pool.net), statement.months.length ? `${money(Math.abs(pool.net) / statement.months.length)} a month on average` : "")}
 ${tile("Partners sent in", money(pool.contributions), pool.withdrawals ? `${money(pool.withdrawals)} withdrawn` : "")}
-${pool.depositsHeld ? tile("Tenant deposits held", money(pool.depositsHeld), "owed back to tenants, not income") : ""}
+${pool.depositsHeld ? tile("Tenant deposits held", money(pool.depositsHeld), pool.depositsHeld < 0 ? "more was returned than received here" : "owed back to tenants, not income") : ""}
 ${group.poolBalance ? tile("Bank balance", money(group.poolBalance.amount), group.poolBalance.date ? `as of ${escapeHtml(shortDate(group.poolBalance.date))}` : "") : ""}
 </div>
+${forecastHtml}
 <h2>By property</h2><div class="scroll"><table><thead><tr><th></th><th>Rent in</th><th>Loan</th><th>HOA</th><th>Repairs and other</th><th>Result</th></tr></thead><tbody>${propertyRows}</tbody></table></div>
 <h2>By partner</h2><div class="scroll"><table><thead><tr><th></th><th>Share</th><th>Sent in</th><th>Withdrawn</th><th>Share of result</th><th>Balance</th><th>To square up</th><th>Suggested a month</th></tr></thead><tbody>${partnerRows}</tbody></table></div>
 <p class="muted">Balance is what a partner sent in, less what they withdrew, plus their share of the result. To square up shares the money put in by ownership: "send" means send that much more, "receive" means they put in more than their share.</p>

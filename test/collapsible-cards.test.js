@@ -50,7 +50,8 @@ test("one Export per page: the top-bar Export is the one export, and the page's 
   const page = read("index.html");
   assert.ok(page.includes('data-topbar-proxy="downloadCsvButton">⇩ Export'), "on a narrow screen Export is in the ⋯ menu");
   assert.ok(page.includes('data-topbar-proxy="printPageButton">🖨 Print'));
-  const partners = app.slice(app.indexOf('<div class="partners-toolbar">'), app.indexOf('<div class="partners-tiles">'));
+  const statementPage = app.slice(app.indexOf("function renderPartnersGroupPage()"));
+  const partners = statementPage.slice(statementPage.indexOf('<div class="partners-toolbar">'), statementPage.indexOf('<div class="partners-tiles">'));
   assert.equal((partners.match(/data-export-/g) || []).length, 1, "one Export button on Partners");
   assert.match(app, /partners-setup\.json/, "the setup file travels in the Partners zip");
   assert.ok(!app.includes("partnersExportButton"));

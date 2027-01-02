@@ -9602,6 +9602,15 @@ body.save-failing { padding-top: calc(env(safe-area-inset-top, 0px) + 4.75rem); 
 .partners-tile span { color: var(--muted); font-size: 0.68rem; font-weight: 900; text-transform: uppercase; }
 .partners-tile strong { font-size: 1.15rem; }
 .partners-scroll { overflow-x: auto; }
+.partners-forecast { display: grid; gap: 0.6rem; }
+.partners-forecast > h3, .partners-forecast p { margin: 0; }
+.partners-forecast h4 { margin: 0.4rem 0 0; }
+.partners-verdict { padding: 0.7rem 0.85rem; border-radius: 8px; border-left: 4px solid var(--green); background: var(--green-soft); }
+.partners-verdict.short { border-left-color: var(--coral); background: color-mix(in srgb, var(--coral) 12%, transparent); }
+.partners-forecast .partners-split { max-width: 32rem; }
+.partners-forecast-table .partners-payee { width: 100%; }
+.partners-forecast-table .partners-payee small { display: block; }
+.partners-forecast-month th { text-align: left; color: var(--muted); font-size: 0.72rem; text-transform: uppercase; padding-top: 0.8rem; }
 .partners-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
 .partners-table th, .partners-table td { padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
 .partners-table th:first-child, .partners-table td:first-child { text-align: left; }
@@ -11917,3 +11926,12 @@ html[data-theme="dark"] .home-briefing-more > summary { color: #6ee5be; }
 }
 /* the folded value sits straight on the card, where the usual green is a shade too light */
 @media (max-width: 560px) { html:not([data-theme="dark"]) .wealth-holdings .stock-group-card:not(:has(.account-edit-region)) .stock-market-value strong { color: #0a6247; } }
+
+/* Phone: the forecast's rows keep the amount in view, with the explanation under the name. */
+@media (max-width: 560px) {
+  .partners-forecast-table { font-size: 0.82rem; }
+  .partners-forecast-table th, .partners-forecast-table td { padding: 0.4rem 0.3rem; }
+  .partners-forecast-table .partners-payee { max-width: none; min-width: 0; }
+  .partners-forecast .partners-addrow { flex-wrap: wrap; max-width: none; }
+  .partners-forecast .partners-addrow > * { flex: 1 1 8rem; }
+}

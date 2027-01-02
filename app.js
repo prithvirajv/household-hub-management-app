@@ -3582,10 +3582,12 @@ function partnersAssistantFacts() {
   const all = buildPartnersStatement(config, rows, {});
   const recent = buildPartnersStatement(config, rows, { fromMonth: monthKey(2), toMonth: monthKey(0) });
   const contributionPlan = partnersContributionPlan(config, rows, monthKey(0));
+  const ahead = partnersForecast(config, rows, { today: dateKey(now), balance: partnersGroup.poolBalance || null });
   const summary = (st) => `income ${money$(st.pool.income)}, costs (loans, HOA, repairs and other) ${money$(st.pool.expenses)}, result ${money$(st.pool.net)} (${st.pool.net < 0 ? "a shortfall" : "a surplus"}), partners sent in ${money$(st.pool.contributions)}, withdrawn by partners ${money$(st.pool.withdrawals)}`;
   const lines = [
     `PARTNERS GROUP "${partnersGroup.name}" - the shared rental properties run by ${data.partners.map((partner) => partner.name).join(", ")} from one shared bank account (you are ${partnersGroup.role === "owner" ? "its owner" : partnersGroup.role === "edit" ? "an editor" : "a viewer"}). This is the data for questions about the rental properties or the partners:`,
     `ALL TIME: ${summary(all)}; ${all.rowCount} transactions, ${all.unclassified.length} not yet sorted into a category.${partnersGroup.poolBalance ? ` The bank reports a balance of ${money$(partnersGroup.poolBalance.amount)} (${partnersGroup.poolBalance.date}).` : ""}`,
+    ...(ahead.enabled ? [`FORECAST for ${ahead.nextMonth} (with the rest of ${ahead.currentMonth}): money expected in ${money$(ahead.nextIn)}, costs ${money$(ahead.nextOut)}${ahead.balance ? `, balance expected at the end ${money$(ahead.endNext)}, lowest ${money$(ahead.lowest)}` : ""}; ${ahead.needed > 0.005 ? `short by ${money$(ahead.needed)}${ahead.neededBy ? ` from ${ahead.neededBy}` : ""}, split by ownership: ${ahead.split.map((row) => `${row.name} ${money$(row.amount)}`).join(", ")}` : "enough"}. Expected next month: ${ahead.next.map((item) => `${item.label} ${item.direction === "in" ? "+" : "-"}${money$(item.amount)}`).join("; ")}.`] : []),
     `LAST 3 MONTHS (${monthKey(2)} to ${monthKey(0)}): ${summary(recent)}; average monthly shortfall suggested for next month ${money$(all.averageShortfall)}.`,
     ...(contributionPlan.enabled ? [`AGREED MONTHLY CONTRIBUTION: each partner sends ${money$(contributionPlan.amount)} a month since ${contributionPlan.startMonth}. ${contributionPlan.partners.map((row) => `${row.name}: sent ${money$(row.sent)} of ${money$(row.expected)}, ${row.status === "behind" ? `behind ${money$(row.behind)} (${row.monthsBehind} month${row.monthsBehind === 1 ? "" : "s"})` : row.status === "due" ? `${money$(row.dueNow)} due this month` : "paid up"}`).join("; ")}.`] : []),
     "PROPERTIES (all time):",
@@ -10175,6 +10177,69 @@ function renderPartnersStart() {
   </section>`;
 }
 
+// "Is there enough for next month?": the rest of this month and next, walked day by day from the bank's balance (partnersForecast).
+function partnersForecastHtml(forecast, canEdit) {
+  if (!forecast.enabled) return `<div class="card partners-forecast"><div class="card-label">Forecast</div><h3>Is there enough for next month?</h3><p class="muted">There is not enough history yet. Once the account has at least one earlier month of rows sorted into categories, this works out what is coming.</p></div>`;
+  const monthName = (month) => formatMonth(month).split(" ")[0];
+  const now = monthName(forecast.currentMonth);
+  const next = monthName(forecast.nextMonth);
+  const today = dateKey(new Date());
+  const money$ = (value) => exactMoney.format(Math.abs(Number(value) || 0));
+  const day = (key) => escapeHtml(formatShortDate(key));
+  const tile = (label, value, note = "") => `<div class="partners-tile"><span>${label}</span><strong>${value}</strong>${note ? `<small class="muted">${note}</small>` : ""}</div>`;
+  const from = forecast.neededBy ? (forecast.neededBy <= today ? "starting today" : `starting ${day(forecast.neededBy)}`) : "";
+  let short = forecast.needed > 0.005;
+  let verdict;
+  if (!forecast.balance) {
+    verdict = short
+      ? `<b>Not from ${next} alone.</b> ${next}'s costs are ${money$(forecast.needed)} more than the money expected in. The bank balance is not known here, so what is already in the account is not counted.`
+      : `<b>Yes, ${next} covers itself.</b> The money expected in is more than the costs. The bank balance is not known here.`;
+  } else if (!short) {
+    verdict = `<b>Yes, there is enough.</b> The account should end ${next} with ${money$(forecast.endNext)}, and not drop below ${money$(forecast.lowest)}.`;
+  } else if (forecast.endNext >= -0.005) {
+    verdict = `<b>Not in time.</b> ${next} ends with ${money$(forecast.endNext)}, but along the way the account runs ${money$(forecast.needed)} short, ${from}, because bills leave before the rent arrives.`;
+  } else {
+    verdict = `<b>No, there is not enough.</b> The account runs short by ${money$(forecast.needed)}, ${from}.`;
+  }
+  const notes = [];
+  if (forecast.shortKeepingDeposits > forecast.needed + 0.005) notes.push(`The balance includes ${money$(forecast.depositsHeld)} of tenant deposits, which are owed back. Leaving that money untouched, the account would be ${money$(forecast.shortKeepingDeposits)} short.`);
+  forecast.notes.forEach((note) => notes.push(`The lease on ${escapeHtml(note.property)} ends ${day(note.date)}. Check that the rent still comes after that.`));
+  if (forecast.unsorted) notes.push(`${forecast.unsorted} recent row${forecast.unsorted === 1 ? " is" : "s are"} not sorted into a category yet, so the forecast leaves ${forecast.unsorted === 1 ? "it" : "them"} out.`);
+  if (forecast.newestRow && (Date.parse(`${today}T00:00:00`) - Date.parse(`${forecast.newestRow}T00:00:00`)) / 86400000 > 45) notes.push(`The newest row is from ${day(forecast.newestRow)}. Import newer rows for a better forecast.`);
+  const splitHtml = forecast.split.length ? `<h4>To cover it, each partner would send</h4>
+    <div class="partners-scroll"><table class="partners-table partners-split"><thead><tr><th>Partner</th><th>Share</th><th>Send${forecast.neededBy && forecast.neededBy > today ? ` before ${day(forecast.neededBy)}` : " now"}</th></tr></thead><tbody>${forecast.split.map((row) => `<tr><th>${escapeHtml(row.name)}</th><td>${row.pct.toFixed(0)}%</td><td><b>${exactMoney.format(row.amount)}</b></td></tr>`).join("")}</tbody></table></div>
+    ${forecast.agreedAmount ? `<p class="muted">This is on top of the agreed ${exactMoney.format(forecast.agreedAmount)} a month, which is already counted as coming in.</p>` : ""}` : "";
+  const itemRows = (title, items) => (items.length ? `<tr class="partners-forecast-month"><th colspan="4">${title}</th></tr>${items.map((item) => `<tr><td>${day(item.date)}</td><td class="partners-payee">${escapeHtml(item.label)}<small class="muted">${escapeHtml(item.basis)}</small></td><td class="partners-amount">${partnersSigned(item.direction === "in" ? item.amount : -item.amount)}</td><td>${item.plannedId && canEdit ? `<button type="button" class="icon-button danger-button" data-partners-plan-remove="${escapeHtml(item.plannedId)}" aria-label="Remove ${escapeHtml(item.label)}">×</button>` : ""}</td></tr>`).join("")}` : "");
+  const count = forecast.current.length + forecast.next.length;
+  return `<div class="card partners-forecast">
+    <div class="card-label">Forecast</div><h3>Is there enough for ${escapeHtml(formatMonth(forecast.nextMonth))}?</h3>
+    <p class="partners-verdict ${short ? "short" : "ok"}" role="status">${verdict}</p>
+    <div class="partners-tiles">
+      ${forecast.balance ? tile("In the bank now", exactMoney.format(forecast.balance.amount), forecast.balance.date ? `bank balance of ${day(forecast.balance.date)}` : "") : ""}
+      ${tile(`Rest of ${now}`, partnersSigned(forecast.currentIn - forecast.currentOut), `${money$(forecast.currentIn)} in, ${money$(forecast.currentOut)} out`)}
+      ${tile(`${next} money in`, exactMoney.format(forecast.nextIn))}
+      ${tile(`${next} costs`, exactMoney.format(forecast.nextOut))}
+      ${forecast.balance ? tile(`End of ${next}`, partnersSigned(forecast.endNext), forecast.lowest < forecast.endNext - 0.005 ? `lowest point ${forecast.lowest < 0 ? "-" : ""}${money$(forecast.lowest)} on ${day(forecast.lowestDate)}` : "") : ""}
+    </div>
+    ${splitHtml}
+    ${notes.map((note) => `<p class="muted">${note}</p>`).join("")}
+    <details class="partners-subfold" data-partners-panel="forecast" data-keep-open ${partnersPanelOpen("forecast", true) ? "open" : ""}><summary><b>What is expected</b> (${count})</summary>
+      <div class="partners-scroll"><table class="partners-table partners-forecast-table"><thead><tr><th>Date</th><th class="partners-payee">What</th><th>Money in / out</th><th></th></tr></thead><tbody>${itemRows(`Still to come in ${now}`, forecast.current)}${itemRows(next, forecast.next)}</tbody></table></div>
+      <p class="muted">Rent, loans and HOA come from the last three months, repairs from the usual monthly amount over the last year, and yearly or quarterly bills when their turn comes round.${forecast.agreedAmount ? "" : " Money the partners send is not assumed unless you set a monthly contribution under Setup."}</p>
+    </details>
+    ${canEdit ? `<details class="partners-subfold" data-partners-panel="planned" data-keep-open ${partnersPanelOpen("planned", false) ? "open" : ""}><summary><b>Add something we know is coming</b></summary>
+      <p class="muted">A repair you have booked, a bill with a new amount, or money you expect.</p>
+      <form id="partnersPlanForm" class="partners-name-row partners-addrow">
+        <select name="month" aria-label="Month"><option value="${forecast.nextMonth}">${next}</option><option value="${forecast.currentMonth}">${now}</option></select>
+        <input name="label" required maxlength="80" placeholder="What is it? (e.g. water heater)" aria-label="What is it">
+        <select name="direction" aria-label="Direction"><option value="out">Money out</option><option value="in">Money in</option></select>
+        <input type="number" name="amount" step="0.01" min="0.01" required placeholder="Amount" aria-label="Amount">
+        <button type="submit" class="ghost">Add</button>
+      </form>
+    </details>` : ""}
+  </div>`;
+}
+
 function renderPartnersGroupPage() {
   const data = ensurePartnersData();
   const role = partnersGroup.role;
@@ -10235,6 +10300,7 @@ function renderPartnersGroupPage() {
   const propertyOptions = (selected) => `<option value="">No property</option>${data.properties.map((property) => `<option value="${escapeHtml(property.id)}" ${property.id === selected ? "selected" : ""}>${escapeHtml(property.name)}</option>`).join("")}`;
   const partnerOptions = (selected) => `<option value="">No partner</option>${data.partners.map((partner) => `<option value="${escapeHtml(partner.id)}" ${partner.id === selected ? "selected" : ""}>${escapeHtml(partner.name)}</option>`).join("")}`;
   const pool = statement.pool;
+  const forecast = partnersForecast({ ...data, accountIds: [...data.accountIds, PARTNERS_POOL_ID] }, partnersRows(data), { today: dateKey(new Date()), balance: poolBalance || null });
   const tile = (label, value, note = "") => `<div class="partners-tile"><span>${label}</span><strong>${value}</strong>${note ? `<small class="muted">${note}</small>` : ""}</div>`;
   const rangeSelect = `<label class="partners-range">Period<select id="partnersRangeSelect">${[["all", "All time"], ["12", "Last 12 months"], ["3", "Last 3 months"], ["month", "This month"]].map(([value, label]) => `<option value="${value}" ${value === partnersRangeMode ? "selected" : ""}>${label}</option>`).join("")}</select></label>`;
   const propertyRows = statement.properties.map((row) => `<tr><th>${escapeHtml(row.name)}</th><td>${exactMoney.format(row.income)}</td><td>${exactMoney.format(row.loan)}</td><td>${exactMoney.format(row.hoa)}</td><td>${exactMoney.format(row.repair + row.expense)}</td><td>${partnersSigned(row.net)}</td></tr>`).join("");
@@ -10330,7 +10396,8 @@ function renderPartnersGroupPage() {
     </details>` : "";
   return `<section class="partners-layout">${groupBar}${intro}
     ${hasRows ? "" : poolPicker}
-    <div class="partners-statement-wrap" ${hasRows ? "" : "hidden"}>    <div class="card">
+    <div class="partners-statement-wrap" ${hasRows ? "" : "hidden"}>${hasRows ? partnersForecastHtml(forecast, canEdit) : ""}
+    <div class="card">
       <div class="card-label">Partners</div><h3>Statement</h3>
       <div class="partners-toolbar">${rangeSelect}
         <button type="button" class="ghost page-export-source" data-export-partners-statement title="Download the statement (properties, partners, months) and the setup file as a zip">⬇ Export</button>
@@ -10340,7 +10407,7 @@ function renderPartnersGroupPage() {
         ${tile("Loans, HOA and repairs", exactMoney.format(pool.expenses))}
         ${tile(pool.net < 0 ? "Shortfall" : "Surplus", partnersSigned(pool.net), statement.months.length ? `${exactMoney.format(Math.abs(pool.net) / statement.months.length)} a month on average` : "")}
         ${tile("Partners sent in", exactMoney.format(pool.contributions), [pool.withdrawals ? `${exactMoney.format(pool.withdrawals)} withdrawn` : "", statement.unassignedContributions ? `${exactMoney.format(statement.unassignedContributions)} not tied to a partner` : "", statement.unassignedWithdrawals ? `${exactMoney.format(statement.unassignedWithdrawals)} withdrawn, no partner named` : ""].filter(Boolean).join("; "))}
-        ${pool.depositsHeld ? tile("Tenant deposits held", exactMoney.format(pool.depositsHeld), "owed back to tenants, not income") : ""}
+        ${pool.depositsHeld ? tile("Tenant deposits held", exactMoney.format(pool.depositsHeld), pool.depositsHeld < 0 ? "more was returned than received here: check the rows marked as deposits" : "owed back to tenants, not income") : ""}
         ${poolBalance ? tile("Bank balance", exactMoney.format(poolBalance.amount), `as of ${escapeHtml(formatShortDate(poolBalance.date))}`) : ""}
       </div>
       ${contributionsHtml}
@@ -10627,6 +10694,19 @@ function bindPartnersEvents() {
     await api(`${groupPath}/rows/${button.dataset.partnersRowDelete}`, { method: "DELETE" });
     await openPartnersGroup(partnersGroup.id);
   })));
+  $("#partnersPlanForm")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const label = String(form.get("label") || "").trim();
+    const amount = Math.round(Math.abs(Number(form.get("amount"))) * 100) / 100;
+    if (!label || !(amount > 0)) { showToast("Say what it is and how much.", { type: "info" }); return; }
+    data.forecastItems = [...(data.forecastItems || []), { id: uniqueId("plan"), month: String(form.get("month")), label, amount, direction: form.get("direction") === "in" ? "in" : "out" }];
+    void partnersSave();
+  });
+  document.querySelectorAll("[data-partners-plan-remove]").forEach((button) => button.addEventListener("click", () => {
+    data.forecastItems = (data.forecastItems || []).filter((item) => item.id !== button.dataset.partnersPlanRemove);
+    void partnersSave();
+  }));
   $("#partnersAddRowForm")?.addEventListener("submit", guarded(async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
