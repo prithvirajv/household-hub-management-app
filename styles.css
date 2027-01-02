@@ -11801,3 +11801,56 @@ html[data-theme="dark"] :is(.journal-filter-more > summary, .journal-prompt-link
 .home-followups-more > summary { cursor: pointer; min-height: 40px; display: list-item; align-content: center; padding: 0 0.9rem; border: 1px dashed var(--line); border-radius: 12px; font-weight: 800; color: var(--green); }
 .home-followups-more[open] { display: grid; gap: var(--home-gap, 0.8rem); }
 html[data-theme="dark"] .home-followups-more > summary { color: #6ee5be; }
+
+/* Wealth: one summary, then the accounts, then what supports them */
+.wealth-layout .main-stack > * { min-width: 0; }
+.wealth-hero { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 1rem 2rem; align-items: center; padding: 1.1rem 1.3rem; }
+.wealth-hero-top { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+.wealth-hero-top select { width: auto; min-height: 34px; padding: 0.2rem 0.5rem; }
+.wealth-hero .net-worth-strip { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; background: none; padding: 0; margin: 0.2rem 0 0.6rem; border: 0; }
+.wealth-hero .net-worth-strip strong { font-size: clamp(2rem, 5vw, 2.8rem); line-height: 1.1; }
+.wealth-change { font-weight: 800; font-size: 0.86rem; color: var(--green); }
+.wealth-change.down { color: var(--coral); }
+.wealth-balance-bar { display: flex; gap: 3px; height: 0.7rem; border-radius: 999px; overflow: hidden; background: var(--line); }
+.wealth-balance-bar i { flex: 0 1 0; }
+.wealth-balance-bar .have { background: var(--green); }
+.wealth-balance-bar .owe { background: var(--coral); }
+.wealth-balance-key { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.3rem 1rem; margin-top: 0.35rem; font-size: 0.86rem; color: var(--muted); }
+.wealth-balance-key b { color: var(--text); margin-left: 0.25rem; }
+.wealth-balance-key span::before { content: ""; display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 3px; margin-right: 0.35rem; background: var(--green); }
+.wealth-balance-key span.owe::before { background: var(--coral); }
+.wealth-hero .emergency-fund { margin: 0; }
+.wealth-hero > :only-child { grid-column: 1 / -1; }
+.wealth-debt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 0.6rem; align-items: start; }
+.wealth-debt-grid > .debt-card.is-editing, .wealth-debt-grid > :not(.debt-card) { grid-column: 1 / -1; }
+.wealth-debt-grid > .debt-card { gap: 0.4rem; }
+.wealth-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 0.8rem; align-items: start; }
+.wealth-pair:empty { display: none; }
+.wealth-pair > * { min-width: 0; margin: 0; }
+.wealth-transfer-fold > summary { cursor: pointer; min-height: 40px; display: list-item; align-content: center; font-weight: 800; color: var(--green); }
+html[data-theme="dark"] .wealth-transfer-fold > summary { color: #6ee5be; }
+.net-worth-accounts { container-type: inline-size; }
+.net-worth-accounts .account-item.account-has-inline-remove { grid-template-columns: minmax(0, 1fr); }
+.net-worth-accounts .account-balance-row { flex-wrap: wrap; min-width: 0; }
+@container (min-width: 860px) {
+  .net-worth-accounts .account-item:not(:has(.account-edit-panel)) { grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr) auto auto; column-gap: 0.7rem; row-gap: 0; align-items: center; padding: 0.55rem 0.75rem; }
+  .net-worth-accounts .account-item:not(:has(.account-edit-panel)) .account-summary-head { display: contents; }
+  .net-worth-accounts .account-item:not(:has(.account-edit-panel)) .account-summary-name { grid-column: 1; grid-row: 1; overflow-wrap: anywhere; }
+  .net-worth-accounts .account-item:not(:has(.account-edit-panel)) .account-summary-head small { grid-column: 1; grid-row: 2; }
+  .net-worth-accounts .account-item:not(:has(.account-edit-panel)) .account-balance-row { grid-column: 2; grid-row: 1 / 3; min-width: 0; margin: 0; flex-wrap: wrap; }
+  .net-worth-accounts .account-item:not(:has(.account-edit-panel)) .account-edit-toggle { grid-column: 3; grid-row: 1 / 3; margin: 0; }
+  .net-worth-accounts .account-item:not(:has(.account-edit-panel)) .account-remove-button { grid-column: 4; grid-row: 1 / 3; position: static; margin: 0; }
+  /* the fixed widths of the two-line card are too wide for one line */
+  .net-worth-accounts .account-item:not(:has(.account-edit-panel)) .account-balance-row .split-stat { flex: 0 0 11rem; }
+  .net-worth-accounts .account-item:not(:has(.account-edit-panel)) .account-balance-row .account-trend { flex: 1 1 10rem; min-width: 8rem; }
+  .net-worth-accounts .account-item:not(:has(.account-edit-panel)) .account-balance-row .account-trend-empty { flex: 1 1 9rem; }
+  .net-worth-accounts .account-item:not(:has(.account-edit-panel)) .account-balance-row .account-sync-tags { flex: 0 1 auto; width: auto; margin-left: auto; }
+  .net-worth-accounts .account-item:not(:has(.account-edit-panel)) .account-balance-row .account-sync-tags:not(:has(.pill)) { display: none; }
+}
+@media (max-width: 700px) {
+  .wealth-hero { grid-template-columns: minmax(0, 1fr); padding: 0.9rem 0.85rem; }
+}
+@media (max-width: 560px) {
+  .wealth-holdings .stock-group-card .stock-group-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem 0.8rem; }
+  .wealth-holdings .stock-group-card .stock-group-grid > .name-field { grid-column: 1 / -1; }
+}

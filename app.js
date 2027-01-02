@@ -397,6 +397,7 @@ const iousOpenPanels = new Set();
 let wealthDocsExpandedKey = null;
 // Investment accounts whose account fields (name, type, opening balance, close date) are open for editing; they stay folded away otherwise.
 const wealthEditingAccounts = new Set();
+let wealthTransferFormOpen = false; // "Move money" stays folded until asked for
 
 function currentMonthKey() {
   const now = new Date();
@@ -1311,6 +1312,9 @@ function refreshNetWorthTotals() {
   if (total) total.textContent = wealthMoney(totals.total);
   if (assets) assets.textContent = wealthMoney(totals.assets);
   if (liabilities) liabilities.textContent = wealthMoney(totals.liabilities);
+  const bar = document.querySelector(".wealth-balance-bar");
+  if (bar) { bar.children[0].style.flexGrow = Math.max(0, totals.assets); bar.children[1].style.flexGrow = Math.max(0, totals.liabilities); }
+  total?.classList.toggle("danger", totals.total < 0);
 
   const metrics = $("#metrics");
   if (metrics) {
@@ -2513,7 +2517,7 @@ function metricsForView() {
     ];
   }
   if (currentView === "goals") return [["Active goals", String(state.goals.sinkingFunds.length), "sinking funds"], ["Saved", money.format(state.goals.sinkingFunds.reduce((sum, fund) => sum + fund.saved, 0)), "across goals"], ["Remaining", money.format(state.goals.sinkingFunds.reduce((sum, fund) => sum + fund.target - fund.saved, 0)), "to targets"]];
-  if (currentView === "wealth") return [["Assets", money.format(netWorth().assets), "tracked"], ["Liabilities", money.format(netWorth().liabilities), "tracked"], ["Net worth", money.format(netWorth().total), "current estimate"], ["Debt accounts", String(state.goals.debts.length), "payoff plan"]];
+  if (currentView === "wealth") return []; // the summary at the top of the page carries these figures
   if (currentView === "admin") return [];
   if (currentView === "transactions") {
     // What the page is about, not the budget's income and plan: this month's ledger, and what is waiting to be reviewed.
@@ -12198,6 +12202,20 @@ function wealthTransfersHtml() {
         `;
 }
 
+function wealthHeroHtml(change, flat) {
+  const totals = netWorth();
+  return `<section class="card wealth-hero" aria-label="Net worth">
+    <div class="wealth-hero-main">
+      <div class="wealth-hero-top"><span class="card-label">Net worth</span><select id="wealthCurrencySelect" aria-label="Display currency">${[...new Set([state.household.currency || "USD", "USD", "EUR", "GBP", "INR"])].map((code) => `<option value="${code}" ${wealthDisplayCurrency() === code ? "selected" : ""}>${code}</option>`).join("")}</select></div>
+      <div class="net-worth-strip"><strong data-net-worth-total class="${totals.total < 0 ? "danger" : ""}">${wealthMoney(totals.total)}</strong>${flat ? "" : `<span class="wealth-change ${change < 0 ? "down" : "up"}">${change < 0 ? "▼" : "▲"} ${money.format(Math.abs(change))} in 6 months</span>`}</div>
+      <div class="wealth-balance-bar" aria-hidden="true"><i class="have" style="flex-grow:${Math.max(0, totals.assets)}"></i><i class="owe" style="flex-grow:${Math.max(0, totals.liabilities)}"></i></div>
+      <div class="wealth-balance-key"><span class="have">Assets <b data-net-worth-assets>${wealthMoney(totals.assets)}</b></span><span class="owe">Liabilities <b data-net-worth-liabilities>${wealthMoney(totals.liabilities)}</b></span></div>
+      ${wealthDisplayCurrency() !== (state.household.currency || "USD") ? `<p class="muted wealth-currency-note">Converted from ${state.household.currency || "USD"} using real exchange rates${wealthFxRates ? "" : " — loading…"}. Individual accounts and holdings below still show ${state.household.currency || "USD"}.</p>` : ""}
+    </div>
+    ${emergencyFundHtml()}
+  </section>`;
+}
+
 function renderWealth() {
   if (ensureDebtNetWorthSync()) autosaveState();
   ensureAccountsData();
@@ -12206,27 +12224,17 @@ function renderWealth() {
   // Every month the same (nothing recorded back then): a flat line says nothing, so a short note takes its place.
   const wealthTrendIsFlat = !wealthTrend.length || wealthTrend.every((point) => Math.abs(point.value - wealthTrend[0].value) < 0.005);
   const allocation = assetAllocationBreakdown();
+  // Bank links come first only when they are asking for something; otherwise the accounts do.
+  const linkedFirst = Boolean(linkedMapping) || (linkedAccounts?.links || []).some((link) => (link.newAccounts || []).length);
   return `
     <section class="work-grid wealth-layout">
       <div class="main-stack">
-        ${renderLinkedAccountsCard()}
-        <section class="card">
-          <div class="section-head"><div><span class="card-label">Trend</span><h3>Net worth history</h3></div><b class="${wealthNetWorthChange < 0 ? "danger" : ""}">${wealthNetWorthChange >= 0 ? "+" : ""}${money.format(wealthNetWorthChange)} over ${wealthTrend.length} months</b></div>
-          ${wealthTrendIsFlat ? `<div class="empty-inline">The history draws itself as your balances change from month to month. Today you are at ${money.format(netWorth().total)}.</div>` : `${netWorthTrendSvg(wealthTrend)}
-          <div class="networth-chart-labels">${wealthTrend.map((point) => `<span>${formatMonth(point.month).split(" ")[0].slice(0, 3)}</span>`).join("")}</div>`}
-        </section>
-        ${allocation.length ? `<section class="card">
-          <div class="section-head"><div><span class="card-label">Breakdown</span><h3>Asset allocation</h3></div></div>
-          <div class="wealth-allocation-row">
-            ${assetAllocationRingHtml(allocation)}
-            <div class="wealth-allocation-legend">
-              ${allocation.map((segment) => `<div class="wealth-allocation-legend-row"><i style="background:${segment.color}"></i><span>${segment.label}</span><b>${money.format(segment.value)}</b><small>${segment.percent}%</small></div>`).join("")}
-            </div>
-          </div>
-        </section>` : ""}
-        <section class="card">
-          <div class="section-head"><div><span class="card-label">Debt snowball</span><h3>Debt payoff tracker</h3></div><button id="addDebtButton" type="button">+ Add debt</button></div>
-          ${state.goals.debts.length ? state.goals.debts.map((debt, index) => { const debtEditKey = `debt:${debt.id || index}`; const debtEditing = wealthEditingAccounts.has(debtEditKey); return `<article class="debt-card">
+        ${wealthHeroHtml(wealthNetWorthChange, wealthTrendIsFlat)}
+        ${linkedFirst ? renderLinkedAccountsCard() : ""}
+        <section class="card wealth-holdings"><div class="section-head"><div><span class="card-label">What you own and owe</span><h3>Assets, investments and liabilities</h3></div><div class="wealth-currency-row"><details class="add-menu" id="wealthAddMenu"><summary class="add-menu-button">+ Add</summary><div class="add-menu-list" role="menu"><button id="addAccountButton" type="button" role="menuitem"><strong>Bank account or card</strong><small>Checking, savings, cash or a credit card</small></button><button id="addInvestmentAccountButton" type="button" role="menuitem"><strong>Investment account</strong><small>Brokerage, retirement or 529 - track what it holds</small></button><button id="addNetWorthItemButton" type="button" role="menuitem"><strong>Property or other asset</strong><small>A home, a car, or a stock you hold outside an account</small></button></div></details></div></div>${wealthSuggestionsHtml()}<div class="net-worth-accounts"><div class="net-worth-subhead">Accounts</div>${wealthAccountsHtml()}</div>${wealthItemGroupsHtml()}${state.goals.netWorth.assets.length || state.goals.netWorth.liabilities.length || state.accounts.length ? "" : `<div class="empty-inline">No assets, investments or liabilities yet</div>`}<div class="net-worth-transfers"><details class="wealth-transfer-fold" id="wealthTransferFold" data-keep-open ${wealthTransferFormOpen ? "open" : ""}><summary>⇄ Move money between accounts${state.transfers.length ? ` <small class="muted">${state.transfers.length} recorded</small>` : ""}</summary>${wealthTransfersHtml()}</details></div></section>
+        <section class="card wealth-debts">
+          <div class="section-head"><div><span class="card-label">Debt snowball</span><h3>Debt payoff tracker</h3>${state.goals.debts.length ? `<small class="muted">${state.goals.debts.length} debt${state.goals.debts.length === 1 ? "" : "s"} · ${money.format(state.goals.debts.reduce((sum, debt) => sum + Number(debt.balance || 0), 0))} to go · ${money.format(state.goals.debts.reduce((sum, debt) => sum + Number(debt.minimum || 0), 0))} a month</small>` : ""}</div><button id="addDebtButton" type="button">+ Add debt</button></div>
+          <div class="wealth-debt-grid">${state.goals.debts.length ? state.goals.debts.map((debt, index) => { const debtEditKey = `debt:${debt.id || index}`; const debtEditing = wealthEditingAccounts.has(debtEditKey); return `<article class="debt-card ${debtEditing ? "is-editing" : ""}">
             <div class="account-summary-head debt-summary-head">
               <span class="account-summary-name">${escapeHtml(debt.name)}</span>
               <span class="muted">${money.format(Number(debt.balance || 0))} · ${Number(debt.rate || 0)}% APR${Number(debt.minimum || 0) ? ` · ${money.format(Number(debt.minimum))}/mo` : ""}</span>
@@ -12241,8 +12249,8 @@ function renderWealth() {
               <label class="debt-asset-field">Secured by asset<select data-debt-asset="${index}" aria-label="Asset assigned to ${escapeHtml(debt.name)}">${debtAssetOptions(debt)}</select></label>
               <label class="debt-asset-field">Subcategory<select data-debt-line="${index}" aria-label="Subcategory for ${escapeHtml(debt.name)} payments">${debtLineOptions(debt)}</select></label>
             </div>` : ""}
-            <div class="debt-progress-bar"><span style="width:${debtPayoffProgressPercent(debt)}%"></span></div>
-            <p class="debt-progress-caption">${debtPayoffProgressPercent(debt)}% paid off · ${money.format(debt.balance)} remaining</p>
+            <div class="debt-progress-bar" ${debtPayoffProgressPercent(debt) > 0 ? "" : "hidden"}><span style="width:${debtPayoffProgressPercent(debt)}%"></span></div>
+            <p class="debt-progress-caption">${debtPayoffProgressPercent(debt) > 0 ? `${debtPayoffProgressPercent(debt)}% paid off · ` : ""}${money.format(debt.balance)} remaining</p>
             <details class="debt-more" data-keep-open data-debt-more="${debt.id || index}" ${wealthEditingAccounts.has(`debtmore:${debt.id || index}`) ? "open" : ""}>
               <summary>Payoff and payments</summary>
             <div class="debt-payoff-summary"><span><b>Estimated payoff</b>${termLabel(payoffMonths(debt))}</span><span><b>Suggested EMI</b>${debt.termMonths ? money.format(suggestedEmi(debt)) : "Set a loan term"}</span>${debt.termMonths ? `<button class="ghost" data-use-suggested-emi="${index}" type="button">Use suggested EMI</button>` : ""}</div>
@@ -12258,10 +12266,26 @@ function renderWealth() {
               .map(({ payment, paymentIndex }) => `<div><input type="date" data-debt-payment-date="${index}:${paymentIndex}" value="${payment.date}" aria-label="Date for this ${escapeHtml(debt.name)} payment"><span>${money.format(payment.amount)} paid</span><span>${money.format(payment.principal)} principal</span><span>${money.format(payment.interest)} interest</span><button class="icon-button danger-button" data-delete-debt-payment="${index}:${paymentIndex}" type="button" aria-label="Remove this ${escapeHtml(debt.name)} payment and restore its balance">×</button></div>`)
               .join("")}</details>` : ""}
             </details>
-          </article>`; }).join("") : `<div class="onboarding-empty compact-onboarding"><div class="empty-symbol" aria-hidden="true">↓</div><h3>Add a debt when you are ready</h3><p>Track its balance, rate, payment, and the asset it secures.</p></div>`}
+          </article>`; }).join("") : `<div class="onboarding-empty compact-onboarding"><div class="empty-symbol" aria-hidden="true">↓</div><h3>Add a debt when you are ready</h3><p>Track its balance, rate, payment, and the asset it secures.</p></div>`}</div>
         </section>
+        <div class="wealth-pair">
+        ${allocation.length ? `<section class="card">
+          <div class="section-head"><div><span class="card-label">Breakdown</span><h3>Asset allocation</h3></div></div>
+          <div class="wealth-allocation-row">
+            ${assetAllocationRingHtml(allocation)}
+            <div class="wealth-allocation-legend">
+              ${allocation.map((segment) => `<div class="wealth-allocation-legend-row"><i style="background:${segment.color}"></i><span>${segment.label}</span><b>${money.format(segment.value)}</b><small>${segment.percent}%</small></div>`).join("")}
+            </div>
+          </div>
+        </section>` : ""}
+        ${wealthTrendIsFlat ? "" : `<section class="card">
+          <div class="section-head"><div><span class="card-label">Trend</span><h3>Net worth history</h3></div><b class="${wealthNetWorthChange < 0 ? "danger" : ""}">${wealthNetWorthChange >= 0 ? "+" : ""}${money.format(wealthNetWorthChange)} over ${wealthTrend.length} months</b></div>
+          ${wealthTrendIsFlat ? `<div class="empty-inline">The history draws itself as your balances change from month to month. Today you are at ${money.format(netWorth().total)}.</div>` : `${netWorthTrendSvg(wealthTrend)}
+          <div class="networth-chart-labels">${wealthTrend.map((point) => `<span>${formatMonth(point.month).split(" ")[0].slice(0, 3)}</span>`).join("")}</div>`}
+        </section>`}
+        </div>
+        ${linkedFirst ? "" : renderLinkedAccountsCard()}
       </div>
-      <section class="card wealth-holdings"><div class="section-head"><div><span class="card-label">Net worth</span><h3>Assets, investments and liabilities</h3></div><div class="wealth-currency-row"><select id="wealthCurrencySelect" aria-label="Display currency">${[...new Set([state.household.currency || "USD", "USD", "EUR", "GBP", "INR"])].map((code) => `<option value="${code}" ${wealthDisplayCurrency() === code ? "selected" : ""}>${code}</option>`).join("")}</select><details class="add-menu" id="wealthAddMenu"><summary class="add-menu-button">+ Add</summary><div class="add-menu-list" role="menu"><button id="addAccountButton" type="button" role="menuitem"><strong>Bank account or card</strong><small>Checking, savings, cash or a credit card</small></button><button id="addInvestmentAccountButton" type="button" role="menuitem"><strong>Investment account</strong><small>Brokerage, retirement or 529 - track what it holds</small></button><button id="addNetWorthItemButton" type="button" role="menuitem"><strong>Property or other asset</strong><small>A home, a car, or a stock you hold outside an account</small></button></div></details></div></div>${wealthSuggestionsHtml()}<div class="net-worth-strip"><strong data-net-worth-total>${wealthMoney(netWorth().total)}</strong><span>Assets <b data-net-worth-assets>${wealthMoney(netWorth().assets)}</b> Liabilities <b data-net-worth-liabilities>${wealthMoney(netWorth().liabilities)}</b></span></div>${wealthDisplayCurrency() !== (state.household.currency || "USD") ? `<p class="muted wealth-currency-note">Converted from ${state.household.currency || "USD"} using real exchange rates${wealthFxRates ? "" : " — loading…"}. Individual accounts and holdings below still show ${state.household.currency || "USD"}.</p>` : ""}${emergencyFundHtml()}<div class="net-worth-accounts"><div class="net-worth-subhead">Accounts</div>${wealthAccountsHtml()}</div>${wealthItemGroupsHtml()}${state.goals.netWorth.assets.length || state.goals.netWorth.liabilities.length || state.accounts.length ? "" : `<div class="empty-inline">No assets, investments or liabilities yet</div>`}<div class="net-worth-transfers"><div class="net-worth-subhead">Transfers</div>${wealthTransfersHtml()}</div></section>
     </section>`;
 }
 
@@ -20369,6 +20393,7 @@ function bindViewEvents() {
     });
   });
 
+  $("#wealthTransferFold")?.addEventListener("toggle", (event) => { wealthTransferFormOpen = event.currentTarget.open; });
   withData("data-debt-more").forEach((details) => {
     details.addEventListener("toggle", () => {
       const key = `debtmore:${details.dataset.debtMore}`;

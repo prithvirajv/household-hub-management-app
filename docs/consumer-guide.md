@@ -926,14 +926,19 @@ If two people change the setup at the same moment, the second change is refused 
 
 ![A net worth summary strip and two account cards with colored type dots and a debt payoff tracker](../assets/mockup-wealth.svg)
 
-All of this lives in one **Net worth** card: your **Accounts** (grouped as
+The page opens with one summary: your **net worth** (with the change over six
+months once there is some history), a bar comparing assets with liabilities,
+your **emergency fund**, and the currency picker. Below it, one card holds
+your **Accounts** (grouped as
 Checking, Savings, Investment, Credit cards, ...) with their type, opening
 balance, close date, balance chart and "synced from/through" tags (Investment
 accounts sit in the **Investments** group instead, see below; accounts you have closed are folded into one **Closed accounts** section at the end of the list, collapsed until you open it, and your choice is kept while you use the app), then your
-holdings, property and loans, then **Transfers** between accounts. One **+ Add** button at
+holdings, property and loans, then **Move money between accounts** (folded until you need it). One **+ Add** button at
 the top of the card offers **Bank account or card**, **Investment account**
 and **Property or other asset**. An account is listed once - in
 the Accounts part - and counts toward the net worth total from there.
+
+The **Debt payoff tracker**, **Asset allocation** and **Net worth history** follow the accounts; bank links move to the top only when a new account is waiting for you.
 
 1. Add a real bank or credit-card **Account** with its opening balance.
 2. Let the balance update itself from there on — it's computed live from

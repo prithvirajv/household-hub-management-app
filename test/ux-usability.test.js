@@ -26,7 +26,7 @@ test("Home shows a Get set up list that ticks itself from the household and can 
 });
 
 test("Wealth offers the accounts a household usually has as one-tap chips, and Paychecks suggests feeding a 401(k) or ESPP", () => {
-  assert.ok(app.includes("function wealthSuggestionsHtml()") && app.includes("${wealthSuggestionsHtml()}<div class=\"net-worth-strip\">"));
+  assert.ok(app.includes("function wealthSuggestionsHtml()") && app.includes("${wealthSuggestionsHtml()}"));
   assert.ok(app.includes("const addWealthAccount = (type, presetName = \"\") =>"));
   assert.ok(app.includes("function payslipSuggestionHtml()") && app.includes("${payslipSuggestionHtml()}"));
   assert.ok(app.includes('withData("data-suggest-contribution")'));
