@@ -3649,12 +3649,12 @@ function undoAssistantChange() {
 // ---- "What's new": a dismissible card at the top of Home after a release, once per device (see whatsNewVisible). To announce a release, change `id`,
 // `releasedAt` and `items` here; people who signed up after `releasedAt` never see it.
 const WHATS_NEW = {
-  id: "2026-11-26",
-  releasedAt: "2026-11-27T00:00:00",
+  id: "2027-01-02",
+  releasedAt: "2027-01-02T00:00:00",
   items: [
-    "<strong>Repayments I found.</strong> Deposits already in your ledger that clearly repay one charge are listed on Home with a one-tap Link.",
-    "<strong>Bank sync you can trust.</strong> Home shows a calm line when the last run was fine, says in plain words why a night failed, and warns when a bank has left charges pending for days.",
-    "<strong>Storage meter.</strong> The Linked accounts card shows how full your household data is and what uses the space."
+    "<strong>A calmer Home.</strong> To do shows five rows and prompts show two at a time, with the rest one tap away. Click any panel's heading to fold it.",
+    "<strong>Journal, redrawn.</strong> A dated page to write on, your last seven days across the top, and past entries as a timeline.",
+    "<strong>Wealth at a glance.</strong> One net worth summary on top, your accounts right under it, and transfers folded until you need them."
   ]
 };
 const WHATS_NEW_KEY = "familyloop-whats-new-seen";
