@@ -10314,29 +10314,21 @@ div.household-size-ok > .household-size-detail > summary { cursor: pointer; }
 #metrics.metrics-compact { margin-bottom: 0.2rem; }
 
 @media (max-width: 760px) {
-  /* Row 1: the page title and Sign out. Row 2: the month and four icon buttons. The user chip and the export button are left out here (the name is in Profile). */
-  .topbar { display: grid; grid-template-columns: minmax(0, 1fr) 40px 40px 40px 40px 40px; grid-auto-rows: auto; gap: 0.4rem 0.4rem; align-items: center; margin-bottom: 0.4rem; }
+  /* Row 1: the page title, search, notifications and ⋯ (everything else). Row 2: the month, where a page has one. */
+  .topbar { display: grid; grid-template-columns: minmax(0, 1fr) 40px 40px 40px; grid-auto-rows: auto; gap: 0.4rem 0.4rem; align-items: center; margin-bottom: 0.4rem; }
   .topbar-actions { display: contents; }
-  .topbar > div:first-child { grid-column: 1 / 5; grid-row: 1; min-width: 0; }
+  .topbar > div:first-child { grid-column: 1; grid-row: 1; min-width: 0; }
   .topbar .eyebrow { display: none; }
   .topbar h2 { font-size: 1.25rem; line-height: 1.15; }
-  .topbar-actions #signOutButton { grid-column: 5 / 7; grid-row: 1; justify-self: end; width: auto; min-height: 36px; height: 36px; padding: 0 0.8rem; margin: 0; }
-  .topbar-actions .month-control { grid-column: 1; grid-row: 2; width: auto; }
+  .topbar-actions .month-control { grid-column: 1 / -1; grid-row: 2; width: auto; justify-self: start; }
   .topbar-actions .month-control, .topbar-actions .week-control { flex: none; }
-  .topbar-actions .week-control { grid-column: 1 / 7; grid-row: 3; width: auto; }
-  .topbar-actions #syncButton { grid-column: 2; grid-row: 2; }
-  .topbar-actions #themeToggleButton { grid-column: 3; grid-row: 2; }
-  .topbar-actions #globalSearchButton { grid-column: 4; grid-row: 2; }
-  .topbar-actions #helpButton { grid-column: 5; grid-row: 2; }
-  .topbar-actions .notification-bell-wrap { grid-column: 6; grid-row: 2; }
+  .topbar-actions .week-control { grid-column: 1 / -1; grid-row: 3; width: auto; }
+  .topbar-actions #globalSearchButton { grid-column: 2; grid-row: 1; }
+  .topbar-actions .notification-bell-wrap { grid-column: 3; grid-row: 1; }
+  .topbar-actions .topbar-more { display: block; grid-column: 4; grid-row: 1; position: relative; }
   .topbar-actions .notification-bell-wrap .icon-button { width: 40px; }
-  .topbar-actions .user-chip { display: none; }
-  /* Print and Export sit in a small row of their own under the icons, only on the pages that have them */
-  .topbar-actions #printPageButton:not([hidden]), .topbar-actions #downloadCsvButton:not([hidden]) { display: inline-flex; align-items: center; justify-content: center; gap: 0.3rem; width: auto; min-width: 0; height: 34px; min-height: 34px; padding: 0 0.7rem; font-size: 0.82rem; font-weight: 700; grid-row: 4; }
-  .topbar-actions #printPageButton:not([hidden]) { grid-column: 3 / 5; }
-  .topbar-actions #downloadCsvButton:not([hidden]) { grid-column: 5 / 7; }
-  .topbar-actions #printPageButton:not([hidden])::after { content: "Print"; }
-  .topbar-actions #downloadCsvButton:not([hidden])::after { content: "Export"; }
+  /* the rest live in the ⋯ menu */
+  .topbar-actions #syncButton, .topbar-actions #themeToggleButton, .topbar-actions #helpButton, .topbar-actions #printPageButton, .topbar-actions #downloadCsvButton, .topbar-actions #signOutButton, .topbar-actions .user-chip { display: none; }
   .topbar-actions .icon-button { width: 40px; min-width: 40px; height: 40px; min-height: 40px; }
   .topbar-actions .month-control { font-size: 0; }
   .topbar-actions .month-control input[type="month"] { font-size: 0.9rem; height: 40px; }
@@ -11336,7 +11328,7 @@ button.report-subcategory-row:last-of-type { border-bottom: none; }
   .home-todo .compact-row small { white-space: normal; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
   .topbar-actions .icon-button, .topbar-actions .month-control input[type="month"] { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
   .topbar-actions .month-control input[type="month"] { width: auto; }
-  .topbar { grid-template-columns: minmax(0, 1fr) repeat(5, 36px); gap: 0.3rem; margin-bottom: 0.3rem; }
+  .topbar { grid-template-columns: minmax(0, 1fr) repeat(3, 36px); gap: 0.3rem; margin-bottom: 0.3rem; }
   .topbar-actions .notification-bell-wrap .icon-button { width: 36px; }
   .topbar-actions #signOutButton { min-height: 32px; height: 32px; }
   #viewTitle { margin: 0; }
@@ -11344,9 +11336,10 @@ button.report-subcategory-row:last-of-type { border-bottom: none; }
 }
 @media (max-width: 760px) { .topbar-actions #signOutButton { white-space: nowrap; padding: 0 0.5rem; font-size: 0.85rem; } }
 @media (max-width: 760px) {
-  /* Section tabs wrap onto a second line instead of running off the edge (Goals and Partners were cut off). */
-  .view-tabs { flex-wrap: wrap; overflow: visible; border-radius: 18px; }
-  .view-tabs > * { flex: 1 1 auto; text-align: center; }
+  /* Section tabs share one line (slimmer, so all five of Wealth's fit); if a narrower screen cannot hold them they slide, with the open one in view. */
+  .view-tabs { width: 100%; gap: 0.1rem; }
+  .view-tabs > * { flex: 1 0 auto; justify-content: center; }
+  .view-tabs .view-tab { padding: 0 0.3rem; font-size: 0.75rem; min-height: 40px; }
 }
 
 /* Payslip contributions (401(k), ESPP) on a paycheck: account, amount and start date on one line. */
@@ -11854,3 +11847,73 @@ html[data-theme="dark"] .wealth-transfer-fold > summary { color: #6ee5be; }
   .wealth-holdings .stock-group-card .stock-group-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem 0.8rem; }
   .wealth-holdings .stock-group-card .stock-group-grid > .name-field { grid-column: 1 / -1; }
 }
+
+/* the ⋯ menu of the phone header */
+.topbar-more { display: none; }
+.topbar-more > summary { list-style: none; display: grid; place-items: center; cursor: pointer; border: 1px solid var(--line); border-radius: 6px; font-weight: 900; }
+.topbar-more > summary::-webkit-details-marker { display: none; }
+.topbar-more-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 60; display: grid; gap: 0.2rem; min-width: 11rem; padding: 0.4rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22); }
+.topbar-more-list button { justify-content: flex-start; text-align: left; min-height: 44px; border: 0; background: transparent; color: var(--text); font-weight: 700; }
+.topbar-more-list button:hover { background: var(--soft-blue); }
+.topbar-more-list button[hidden] { display: none; }
+
+.assistant-fab.compact { width: 48px; height: 48px; min-height: 48px; padding: 0; opacity: 0.9; }
+.assistant-fab.compact .assistant-fab-label { display: none; }
+
+.home-todo-group { margin: 0.4rem 0 0; font-size: 0.72rem; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.home-todo-group.overdue { color: var(--coral); }
+.home-todo-group span { font-weight: 700; }
+
+.home-briefing-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.8rem; min-width: 0; padding: 0 0.2rem; }
+.home-briefing-line .home-briefing-headline { margin: 0; font-size: 0.95rem; }
+.home-briefing-more > summary { cursor: pointer; font-weight: 800; font-size: 0.85rem; color: var(--green); min-height: 32px; display: list-item; align-content: center; }
+.home-briefing-more[open] { flex-basis: 100%; }
+html[data-theme="dark"] .home-briefing-more > summary { color: #6ee5be; }
+
+@media (max-width: 560px) {
+  /* Wealth: a line per account or item; tap it for the chart, fields and documents */
+  .wealth-holdings .account-item:not(.stock-group-card):not(:has(.account-edit-panel)) { display: grid; grid-template-columns: minmax(0, 1fr) auto auto 30px; column-gap: 0.5rem; row-gap: 0; align-items: center; padding: 0.5rem 0.6rem; cursor: pointer; }
+  .wealth-holdings .account-item:not(.stock-group-card):not(:has(.account-edit-panel)) :is(.account-summary-head, .account-balance-row) { display: contents; }
+  .wealth-holdings .account-item:not(.stock-group-card):not(:has(.account-edit-panel)) .account-summary-name { grid-column: 1; grid-row: 1; overflow-wrap: anywhere; }
+  .wealth-holdings .account-item:not(.stock-group-card):not(:has(.account-edit-panel)) .account-summary-head small { grid-column: 1; grid-row: 2; }
+  .wealth-holdings .account-item:not(.stock-group-card):not(:has(.account-edit-panel)) .split-stat { display: block; grid-column: 2; grid-row: 1 / 3; background: transparent; padding: 0; justify-self: end; text-align: right; }
+  .wealth-holdings .account-item:not(.stock-group-card):not(:has(.account-edit-panel)) .split-stat b { background: transparent; padding: 0; }
+  .wealth-holdings .account-item:not(.stock-group-card):not(:has(.account-edit-panel)) .split-stat > span { display: none; }
+  .wealth-holdings .account-item:not(.stock-group-card):not(:has(.account-edit-panel)) :is(.account-drag-handle, .account-type-dot, .account-trend, .account-trend-empty) { display: none; }
+  .wealth-holdings .account-item:not(.stock-group-card):not(:has(.account-edit-panel)) .account-sync-tags:has(.pill) { grid-column: 1 / -1; grid-row: 3; flex-direction: row; flex-wrap: wrap; margin: 0.25rem 0 0; }
+  .wealth-holdings .account-item:not(.stock-group-card):not(:has(.account-edit-panel)) .account-edit-toggle { grid-column: 3; grid-row: 1 / 3; margin: 0; }
+  .wealth-holdings .account-item:not(.stock-group-card):not(:has(.account-edit-panel)) .account-remove-button { grid-column: 4; grid-row: 1 / 3; position: static; margin: 0; }
+
+  .wealth-holdings .net-worth-item-folded:not(:has(.nw-edit-fields)) { padding: 0.5rem 0.6rem; cursor: pointer; }
+  .wealth-holdings .net-worth-item-folded:not(:has(.nw-edit-fields)) .net-worth-drag-handle { display: none; }
+  .wealth-holdings .net-worth-item-folded:not(:has(.nw-edit-fields)) .nw-summary-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto 30px; column-gap: 0.5rem; align-items: center; padding: 0; width: 100%; }
+  .wealth-holdings .net-worth-item-folded:not(:has(.nw-edit-fields)) .nw-summary-head .account-summary-name { grid-column: 1; grid-row: 1; overflow-wrap: anywhere; }
+  .wealth-holdings .net-worth-item-folded:not(:has(.nw-edit-fields)) .nw-summary-head small { grid-column: 1; grid-row: 2; }
+  .wealth-holdings .net-worth-item-folded:not(:has(.nw-edit-fields)) .nw-summary-amount { grid-column: 2; grid-row: 1 / 3; margin: 0; }
+  .wealth-holdings .net-worth-item-folded:not(:has(.nw-edit-fields)) .wealth-doc-chip { grid-column: 1 / -1; grid-row: 3; justify-self: start; }
+  .wealth-holdings .net-worth-item-folded:not(:has(.nw-edit-fields)) .wealth-doc-chip.none { display: none; }
+  .wealth-holdings .net-worth-item-folded:not(:has(.nw-edit-fields)) .account-edit-toggle { grid-column: 3; grid-row: 1 / 3; margin: 0; }
+  .wealth-holdings .net-worth-item-folded:not(:has(.nw-edit-fields)) .account-remove-button { grid-column: 4; grid-row: 1 / 3; position: static; margin: 0; }
+
+}
+
+@media (max-width: 560px) {
+  /* the investment card folded: name, value, Edit; the holdings line under it */
+  .wealth-holdings .stock-group-card:not(:has(.account-edit-region)) { display: grid; grid-template-columns: minmax(0, 1fr) auto auto 30px; column-gap: 0.5rem; row-gap: 0.3rem; align-items: center; padding: 0.5rem 0.6rem; cursor: pointer; }
+  .wealth-holdings .stock-group-card:not(:has(.account-edit-region)) :is(.stock-group-main, .stock-group-grid, .stock-group-side, .stock-group-head, .account-edit-actions) { display: contents; }
+  .wealth-holdings .stock-group-card:not(:has(.account-edit-region)) :is(.net-worth-drag-handle, .stock-group-chips, .stock-group-stat:nth-child(2), .stock-market-value > span, .stock-market-value > small.muted) { display: none; }
+  .wealth-holdings .stock-group-card:not(:has(.account-edit-region)) .name-field { grid-column: 1; grid-row: 1; }
+  .wealth-holdings .stock-group-card:not(:has(.account-edit-region)) .name-field > span:first-child { display: none; }
+  .wealth-holdings .stock-group-card:not(:has(.account-edit-region)) .stock-market-value { grid-column: 2; grid-row: 1; display: grid; justify-items: end; width: auto; flex: none; min-height: 0; padding: 0; background: transparent; }
+  .wealth-holdings .stock-group-card:not(:has(.account-edit-region)) .account-edit-toggle { grid-column: 3; grid-row: 1; margin: 0; }
+  .wealth-holdings .stock-group-card:not(:has(.account-edit-region)) .account-remove-button { grid-column: 4; grid-row: 1; margin: 0; }
+  .wealth-holdings .stock-group-card:not(:has(.account-edit-region)) .stock-group-stat:nth-child(3) { grid-column: 1 / -1; grid-row: 2; display: flex; flex-direction: row; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 0.6rem; }
+  .wealth-holdings .stock-group-card:not(:has(.account-edit-region)) .stock-group-stat:nth-child(3) > span { display: none; }
+  .wealth-holdings .stock-group-card:not(:has(.account-edit-region)) .stock-group-stat:nth-child(3) strong { font-size: 0.8rem; color: var(--muted); }
+
+  .wealth-debt-grid .debt-summary-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 0.6rem; }
+  .wealth-debt-grid .debt-summary-head > * { grid-column: 1; }
+  .wealth-debt-grid .debt-summary-head .account-edit-toggle { grid-column: 2; grid-row: 1 / 3; margin: 0; }
+}
+/* the folded value sits straight on the card, where the usual green is a shade too light */
+@media (max-width: 560px) { html:not([data-theme="dark"]) .wealth-holdings .stock-group-card:not(:has(.account-edit-region)) .stock-market-value strong { color: #0a6247; } }

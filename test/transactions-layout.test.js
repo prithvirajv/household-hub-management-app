@@ -55,10 +55,10 @@ test("the toolbar controls share one height so they sit on one centre line", () 
 
 test("every page opens with a slim header and slim figures; on a phone the header is two short rows and the figures a 2 x 2 grid", () => {
   assert.match(css, /#metrics\.metrics-compact \{ margin-bottom: 0\.2rem; \}/);
-  assert.match(css, /@media \(max-width: 760px\) \{\s*\/\* Row 1: the page title and Sign out\./);
+  assert.match(css, /@media \(max-width: 760px\) \{\s*\/\* Row 1: the page title, search, notifications and ⋯/);
   assert.match(css, /\.topbar-actions \{ display: contents; \}/, "the actions become grid items of the header");
   assert.match(css, /#metrics\.metrics-compact \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
-  assert.match(css, /#signOutButton \{ grid-column: 5 \/ 7; grid-row: 1;/, "Sign out stays one tap away, on the title row");
+  assert.match(css, /\.topbar-actions \.topbar-more \{ display: block; grid-column: 4; grid-row: 1;/, "the rest, Sign out included, is one menu on the title row");
   assert.match(css, /#metrics\.metrics-compact \.metric small \{ max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
   assert.ok(app.includes('title="${String(note).replace(/"/g, "&quot;")}"'), "the full note is the tile's tooltip");
 });

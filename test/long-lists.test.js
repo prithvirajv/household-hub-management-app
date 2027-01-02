@@ -48,7 +48,7 @@ test("a Bank stream deposit whose note names a charge's merchant offers Accept a
 test("Home shows a dismissible What's new card, kept per device", () => {
   assert.match(app, /const WHATS_NEW = \{\s*id: "[\d-]+",\s*releasedAt: "[\dT:-]+"/);
   assert.match(app, /\$\{renderDetectedSalaryCard\(\)\}[\s\S]*?\$\{renderWhatsNewCard\(\)\}\s*<\/div>\s*<div class="side-stack">/, "What's new is the last card of Home's main column");
-  assert.match(app, /\$\{renderBankSyncOkLine\(\)\}\s*\$\{renderHomeBriefingCard\(\)\}/);
+  assert.match(app, /\$\{renderHomeBriefingCard\(\)\}\s*\$\{homeSetupChecklistHtml\(\)\}/, "the day's summary sits right under the greeting");
   assert.match(app, /localStorage\.setItem\(WHATS_NEW_KEY, WHATS_NEW\.id\)/);
 });
 

@@ -9,7 +9,7 @@
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
     <meta name="theme-color" content="#20c997">
-    <link rel="stylesheet" href="/styles.css?v=20261221-95">
+    <link rel="stylesheet" href="/styles.css?v=20261221-96">
     <script>
       (function () {
         var saved = localStorage.getItem("familyloop-theme");
@@ -61,6 +61,17 @@
             </div>
             <button id="printPageButton" class="icon-button ghost" type="button" aria-label="Print this page" title="Print this page" hidden>🖨</button>
             <button id="downloadCsvButton" class="icon-button ghost" type="button" aria-label="Export report">⇩</button>
+            <details class="topbar-more" id="topbarMore">
+              <summary class="icon-button ghost" aria-label="More" title="More">⋯</summary>
+              <div class="topbar-more-list">
+                <button type="button" data-topbar-proxy="syncButton">↻ Refresh</button>
+                <button type="button" data-topbar-proxy="themeToggleButton">🌙 Light / dark</button>
+                <button type="button" data-topbar-proxy="helpButton">? Help</button>
+                <button type="button" data-topbar-proxy="printPageButton">🖨 Print</button>
+                <button type="button" data-topbar-proxy="downloadCsvButton">⇩ Export</button>
+                <button type="button" data-topbar-proxy="signOutButton">Sign out</button>
+              </div>
+            </details>
             <div class="user-chip" id="userChip" role="button" tabindex="0" title="Your profile and help">
               <span id="userInitials">DU</span>
               <div><strong id="userName">Demo User</strong><small id="userEmail">demo@familyloop.net</small></div>
@@ -451,7 +462,7 @@
         <div id="assistantDialogBody" class="assistant-card"></div>
       </div>
     </dialog>
-    <button id="assistantFab" class="assistant-fab" type="button" hidden aria-label="Ask FamilyLoop">✨ Ask FamilyLoop</button>
+    <button id="assistantFab" class="assistant-fab" type="button" hidden aria-label="Ask FamilyLoop">✨<span class="assistant-fab-label"> Ask FamilyLoop</span></button>
 
     <dialog id="confirmDialog" class="app-dialog confirm-dialog">
       <div class="delete-budget-line-dialog-content">
@@ -510,6 +521,6 @@
     <script src="/lib/tax-sheet.js?v=20261221-7"></script>
     <script src="/lib/backup-restore.js?v=20261221-1"></script>
     <script src="/lib/recurring-charges.js?v=20261221-5"></script>
-    <script src="/app.js?v=20261221-106"></script>
+    <script src="/app.js?v=20261221-107"></script>
   </body>
 </html>

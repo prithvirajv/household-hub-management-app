@@ -1196,7 +1196,8 @@ function billAndGoalReminders() {
       id: `bill:${line.id}`,
       title: `${line.name} due`,
       detail: `Due day ${line.dueDay} · ${money.format(Number(line.planned || 0) - spentByLine(line.id))} left`,
-      dueDay: Number(line.dueDay)
+      dueDay: Number(line.dueDay),
+      month: state.budget.month
     }))
     .sort((a, b) => a.dueDay - b.dueDay);
   const goalReminders = (state.goals?.sinkingFunds || [])
@@ -2406,7 +2407,11 @@ function renderShell() {
     const soon = new Date().getDate() + 7;
     const billsSoon = billAndGoalReminders().filter((reminder) => reminder.id.startsWith("card:") || (reminder.id.startsWith("bill:") && reminder.dueDay <= soon)).length;
     const totalOpen = pastDue + dueToday + billsSoon;
-    $("#homeStatusLine").textContent = totalOpen === 0 ? "You're all caught up — nothing is due this week." : `${totalOpen} thing${totalOpen === 1 ? "" : "s"} to look at this week.`;
+    const month = dateKey(new Date()).slice(0, 7);
+    const spent = monthSpendingSummary(state.transactions, state.budget.categories, month).total;
+    const planned = plannedTotal();
+    const spentText = planned > 0 ? `${money.format(spent)} of ${money.format(planned)} spent` : `${money.format(spent)} spent this month`;
+    $("#homeStatusLine").textContent = `${totalOpen === 0 ? "You're all caught up" : `${totalOpen} thing${totalOpen === 1 ? "" : "s"} to look at this week`} · ${spentText}`;
   }
   $("#userName").textContent = sessionUser?.name || "Demo User";
   $("#userEmail").textContent = sessionUser?.email || "demo@familyloop.net";
@@ -2582,7 +2587,7 @@ const COLLAPSIBLE_CARDS = [
   { view: "wealth", title: /^debt payoff tracker/i, key: "wealth.debts", collapsed: false },
   { view: "home", title: /^new in familyloop/i, key: "home.whatsnew", collapsed: false },
   { view: "home", title: /^recent activity/i, key: "home.recent", collapsed: true },
-  { view: "home", title: /^past due and due today/i, key: "home.pastdue", collapsed: false },
+  { view: "home", title: /^what's due/i, key: "home.pastdue", collapsed: false },
   { view: "home", title: /^chores, bills, birthdays and reminders/i, key: "home.reminders", collapsed: false },
   { view: "home", title: /^today's plan/i, key: "home.plan", collapsed: false },
   { view: "home", title: /^calculators/i, key: "home.calculators", collapsed: false },
@@ -2763,6 +2768,8 @@ document.addEventListener("click", (event) => {
     if (card.closest("#view") && !foldClickIgnored(event)) card.querySelector(":scope > .collapse-toggle")?.click();
     return;
   }
+  const row = window.matchMedia("(max-width: 560px)").matches && event.target.closest("#view .wealth-holdings .account-item, #view .wealth-holdings .net-worth-item-folded");
+  if (row && !event.target.closest(".account-edit-panel, .nw-edit-fields, .wealth-doc-list, .stock-group-main") && !foldClickIgnored(event)) { row.querySelector("[data-toggle-account-edit]")?.click(); return; }
   const bar = event.target.closest("#view .category-row");
   if (bar && !foldClickIgnored(event)) bar.querySelector("[data-category-fold]")?.click();
 });
@@ -2928,6 +2935,9 @@ function render() {
   if (currentView === "transactions" && receiptInbox) receiptsLinkWaiting();
   view.innerHTML = viewTabsHtml() + (renderers[currentView] || renderers.budget)();
   enhanceCollapsibleCards(view);
+  const tabsRow = view.querySelector(":scope > .view-tabs");
+  const openTab = tabsRow?.querySelector(".view-tab.active");
+  if (openTab && tabsRow.scrollWidth > tabsRow.clientWidth) tabsRow.scrollLeft = openTab.offsetLeft - (tabsRow.clientWidth - openTab.offsetWidth) / 2;
   if (currentView === "home") {
     limitHomeFollowups(view);
     view.querySelectorAll("[data-home-fold]").forEach((fold) => fold.addEventListener("toggle", () => {
@@ -3487,23 +3497,20 @@ async function requestHomeBriefing(key = homeBriefing.key) {
 
 function renderHomeBriefingCard() {
   maybeLoadHomeBriefing();
-  const facts = homeBriefingFacts();
   const briefing = homeBriefing;
-  const body = briefing.status === "ready" && briefing.data
-    ? `${briefing.data.headline ? `<p class="home-briefing-headline"><strong>${escapeHtml(briefing.data.headline)}</strong></p>` : ""}
-       ${briefing.data.points.length ? `<ul class="home-briefing-points">${briefing.data.points.map((point) => `<li>${escapeHtml(point)}</li>`).join("")}</ul>` : ""}
-       ${briefing.data.tip ? `<p class="home-briefing-tip"><span class="pill pill-info">Tip</span> ${escapeHtml(briefing.data.tip)}</p>` : ""}`
-    : briefing.status === "loading" || briefing.status === "idle" ? `<p class="muted" role="status">Reading today's numbers…</p>`
-    : briefing.status === "off" ? `<p class="muted">The AI summary isn't set up on this deployment - the numbers above are still live.</p>`
-    : briefing.status === "error" ? `<p class="muted" role="status">The summary couldn't be written just now${briefing.error ? ` (${escapeHtml(briefing.error)})` : ""}. Try Refresh.</p>`
-    : "";
-  return `<section class="card home-briefing-card">
-    <div class="section-head"><div><span class="card-label">Today</span><h3>${escapeHtml(new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }))}</h3></div>
-      ${briefing.status === "off" ? "" : `<button id="homeBriefingRefresh" class="ghost" type="button" ${briefing.status === "loading" ? "disabled" : ""}>${briefing.status === "loading" ? "Working…" : "✨ Refresh summary"}</button>`}</div>
-    ${facts.chips.length ? `<div class="home-briefing-chips">${facts.chips.map((chip) => `<span class="pill">${escapeHtml(chip)}</span>`).join("")}</div>` : ""}
-    ${body}
-    ${briefing.status === "ready" && briefing.at ? `<small class="muted">Written ${new Date(briefing.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} from your budget, calendar and chores. AI can slip - check the details on each screen.</small>` : ""}
-  </section>`;
+  // Under the greeting, not a card of its own: the assistant's one-line summary, with the detail behind "More". Nothing at all where there is no summary.
+  if (briefing.status === "off" || briefing.status === "idle") return "";
+  if (briefing.status !== "ready") return `<div class="home-briefing-line"><span class="muted">${briefing.status === "loading" ? "Writing today's summary…" : "Today's summary is unavailable."}</span>${briefing.status === "error" ? `<button id="homeBriefingRefresh" class="ghost" type="button">Try again</button>` : ""}</div>`;
+  const { headline, points, tip } = briefing.data;
+  return `<div class="home-briefing-line">
+    <strong class="home-briefing-headline">${escapeHtml(headline || points[0] || "Today's summary")}</strong>
+    <details class="home-briefing-more" data-keep-open data-home-fold="briefing" ${homeFoldsOpen.has("briefing") ? "open" : ""}><summary>More</summary>
+      ${points.length ? `<ul class="home-briefing-points">${points.map((point) => `<li>${escapeHtml(point)}</li>`).join("")}</ul>` : ""}
+      ${tip ? `<p class="home-briefing-tip"><span class="pill pill-info">Tip</span> ${escapeHtml(tip)}</p>` : ""}
+      ${briefing.at ? `<small class="muted">Written ${new Date(briefing.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} from your budget, calendar and chores. AI can slip, so check the details on each screen.</small>` : ""}
+      <button id="homeBriefingRefresh" class="ghost" type="button">Refresh</button>
+    </details>
+  </div>`;
 }
 
 // "Ask FamilyLoop": a request typed in plain words becomes a short plan (the AI only plans, from a fixed set of actions); the plan is shown in
@@ -3680,7 +3687,7 @@ function renderHomeCalculatorsCard() {
   </section>`;
 }
 
-// Past due and due today first, then note reminders, then bills by day and goals: one list, so its length can be held.
+// One list under three headings (Overdue, This week, Later), so its length can be held and each row is read in its place.
 function homeTodoRowsHtml(items, noteReminders, billsAndGoals) {
   const actionRow = (item) => `
             <div class="compact-row ${item.overdue ? "overdue" : ""}">
@@ -3690,8 +3697,25 @@ function homeTodoRowsHtml(items, noteReminders, billsAndGoals) {
               <button class="icon-button" data-home-edit-item="${item.reference}:${item.month}" type="button" aria-label="Edit ${escapeHtml(item.title)} in Calendar">✎</button>
             </div>`;
   const noteRow = (note) => `<div class="compact-row ${note.overdue ? "overdue" : ""}"><span class="compact-row-icon ${note.overdue ? "overdue" : "due-today"}">📝</span><div><strong>${escapeHtml(note.title)}</strong><small>Note · ${note.overdue ? "Past due" : "Due today"} · ${escapeHtml(note.detail)}</small></div><button class="pill-button" data-goto-view="notes" type="button">Open</button></div>`;
-  const billRow = (reminder) => `<div class="compact-row"><span class="compact-row-icon ${reminder.kind === "goal" ? "" : "due-today"}">${reminder.kind === "goal" ? "🎯" : "💵"}</span><div><strong>${escapeHtml(reminder.title)}</strong><small>${escapeHtml(reminder.detail)}</small></div><button class="pill-button" data-dismiss-reminder="${escapeHtml(reminder.id)}" type="button">Done</button></div>`;
-  const rows = [...items.map(actionRow), ...noteReminders.map(noteRow), ...billsAndGoals.map(billRow)];
+  const billRow = (reminder, late) => `<div class="compact-row ${late ? "overdue" : ""}"><span class="compact-row-icon ${reminder.id.startsWith("goal:") ? "" : late ? "overdue" : "due-today"}">${reminder.id.startsWith("goal:") ? "🎯" : "💵"}</span><div><strong>${escapeHtml(reminder.title)}</strong><small>${escapeHtml(reminder.detail)}</small></div><button class="pill-button" data-dismiss-reminder="${escapeHtml(reminder.id)}" type="button">Done</button></div>`;
+  const today = dateKey(new Date());
+  const billWhen = (reminder) => {
+    if (reminder.id.startsWith("card:")) return "week";
+    if (reminder.id.startsWith("goal:")) return "later";
+    const day = Math.min(reminder.dueDay, new Date(Number(reminder.month.slice(0, 4)), Number(reminder.month.slice(5, 7)), 0).getDate());
+    const due = `${reminder.month}-${String(day).padStart(2, "0")}`;
+    return due < today ? "overdue" : due <= cashAddDays(today, 7) ? "week" : "later";
+  };
+  const entries = [
+    ...items.map((item) => ({ when: item.overdue ? "overdue" : "week", html: actionRow(item) })),
+    ...noteReminders.map((note) => ({ when: note.overdue ? "overdue" : "week", html: noteRow(note) })),
+    ...billsAndGoals.map((reminder) => { const when = billWhen(reminder); return { when, html: billRow(reminder, when === "overdue") }; })
+  ];
+  const groups = [["overdue", "Overdue"], ["week", "This week"], ["later", "Later"]];
+  const rows = groups.flatMap(([when, label]) => {
+    const here = entries.filter((entry) => entry.when === when);
+    return here.map((entry, index) => (index ? "" : `<p class="home-todo-group ${when}">${label} <span>${here.length}</span></p>`) + entry.html);
+  });
   const more = rows.length - HOME_TODO_SHOWN;
   return rows.slice(0, HOME_TODO_SHOWN).join("") + (more > 0 ? `<details class="home-more" data-keep-open data-home-fold="todo" ${homeFoldsOpen.has("todo") ? "open" : ""}><summary>${more} more to do</summary>${rows.slice(HOME_TODO_SHOWN).join("")}</details>` : "");
 }
@@ -3707,21 +3731,22 @@ function renderHome() {
   return `
     <section class="work-grid">
       <div class="main-stack">
+        ${renderHomeBriefingCard()}
         ${homeSetupChecklistHtml()}
         ${homeDoNextHtml()}
         ${homeSafeToSpendHtml()}
         ${renderBankSyncOkLine()}
-        ${renderHomeBriefingCard()}
         ${(() => {
           const next = homeNextUp();
           if (!next) return "";
           return `<section class="card home-next-up"><div class="home-next-up-row"><span class="card-label">Next up</span><strong>${next.task.startTime ? `${escapeHtml(next.task.startTime)} · ` : ""}${escapeHtml(next.task.title)}</strong>${next.more ? `<small class="muted">${next.more} more today</small>` : ""}<button id="homeNextUpOpenPlan" class="ghost" type="button">Open Plan</button></div></section>`;
         })()}
         <section class="card home-todo">
-          <div class="section-head"><div><span class="card-label">To do</span><h3>Past due and due today</h3></div></div>
+          <div class="section-head"><div><span class="card-label">To do</span><h3>What's due</h3></div></div>
           ${(() => {
-            const overdue = homeOverdueSummary(items);
-            return overdue.length ? `<p class="home-overdue-summary" role="status"><b>Overdue:</b> ${overdue.map((part) => `<button type="button" class="pill-button" data-goto-view="${part.view}">${escapeHtml(part.label)}</button>`).join(" ")}</p>` : "";
+            // Calendar items and bills are listed below under Overdue; only Plan's leftovers are not, so they get this line.
+            const elsewhere = homeOverdueSummary(items).filter((part) => part.view === "plan");
+            return elsewhere.length ? `<p class="home-overdue-summary" role="status"><b>Overdue:</b> ${elsewhere.map((part) => `<button type="button" class="pill-button" data-goto-view="${part.view}">${escapeHtml(part.label)}</button>`).join(" ")}</p>` : "";
           })()}
           ${homeTodoRowsHtml(items, noteReminders, billsAndGoals)}
           ${items.length || billsAndGoals.length || noteReminders.length ? "" : `<div class="empty-inline">Nothing past due or due today — you're all caught up.</div>`}
@@ -12490,7 +12515,7 @@ function netWorthItemRow(item, type, index) {
       <strong class="account-summary-name">${escapeHtml(item.name || "Untitled")}</strong>
       <small class="muted">${kindLabel}</small>
       <strong class="nw-summary-amount">${money.format(Number(item.value || 0))}</strong>
-      <button type="button" class="wealth-doc-chip" data-wealth-doc-toggle="${wealthKey}" title="Documents tagged to ${escapeHtml(item.name)}">📄 ${linkedDocuments.length}</button>
+      <button type="button" class="wealth-doc-chip ${linkedDocuments.length ? "" : "none"}" data-wealth-doc-toggle="${wealthKey}" title="Documents tagged to ${escapeHtml(item.name)}">📄 ${linkedDocuments.length}</button>
       <button type="button" class="ghost account-edit-toggle" data-toggle-account-edit="${editKey}" aria-expanded="${editing ? "true" : "false"}">${editing ? "Hide details" : "Edit"}</button>
       <button class="icon-button danger-button account-remove-button" data-delete-${type}="${index}" type="button" aria-label="Remove ${escapeHtml(item.name)}">×</button>
     </div>
@@ -24029,6 +24054,9 @@ $("#closeRemoveHouseholdDialogButton").addEventListener("click", () => $("#remov
 $("#cancelRemoveHouseholdButton").addEventListener("click", () => $("#removeHouseholdDialog").close());
 
 $("#assistantFab")?.addEventListener("click", openAssistant);
+// Away from the top of a page it is only its icon, so it covers as little as it can of what is being read.
+const shrinkAssistantFab = () => $("#assistantFab")?.classList.toggle("compact", window.scrollY > 80);
+window.addEventListener("scroll", shrinkAssistantFab, { passive: true });
 $("#assistantDialogClose")?.addEventListener("click", () => $("#assistantDialog").close());
 
 $("#confirmDialogOkButton").addEventListener("click", () => {
@@ -24224,6 +24252,17 @@ const PAGE_EXPORTS = {
   partners: { label: "Export statement and setup", selector: "[data-export-partners-statement]" },
   journal: { label: "Export journal", selector: "[data-journal-export]" }
 };
+
+// On a phone the header has room for search, notifications and this menu; each row of it presses the button it stands for.
+$("#topbarMore")?.addEventListener("toggle", (event) => {
+  event.currentTarget.querySelectorAll("[data-topbar-proxy]").forEach((item) => { item.hidden = Boolean(document.getElementById(item.dataset.topbarProxy)?.hidden); });
+});
+$("#topbarMore")?.addEventListener("click", (event) => {
+  const item = event.target.closest("[data-topbar-proxy]");
+  if (!item) return;
+  $("#topbarMore").open = false;
+  document.getElementById(item.dataset.topbarProxy)?.click();
+});
 
 $("#downloadCsvButton").addEventListener("click", () => {
   const pageExport = PAGE_EXPORTS[currentView];

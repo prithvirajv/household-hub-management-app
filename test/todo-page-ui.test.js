@@ -42,3 +42,10 @@ test("Home: only a couple of prompt cards stay open, and every panel folds", () 
   assert.ok(app.includes('if (currentView === "home") view.querySelectorAll("section.card")'));
   assert.ok(app.includes("if (hiddenIn) hiddenIn.open = true;"), "Do next can still jump to a folded prompt");
 });
+
+test("Home groups what is due, and phones get a compact header", () => {
+  assert.ok(app.includes('const groups = [["overdue", "Overdue"], ["week", "This week"], ["later", "Later"]];'));
+  const page = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  for (const id of ["syncButton", "themeToggleButton", "helpButton", "printPageButton", "downloadCsvButton", "signOutButton"]) assert.ok(page.includes(`data-topbar-proxy="${id}"`), id);
+  assert.ok(app.includes("const shrinkAssistantFab = () =>"));
+});
